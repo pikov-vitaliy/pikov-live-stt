@@ -6,6 +6,7 @@ proposes. What it says about people, dates and places is kept when the
 transcript has it, and left out otherwise.
 """
 import argparse
+import http.client
 import json
 import os
 import re
@@ -149,7 +150,8 @@ def check_due(due, said):
     # "After Friday" is not "by Friday".
     after = [set(re.findall(r"\b(?:после|after)\s+(?:the\s+)?(\w+)", text.lower())) for text in (due, said)]
     late, late_said = (stems(" ".join(words)) for words in after)
-    if late - late_said or stems(due) & late_said and not late:
+    told = len(due.split()) > 1 and due.lower() in said.lower()
+    if late - late_said or stems(due) & late_said and not late and not told:
         return ""
     return due if was_said(due, said) else ""
 
@@ -182,8 +184,10 @@ class Model:
 
     def send(self, path, body=None, timeout=3600):
         request = urllib.request.Request(
-            self.server + path, body and json.dumps(body).encode(), {"Content-Type": "application/json"} | ({"Authorization": f"Bearer {self.key}"} if self.key else {}),
+            self.server + path, body and json.dumps(body).encode(), {"Content-Type": "application/json"},
         )
+        if self.key:
+            request.add_header("Authorization", f"Bearer {self.key}")
         # The server is on this computer: a proxy would only get in the way.
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
@@ -199,7 +203,7 @@ class Model:
             if error.code == 404 and not self.openai:
                 raise Missing("model", f"The model is not installed. Run: ollama pull {self.name}") from error
             raise Problem(f"The model server refused: {said}.") from error
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError) as error:
             reason = getattr(error, "reason", error)
             raise Silent(f"The model server {self.server} does not answer ({reason}).") from error
 

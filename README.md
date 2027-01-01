@@ -45,7 +45,7 @@ the live draft. Click a speaker number to give that speaker a name.
 ## Requirements
 
 - Allow about 2.5 GB for transcription, or 6 GB with the NVIDIA setup,
-  plus space for recordings. The optional model for minutes needs about 7 GB more.
+  plus space for recordings. The optional model for minutes takes about 7 GB more; its download needs 9.2 GB free.
 - Setup needs internet access and uses WinGet if Python or FFmpeg is missing.
   The window uses the Microsoft WebView2 Runtime.
 - GigaAM-v3 recognizes Russian. For [other languages](docs/windows-program.md#another-language),

@@ -7,7 +7,7 @@
     "prepack": "node prepack.js",
     "test": "node --test"
   },
-  "files": ["cli.js", "shortcuts.ps1", "app/", "README.ru.md", "window.png", "LICENSE"],
+  "files": ["cli.js", "shortcuts.ps1", "app/", "README.ru.md", "LICENSE"],
   "os": ["win32"],
   "cpu": ["x64"],
   "engines": { "node": ">=20" },

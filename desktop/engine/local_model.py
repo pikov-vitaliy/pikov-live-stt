@@ -75,7 +75,7 @@ def sha256(path, tell=lambda done: None):
 
 def fetch(file, part, tell, pause=10):
     """Load a file into `part`, going on from what is there."""
-    failures = 0
+    failures, farthest = 0, 0
     while True:
         have = part.stat().st_size if part.exists() else 0
         if have == file["size"]:
@@ -105,7 +105,9 @@ def fetch(file, part, tell, pause=10):
             reason = getattr(error, "reason", None) or error
         except OSError as error:
             raise Problem(f"Cannot write {part}: {error.strerror or error}") from error
-        failures = 0 if got else failures + 1
+        # A server that always begins anew and breaks off at the same place does not go on.
+        failures = failures + 1 if have + got <= farthest or not got else 0
+        farthest = max(farthest, have + got)
         if failures >= TRIES:
             raise Problem(f"The download does not go on: {reason}. Check the internet connection.")
         if not part.exists() or part.stat().st_size != file["size"]:

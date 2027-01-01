@@ -130,23 +130,23 @@ impl Live {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Job {
+pub enum Job {
     Text,
     Minutes,
 }
 
 #[derive(Default)]
-struct Work {
+pub struct Work {
     recording: Option<(String, Recorder)>,
     /// Meetings whose files are still being completed: a stop or a copy.
     held: BTreeSet<String>,
     /// Length and warnings of recordings, until they are stored.
     finished: BTreeMap<String, Recorded>,
-    queue: VecDeque<(String, Job)>,
+    pub queue: VecDeque<(String, Job)>,
     /// Meeting in work, the stage and progress from 0 to 1.
     current: Option<(String, String, f64)>,
     /// It is minutes that are in work.
-    minutes: bool,
+    pub minutes: bool,
     /// Why there are no new minutes. The meeting itself is fine, so this is not
     /// its state; after a restart the user simply asks again.
     no_minutes: BTreeMap<String, String>,
@@ -192,11 +192,13 @@ pub struct App {
     pub store: Store,
     settings: Settings,
     engine: PathBuf,
-    work: Mutex<Work>,
+    pub work: Mutex<Work>,
     wake: Condvar,
     live: Mutex<Live>,
     choices: Mutex<Choices>,
     pub model: Mutex<Model>,
+    /// Turning the minutes on and off and deleting the model, one after another.
+    pub switching: Mutex<()>,
 }
 
 impl App {
@@ -211,6 +213,7 @@ impl App {
                 minutes_download: settings.minutes_download,
             }),
             model: Mutex::default(),
+            switching: Mutex::default(),
             settings,
             engine,
             work: Mutex::new(Work { queue, ..Work::default() }),
@@ -252,11 +255,6 @@ impl App {
     pub fn own_model(&self) -> bool {
         let (ours, usual) = (&self.settings, Settings::default());
         ours.minutes_server == usual.minutes_server && ours.minutes_model == usual.minutes_model
-    }
-
-    /// Minutes are being written at this moment.
-    pub fn drawing_up(&self) -> bool {
-        self.work.lock().unwrap().minutes
     }
 
     pub fn status(&self) -> Res<Value> {
@@ -626,13 +624,13 @@ impl App {
             work.current = None;
             // Minutes the user has corrected are replaced only when asked.
             let free = || self.store.minutes(&id).is_ok_and(|minutes| minutes.is_none_or(|m| !m.edited));
-            if result.is_ok() && self.choices().minutes_at_once && free() {
-                let model = self.model_state();
-                if model["state"] == "ready" {
-                    self.queue_minutes(&mut work, &id);
-                } else if model["state"] == "loading" {
-                    self.model.lock().unwrap().then.insert(id);
-                }
+            if result.is_ok()
+                && self.choices().minutes_at_once
+                && free()
+                && !self.waits_for_model(&id)
+                && self.model_state()["state"] == "ready"
+            {
+                self.queue_minutes(&mut work, &id);
             }
             self.store.announce();
         }

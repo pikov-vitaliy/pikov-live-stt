@@ -1,6 +1,6 @@
 # Changelog
 
-Changes of Pikov LiveSTT for Windows. The WhisperLiveKit server and the browser extension in this repository have their own versions; see [Changes from upstream](docs/changes-from-upstream.md).
+Release notes for Pikov LiveSTT for Windows. The WhisperLiveKit server and the browser extension in this repository have their own versions; see [Changes from upstream](docs/changes-from-upstream.md).
 
 ## 1.2.0
 

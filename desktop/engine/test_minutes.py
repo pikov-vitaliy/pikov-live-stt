@@ -197,6 +197,7 @@ class MinutesTest(unittest.TestCase):
         said = "Отправлю после пятницы."
         for due, kept in (("до пятницы", ""), ("после пятницы", "после пятницы"), ("пятница", "")):
             self.assertEqual(minutes.check_due(due, said), kept, due)
+        self.assertEqual(minutes.check_due("до пятницы", "Сдаём до пятницы. После пятницы уйду в отпуск."), "до пятницы")
         self.assertEqual(minutes.check_due("after Friday", "by Friday"), "")
         self.assertEqual(minutes.check_due("до среды", "до среды, а после пятницы отпуск"), "до среды")
 

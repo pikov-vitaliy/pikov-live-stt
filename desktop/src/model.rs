@@ -1,6 +1,6 @@
 //! The language model for the minutes: whether it is on this computer, and its download.
 
-use crate::app::{App, Res, collect, data_dir, last_line, spawn};
+use crate::app::{App, Job, Res, collect, data_dir, last_line, spawn};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader};
@@ -95,7 +95,7 @@ pub struct Model {
     progress: f64,
     problem: Option<String>,
     /// Meetings whose minutes wait for the model.
-    pub then: BTreeSet<String>,
+    then: BTreeSet<String>,
 }
 
 impl App {
@@ -112,11 +112,39 @@ impl App {
         json!({"state": state, "progress": model.progress, "problem": model.problem, "here": here, "own": self.own_model()})
     }
 
+    /// True if the minutes of this meeting are created when the download in progress is done.
+    pub fn waits_for_model(&self, id: &str) -> bool {
+        let mut model = self.model.lock().unwrap();
+        let waits = model.running.is_some();
+        if waits {
+            model.then.insert(id.into());
+        }
+        waits
+    }
+
+    /// The user turns the minutes on, perhaps in a meeting that has none yet, or off.
+    pub fn minutes_here(self: &Arc<Self>, on: bool, then: Option<&str>) -> Res<()> {
+        let _one_at_a_time = self.switching.lock().unwrap();
+        self.choose("minutes_download", on)?;
+        if on {
+            self.get_model(then)?;
+        } else {
+            self.stop_model();
+        }
+        Ok(())
+    }
+
     /// Download the model in the background, and then draw up the minutes of this meeting.
     pub fn get_model(self: &Arc<Self>, then: Option<&str>) -> Res<()> {
         let mut model = self.model.lock().unwrap();
+        // The model of Ollama will do, unless it has just failed in a meeting or the download has begun.
+        let enough = then.is_none() && in_ollama() && !dir().join(format!("{MODEL}.part")).is_file();
+        if model.running.is_none() && (!self.own_model() || downloaded(&dir()) || enough) {
+            drop(model);
+            return then.map_or(Ok(()), |id| self.draw_up(id));
+        }
         model.then.extend(then.map(str::to_string));
-        if model.running.is_some() || !self.own_model() || downloaded(&dir()) {
+        if model.running.is_some() {
             return Ok(());
         }
         let mut command = self.script("local_model.py");
@@ -162,7 +190,7 @@ impl App {
     }
 
     /// What has been downloaded stays, and the next download goes on from there.
-    pub fn stop_model(&self) {
+    fn stop_model(&self) {
         let mut model = self.model.lock().unwrap();
         model.running = None;
         model.problem = None;
@@ -171,7 +199,10 @@ impl App {
 
     /// Delete the model from the disk.
     pub fn forget_model(&self) -> Res<()> {
-        if self.drawing_up() {
+        let _one_at_a_time = self.switching.lock().unwrap();
+        // No minutes can be started until the files are gone.
+        let work = self.work.lock().unwrap();
+        if work.minutes || work.queue.iter().any(|(_, job)| *job == Job::Minutes) {
             return Err("the minutes are being created; try again afterwards".into());
         }
         self.choose("minutes_download", false)?;

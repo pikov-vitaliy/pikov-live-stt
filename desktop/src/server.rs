@@ -178,9 +178,10 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
         "/api/search" => json!(crate::library::search(&app.store, &text("text"))?),
         "/api/settings" => {
             let on = body["on"].as_bool().ok_or("on is missing")?;
-            app.choose(&text("name"), on)?;
             if text("name") == "minutes_download" {
-                if on { app.get_model(body["id"].as_str())? } else { app.stop_model() }
+                app.minutes_here(on, body["id"].as_str())?;
+            } else {
+                app.choose(&text("name"), on)?;
             }
             Value::Null
         }

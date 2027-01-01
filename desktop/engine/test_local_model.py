@@ -27,6 +27,7 @@ class Shop(http.server.BaseHTTPRequestHandler):
     """Gives the files; breaks the connection after `cut` bytes as often as `breaks` says."""
 
     files, asked, cut, breaks, shift = {}, [], 0, 0, 0
+    whole = False
 
     def log_message(self, *_):
         pass
@@ -38,7 +39,9 @@ class Shop(http.server.BaseHTTPRequestHandler):
         if body is None:
             self.send_error(404)
             return
-        self.send_response(206)
+        if Shop.whole:
+            begin = 0
+        self.send_response(200 if Shop.whole else 206)
         self.send_header("Content-Length", str(len(body) - begin))
         self.send_header("Content-Range", f"bytes {begin + Shop.shift}-{len(body) - 1}/{len(body)}")
         self.end_headers()
@@ -129,6 +132,12 @@ class DownloadTest(unittest.TestCase):
         self.assertGreater(part.stat().st_size, 0)
         local_model.download(self.folder)
         self.assertEqual((self.folder / local_model.MODEL).read_bytes(), MODEL)
+
+    def test_a_server_that_always_begins_anew_is_given_up(self):
+        Shop.whole, Shop.breaks, Shop.cut = True, 1000, 2 << 20
+        self.addCleanup(setattr, Shop, "whole", False)
+        with self.assertRaisesRegex(local_model.Problem, "does not go on"):
+            local_model.download(self.folder)
 
     def test_a_part_from_another_place_is_not_added(self):
         Shop.shift, Shop.breaks = 1, 1

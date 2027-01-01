@@ -6,7 +6,7 @@ Records what the computer plays and what the microphone hears, then creates a tr
 
 1. Start `pikov-live-stt.exe` and press **Record** before the call. It hears every program that plays through the default playback or communications device of Windows: desktop clients, browsers, players.
 2. The text appears while people speak. It is a draft: each line can be copied, and the recording does not depend on it. Press **Stop**, and the whole recording is transcribed again, more accurately; the next meeting can be recorded meanwhile.
-3. Read, listen from any line, name the speakers, correct a line, add notes. A corrected text never replaces the recognised one: it is under **Earlier texts**.
+3. Read, listen from any line, name the speakers, correct a line, add notes. A corrected text never replaces the recognized one: it is under **Earlier texts**.
 
 4. Open **Minutes** and press **Create minutes** for a summary, decisions, action items and open questions. Check and correct them, then save them as Word, Markdown or text.
 
@@ -19,7 +19,7 @@ The list on the left is the library:
 
 **Open a recording** does the same for a file: wav, mp3, m4a, ogg, opus, flac, mp4, webm, mkv.
 
-A minimised window stays as an icon near the clock. Right-click the icon to start or stop a recording at once; a red dot on it means that a recording is running. Closing the window during a recording hides it there as well.
+A minimized window stays as an icon near the clock. Right-click the icon to start or stop a recording at once; a red dot on it means that a recording is running. Closing the window during a recording hides it there as well.
 
 ## Set up
 
@@ -111,7 +111,7 @@ cargo build --release
 - The minutes are a draft. The model may name any participant as the owner of a task, other names and dates are checked against the lines nearby only roughly, and a task can be missed or misunderstood, so compare them with the transcript.
 - The folder of a meeting belongs to the program: files in it with the names of its tracks are repaired, transcribed and deleted with the meeting. Keep your own files elsewhere.
 - "Me" is whoever the microphone hears. If nothing was played by the computer, the voices in the room are told apart instead.
-- Sentences that the microphone picked up from loudspeakers are recognised by comparing the text and listed under the transcript instead of inside it. Headphones give a cleaner result.
+- Sentences that the microphone picked up from loudspeakers are recognized by comparing the text and listed under the transcript instead of inside it. Headphones give a cleaner result.
 - A recording that lost its device, or a track that ends early, is marked in the meeting and in the saved Markdown.
 - When Windows switches to another device, the first fraction of a second on the new one may be missing.
 - The text during the recording is a draft: it is replaced after **Stop** and cannot be corrected.

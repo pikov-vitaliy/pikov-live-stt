@@ -38,7 +38,7 @@ test('the package has its command and nothing extra', () => {
   const inside = packed.files.map((file) => file.path).filter((name) => name.startsWith('app/engine/'));
   assert.deepEqual(inside.sort(), made.map((name) => `app/engine/${name}`).sort());
   const top = new Set(packed.files.map((file) => file.path.split('/')[0]));
-  assert.deepEqual([...top].sort(), ['LICENSE', 'README.md', 'README.ru.md', 'app', 'cli.js', 'package.json', 'shortcuts.ps1', 'window.png']);
+  assert.deepEqual([...top].sort(), ['LICENSE', 'README.md', 'README.ru.md', 'app', 'cli.js', 'package.json', 'shortcuts.ps1']);
 });
 
 test('nothing is installed yet', () => {
