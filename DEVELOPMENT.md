@@ -19,14 +19,16 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 python -m pip install numpy
 python -m unittest discover -s engine -p "test_*.py"
+cargo build --release
 cd ..
 
+node --test npm/install.test.js
 node --test "chrome-extension/test/*.test.mjs"
 pytest -q tests/ --ignore=tests/test_pipeline.py
 docker compose -f compose.conference.local.yml config --quiet
 ```
 
-`desktop\target\release\pikov-live-stt.exe --no-window 8941` serves the window as a page for browser tests. Set `LIVE_STT_HOME` to a scratch folder first, or the tests use real meetings.
+After the release build, `.\desktop\target\release\pikov-live-stt.exe --no-window 8941` serves the window as a page for browser tests. Set `LIVE_STT_HOME` to a scratch folder first, or the tests use real meetings.
 
 ## Rules
 

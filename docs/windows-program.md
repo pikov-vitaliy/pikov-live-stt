@@ -185,7 +185,7 @@ The format of the text, its size and **Write to file…** are under **Settings a
 
 If the panel says that some of the sound is missing, the browser could not keep up. Close the programs you do not need; the library tells about how many seconds were lost.
 
-During the recording the extension saves a draft in the browser from time to time. If the recording breaks off, open the panel again before you start a new one: it offers the last saved copy, if there is one. These copies, finished texts included, stay in the profile of the browser for about a week.
+During the recording the extension saves a draft in the browser from time to time. If the recording breaks off, open the panel again before you start a new one: it offers the last saved copy, if there is one. The profile of the browser keeps such copies of up to ten meetings, finished texts included, and removes those older than seven days the next time the extension is used.
 
 **Updating.** After you update the program, click the round arrow on the card of the extension (**Reload** in Edge). In a virtual machine first replace the `chrome-extension` folder with the new one.
 
