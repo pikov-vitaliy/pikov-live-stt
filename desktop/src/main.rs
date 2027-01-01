@@ -22,12 +22,13 @@ use tao::window::WindowBuilder;
 use wry::{WebContext, WebViewBuilder};
 
 /// The recognition scripts lie next to the program, or in the source folder
-/// when it is started from there.
+/// when `cargo run` starts it: the path is not built into the program.
 fn engine() -> Res<PathBuf> {
     let beside = std::env::current_exe()?.with_file_name("engine");
-    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("engine");
-    [beside, source]
+    let source = std::env::var_os("CARGO_MANIFEST_DIR").map(|dir| PathBuf::from(dir).join("engine"));
+    [Some(beside), source]
         .into_iter()
+        .flatten()
         .find(|dir| dir.join("transcribe_meeting.py").is_file())
         .ok_or_else(|| "the engine folder is missing next to the program".into())
 }
