@@ -8,6 +8,7 @@ const SIDEPANEL_PATH = "sidepanel.html";
 let creatingOffscreenDocument;
 /** Captures on their way to the offscreen document, which must not close now. */
 let startingCaptures = 0;
+let closeAsked = false;
 
 const store = new TranscriptStore({ storage: chrome.storage.local });
 
@@ -190,8 +191,12 @@ async function finishEarlierMeeting(transcript) {
 
 /** Every meeting is complete and nothing was recording when the last one ended. */
 async function closeOffscreenIfIdle() {
+    closeAsked = startingCaptures > 0;
+    if (closeAsked) {
+        return;
+    }
     const { activeCaptureTabId } = await chrome.storage.session.get({ activeCaptureTabId: null });
-    if (activeCaptureTabId === null && !startingCaptures) {
+    if (activeCaptureTabId === null) {
         await chrome.offscreen.closeDocument();
     }
 }
@@ -205,6 +210,9 @@ chrome.action.onClicked.addListener(async (tab) => {
         publishError(error instanceof Error ? error.message : String(error));
     } finally {
         startingCaptures -= 1;
+        if (closeAsked && !startingCaptures) {
+            await closeOffscreenIfIdle().catch(() => {});
+        }
     }
 });
 

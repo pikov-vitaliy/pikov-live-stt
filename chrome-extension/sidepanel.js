@@ -516,7 +516,7 @@ async function linkLiveFile() {
         // Probe once from here, then hand writing to the offscreen document so
         // the file keeps growing after this panel is closed.
         await writeTranscriptFile(handle, markdownForExport("dialogue"));
-        await chrome.runtime.sendMessage({ target: "offscreen", type: "file-attached" }).catch(() => {});
+        await chrome.runtime.sendMessage({ target: "offscreen", type: "file-attached", sessionId: transcriptMetadata.sessionId }).catch(() => {});
         setFileStatus(t("Writing to {0}. A .crswap file appears next to it for a moment during each save. That is normal.", handle.name));
     } catch (error) {
         if (error?.name === "AbortError") {
@@ -867,6 +867,7 @@ async function initialize() {
         const earlier = [...unsaved, ...(stored?.sessions || [])].find(({ id, finalized, offered, snapshot }) =>
             (offered || !finalized)
             && id !== transcriptMetadata.sessionId
+            && !live?.finishing?.includes(id) // Its last words are on their way.
             && (snapshot?.lines?.length || snapshot?.bufferTranscription));
         if (earlier) {
             showRecovery(earlier);

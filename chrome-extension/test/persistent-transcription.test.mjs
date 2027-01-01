@@ -820,8 +820,9 @@ test("the panel offers an earlier meeting next to the latest one, and opens it",
   const latest = meeting("latest", false, false);
   const seen = meeting("seen", true, false);
   const left = meeting("left", true, true);
-  for (const [stored, offered] of [[[latest, seen], null], [[latest, seen, left], "left"]]) {
-    const harness = await createSidePanelHarness({}, { lastTranscript: latest.snapshot, stored });
+  const coming = { snapshot: { state: "idle", status: "", transcript: latest.snapshot }, unsaved: [], finishing: ["left"] };
+  for (const [stored, offered, live] of [[[latest, seen], null], [[latest, seen, left], "left"], [[latest, seen, left], null, coming]]) {
+    const harness = await createSidePanelHarness({}, { lastTranscript: latest.snapshot, stored, live });
     try {
       await settleRender();
       assert.equal(harness.elements.get("recoveryText").textContent.includes("left"), Boolean(offered));
@@ -1103,9 +1104,20 @@ test("an earlier meeting replaces its own copy and stays offered", async () => {
   assert.equal(closed(), 0, "a recording is on its way to the document");
   release();
   await starting;
+  assert.equal(closed(), 0, "the recording has started");
   delete harness.sessionStorage.activeCaptureTabId;
   await close();
   assert.equal(closed(), 1);
+
+  let fail;
+  chrome.tabCapture.getMediaStreamId = () => new Promise((_, reject) => { fail = () => reject(new Error("refused")); });
+  const failing = harness.getActionClickHandler()({ id: 9, windowId: 7 });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await close();
+  assert.equal(closed(), 1);
+  fail();
+  await failing;
+  assert.equal(closed(), 2, "nothing started, so the document closes after all");
 
   chrome.storage.local.set = async () => { throw new Error("quota"); };
   assert.deepEqual(await ask({ type: "session-ended", keepOffscreen: true, completedTranscript: earlier("whole") }), { saved: false });

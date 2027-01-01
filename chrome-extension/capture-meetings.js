@@ -17,7 +17,7 @@ export class CaptureMeetings {
         this.notify = notify;
         /** Meetings the user has left that still wait for their last words. */
         this.finishing = new Set();
-        /** Transcripts that could not be stored, by session. These are the last copies. */
+        /** Messages whose transcript could not be stored, by session: the last copies. */
         this.unsaved = new Map();
         this.current = this.open();
     }
@@ -89,7 +89,7 @@ export class CaptureMeetings {
         if (answer?.saved === true || !hasText(transcript)) {
             this.unsaved.delete(transcript.sessionId);
         } else {
-            this.unsaved.set(transcript.sessionId, transcript);
+            this.unsaved.set(transcript.sessionId, message);
         }
     }
 
@@ -98,8 +98,8 @@ export class CaptureMeetings {
         if (busy()) {
             return;
         }
-        for (const transcript of [...this.unsaved.values()]) {
-            await this.save({ type: "meeting-finished", completedTranscript: transcript });
+        for (const message of [...this.unsaved.values()]) {
+            await this.save(message);
         }
         if (!this.unsaved.size && !busy()) {
             await this.notify({ type: "close-offscreen" });
@@ -124,13 +124,27 @@ export class CaptureMeetings {
         }
     }
 
-    async attachFile() {
+    /** What the panel needs to know besides the current recording. */
+    get earlier() {
+        return {
+            unsaved: [...this.unsaved.values()].map(({ completedTranscript }) => completedTranscript),
+            finishing: [...this.finishing].map(({ session }) => session.sessionId),
+        };
+    }
+
+    /** `sessionId` is the meeting on the panel, which may be a reopened one. */
+    async attachFile(sessionId = this.current.session.sessionId) {
         const meeting = this.current;
+        if (sessionId !== meeting.session.sessionId) {
+            return; // The panel has written that meeting itself, and it is over.
+        }
         try {
             const attached = await meeting.writer.attach();
             for (const earlier of attached ? this.finishing : []) {
                 if (earlier !== meeting && earlier.writer.isAttached && await meeting.writer.handle.isSameEntry?.(earlier.writer.handle)) {
                     earlier.writer.detach(); // The user has just replaced that file.
+                    await earlier.writer.queue;
+                    meeting.writer.lastWritten = null; // Write again over what was on its way.
                 }
             }
             meeting.file = { attached, error: attached ? null : "No file is chosen for live saving." };
@@ -157,7 +171,7 @@ export class CaptureMeetings {
         if (meeting === this.current) {
             this.publish({ type: "file-status", status: { ...meeting.file } });
         } else if (meeting.file.error) {
-            this.publish({ type: "background-failure", what: "live file", error: `${meeting.title}: ${meeting.file.error}` });
+            this.publish({ type: "background-failure", what: "live file", error: `${meeting.title || "untitled meeting"}: ${meeting.file.error}` });
         }
     }
 

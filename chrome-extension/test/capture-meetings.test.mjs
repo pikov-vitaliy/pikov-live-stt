@@ -47,7 +47,11 @@ function setup({ saved = () => true, openTab = async () => {}, answer = async ()
       },
       detach() { this.handle = null; },
       get isAttached() { return Boolean(this.handle); },
-      async flush(text) { files[this.handle] = text; return true; },
+      async flush(text) {
+        if (text === this.lastWritten) return false;
+        files[this.handle] = this.lastWritten = text;
+        return true;
+      },
     }),
     forgetHandle: async () => { handle = null; },
     format: (transcript) => transcript.lines.map(({ text }) => text).join(" "),
@@ -145,6 +149,29 @@ test("a transcript that could not be stored is tried again before the document c
   assert.equal(room.meetings.unsaved.size, 0);
 });
 
+test("the end of a recording is told again with its tab when the first message was lost", async () => {
+  let tries = 0;
+  const room = setup({ saved: ({ type }) => (type === "session-ended" && tries++ === 0 ? "lost" : true) });
+  await room.begin(1);
+  room.sockets[0].message(said("One"));
+  room.sockets[0].message({ type: "ready_to_stop" });
+  await settle();
+  assert.deepEqual(room.types().slice(-3), ["session-ended", "session-ended", "close-offscreen"]);
+  assert.equal(room.notified.at(-2).sourceTabId, 1);
+});
+
+test("a file chosen for a reopened transcript is left to the panel", async () => {
+  const room = setup();
+  await room.begin(1);
+  room.sockets[0].message(said("Shown elsewhere"));
+  await settle();
+  await room.meetings.attachFile("an older one");
+  assert.equal(room.meetings.current.writer.isAttached, false);
+  assert.deepEqual(room.meetings.earlier, { unsaved: [], finishing: [] });
+  await room.begin(2);
+  assert.deepEqual(room.meetings.earlier.finishing, ["s1"]);
+});
+
 test("two meetings that end together still close the document", async () => {
   let release;
   const room = setup({ answer: ({ type }) => (type === "session-ended" ? new Promise((resolve) => { release = resolve; }) : undefined) });
@@ -184,7 +211,14 @@ test("a file replaced by the new meeting is not written by the earlier one again
   room.sockets[0].message(said("One"));
   await room.begin(2);
   room.sockets[1].message(said("Two"));
-  await room.choose("same.md");
+  let release;
+  room.meetings.finishing.values().next().value.writer.queue = new Promise((resolve) => { release = resolve; });
+  const choosing = room.choose("same.md");
+  await settle();
+  room.files["same.md"] = "One";
+  release();
+  await choosing;
+  assert.equal(room.files["same.md"], "Two", "a write on its way must not land last");
   room.sockets[0].message({ type: "ready_to_stop" });
   await settle();
   assert.equal(room.files["same.md"], "Two");
