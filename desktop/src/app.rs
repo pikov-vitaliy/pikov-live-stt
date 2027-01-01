@@ -273,7 +273,7 @@ struct Extension {
     network_problem: Option<String>,
     key: String,
     /// Where other computers find this one.
-    addresses: Vec<String>,
+    addresses: Vec<Value>,
 }
 
 impl App {
@@ -351,12 +351,10 @@ impl App {
             }
         };
         extension.network = Some(gate);
-        let name = std::env::var("COMPUTERNAME").unwrap_or_default();
-        extension.addresses = std::net::ToSocketAddrs::to_socket_addrs(&(name, port))
-            .into_iter()
-            .flatten()
-            .filter(|at| matches!(at.ip(), std::net::IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_link_local()))
-            .map(|at| format!("http://{at}"))
+        extension.addresses = crate::network::places()
+            .map_err(|error| format!("the addresses of this computer could not be read: {error}"))?
+            .iter()
+            .map(|place| json!({"url": format!("http://{}:{port}", place.ip), "name": place.name, "common": place.common}))
             .collect();
         Ok(())
     }

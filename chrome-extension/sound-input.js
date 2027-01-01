@@ -10,7 +10,9 @@ const ANSWER_TIMEOUT_MS = 1_000;
  */
 export async function createSoundInput(tabStream, onSound) {
     const playing = new AudioContext();
-    const heard = new AudioContext({ sampleRate: RATE });
+    // Without speakers of its own: a context that plays stands still whenever they do,
+    // and the sound of that time would be missing from the recording.
+    const heard = new AudioContext({ sampleRate: RATE, sinkId: { type: "none" } });
     const close = async () => {
         await Promise.all([playing, heard].map((context) => (context.state === "closed" ? null : context.close())));
     };

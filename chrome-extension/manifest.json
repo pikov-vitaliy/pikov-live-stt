@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Pikov LiveSTT",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApEfmm3NtDDu/Pq95f4kgPoVJibBwSEVc4b/ldqf6V6gmUvhhvnIE8AuKnjsbvd+7QmdwCqFm5blAw9B2PAHCYZcB1KYv8xJ6aCUyKSIESYNbzihZusZAi+t/Avmvgxf4nkUCTEjVWDO4TIFQ3nVgAfa9nZz06snO+/aIPmFUqy4uPzgmJak8srQjbrG16sSTap7Q/qK91CllheWYfYItXq5zjbve1E92HJoYfS1FpepWQxVf8T/u2qsBiZ99FX27bvw6VZ9jL2TqNJfoTVi6zpv1RRHtVCPh3BzRW73C9K6oM+e/wO0NUlftxivkMFpIzNgQcZZfyNgXieUUuPe3VwIDAQAB",
     "description": "Records the sound of a browser tab into Pikov LiveSTT, which turns it into text on this computer.",
     "icons": {
@@ -11,7 +11,7 @@
         "128": "icons/icon128.png"
     },
     "action": {
-        "default_title": "Pikov LiveSTT: start transcription"
+        "default_title": "Pikov LiveSTT"
     },
     "background": {
         "service_worker": "background.js",

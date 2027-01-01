@@ -18,7 +18,10 @@ const HANDING_OVER = "Handing the last of the sound over…";
 const NO_SOUND = "The browser hands over no sound of the tab. Finish and start again.";
 /** Seconds without a piece of sound: when to say so, and when to end the recording. */
 const WORRY = 5;
+/** Seconds of sound that may be missing before it is said. The clocks of a browser differ a little. */
+const MISSING = 2;
 const PATIENCE = 30;
+const SKIPPED = "Some of the sound is missing: the browser could not keep up. Close the programs you do not need.";
 const CLOSED_WHILE_WAITING = "The program was closed. It makes the final text after its next start.";
 
 /**
@@ -59,7 +62,7 @@ export class CaptureSession {
             autosaveIntervalMs, tickMs, retryMs, patienceMs, now, schedule, cancelSchedule,
         });
         this.state = "idle";
-        this.status = "Ready. Click the extension icon in the conference tab to start.";
+        this.status = "Ready. Press Record to record this tab.";
         this.archive = new TranscriptArchive();
         this.stream = null;
         this.microphoneStream = null;
@@ -103,6 +106,8 @@ export class CaptureSession {
         this.apart = false;
         /** Seconds of sound that the browser did not hand over. */
         this.lost = 0;
+        /** When the sound of this stretch began, and how many samples of it have come. */
+        this.stretch = null;
         /** Seconds since the last piece from the browser. */
         this.soundless = 0;
         this.textRefused = 0;
@@ -382,7 +387,15 @@ export class CaptureSession {
         this.queue.push({ from: this.sent, tab, microphone: this.microphoneActive ? microphone : null, at: this.now(), apart: this.apart });
         this.apart = false;
         this.sent += tab.length;
+        this.stretch ??= { since: this.now() - (tab.length / RATE) * 1000, came: 0 };
+        this.stretch.came += tab.length;
         void this.send();
+    }
+
+    /** Seconds that the browser skipped up to this moment without a word. */
+    missing(at = this.now()) {
+        const seconds = this.stretch ? (at - this.stretch.since) / 1000 - this.stretch.came / RATE : 0;
+        return seconds > MISSING ? seconds : 0;
     }
 
     /** `at`: when the user clicked. */
@@ -543,6 +556,10 @@ export class CaptureSession {
                 this.publishState();
             } else if (this.soundless === PATIENCE) {
                 void this.stop();
+            } else if (this.status === (this.missing() ? RECORDING : SKIPPED)) {
+                // Pieces that only came late take the message back.
+                this.status = this.missing() ? SKIPPED : RECORDING;
+                this.publishState();
             }
         }
         // Without sound the program is not told that all is well: it warns as well.
@@ -656,6 +673,8 @@ export class CaptureSession {
         if (this.input !== input || this.state !== "recording") {
             return false;
         }
+        this.lost += this.missing(at);
+        this.stretch = null;
         this.setState("paused", PAUSED);
         if (!told) {
             this.order({ order: "pause", on: true }, at);
@@ -712,12 +731,14 @@ export class CaptureSession {
         if (this.state !== "stopping") {
             const { input, queue } = this;
             const running = this.state === "recording";
+            const at = this.now();
             this.endedAt = new Date().toISOString();
             this.setState("stopping", HANDING_OVER);
             const complete = !running || await input.run(false);
             if (this.queue !== queue || this.state !== "stopping") {
                 return;
             }
+            this.lost += running ? this.missing(at) : 0;
             // Everything is recorded: the tab and the microphone are free again.
             await this.releaseInputs();
             if (this.queue !== queue || this.state !== "stopping") {

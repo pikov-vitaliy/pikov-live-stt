@@ -74,4 +74,9 @@ the other computer can switch the microphone off but not on.
 - One tab at a time, and one recording in the program at a time.
 - Chrome does not let an extension capture its own pages or other extensions.
 - Echo cancellation is requested, but headphones work better.
-- After a restart of the browser the icon has to be clicked again.
+- The browser hands over the sound of a tab only after a click on the icon in that tab.
+  The click opens the panel and records nothing; **Record** in the panel starts. Going to another
+  site in the tab or restarting the browser calls for a new click.
+- The recording runs on a clock of its own, not on that of the speakers, so trouble with
+  the speakers does not cut it. The session compares the sound it got with the time that
+  passed, says in the panel when some is missing, and tells the program how much.

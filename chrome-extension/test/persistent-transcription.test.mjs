@@ -22,7 +22,7 @@ function plain(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-async function createBackgroundHarness() {
+async function createBackgroundHarness({ state = null, refusal = null } = {}) {
   let actionClickHandler;
   let runtimeMessageHandler;
   const calls = [];
@@ -52,6 +52,7 @@ async function createBackgroundHarness() {
       },
       sendMessage: async (message) => {
         calls.push({ type: "message", message });
+        return message.type === "get-state" && state ? { snapshot: { state } } : undefined;
       },
     },
     offscreen: {
@@ -85,10 +86,12 @@ async function createBackgroundHarness() {
     tabCapture: {
       getMediaStreamId: async ({ targetTabId }) => {
         calls.push({ type: "get-stream-id", targetTabId });
+        if (refusal) throw new Error(refusal);
         return `stream-${targetTabId}`;
       },
     },
     tabs: {
+      get: async (id) => ({ id, title: "Weekly" }),
       create: async (options) => {
         calls.push({ type: "create-tab", options });
       },
@@ -151,6 +154,8 @@ async function createSidePanelHarness(saved = {}, { lastTranscript = null, store
     "transcript",
     "programAddress",
     "programKey",
+    "saveConnectionButton",
+    "connectionStatus",
     "keyField",
     "keyHint",
     "stopButton",
@@ -174,6 +179,7 @@ async function createSidePanelHarness(saved = {}, { lastTranscript = null, store
     "discardButton",
     "sessionClock",
     "emptyHint",
+    "recordButton",
     "pauseButton",
     "resumeButton",
     "clearScreenButton",
@@ -189,6 +195,7 @@ async function createSidePanelHarness(saved = {}, { lastTranscript = null, store
   const messages = [];
 
   const chrome = {
+    tabs: { query: async (which) => { messages.push({ type: "query", which }); return [{ id: 42 }]; } },
     permissions: { request: async ({ origins }) => { messages.push({ type: "permission", origins }); return !origins[0].includes("refused"); } },
     runtime: {
       onMessage: { addListener(handler) { panelMessageHandler = handler; } },
@@ -285,58 +292,101 @@ test("installing the unpacked extension does not open a missing welcome page", (
   assert.doesNotMatch(readExtensionFile("background.js"), /welcome\.html/);
 });
 
-test("clicking the action starts capture for the clicked conference tab", async () => {
-  const { calls, getActionClickHandler } = await createBackgroundHarness();
-  const actionClickHandler = getActionClickHandler();
+/** Press Record in the panel of this tab. */
+const record = (harness, tabId) => new Promise((resolve) => {
+  assert.equal(harness.getRuntimeMessageHandler()({ target: "background", type: "record", tabId }, {}, resolve), true);
+});
+const starts = ({ calls }) => calls.filter(({ message }) => message?.type === "start").map(({ message }) => message);
 
-  assert.equal(
-    typeof actionClickHandler,
-    "function",
-    "background worker must register chrome.action.onClicked",
-  );
+test("a click on the icon opens the panel and records nothing", async () => {
+  const harness = await createBackgroundHarness();
+  try {
+    await harness.getActionClickHandler()({ id: 42, windowId: 7 });
+    assert.deepEqual(plain(harness.calls), [
+      { type: "open-side-panel", options: { tabId: 42 } },
+      { type: "set-side-panel", options: { tabId: 42, path: "sidepanel.html", enabled: true } },
+    ]);
+  } finally {
+    harness.restore();
+  }
+});
 
-  await actionClickHandler({ id: 42, windowId: 7 });
+test("Record captures the tab of the panel", async () => {
+  const harness = await createBackgroundHarness();
+  try {
+    await Promise.all([record(harness, 42), record(harness, 42)]);
+    assert.deepEqual(plain(harness.calls.find((call) => call.type === "create-offscreen")?.options), {
+      url: "offscreen.html",
+      reasons: ["USER_MEDIA"],
+      justification: "Capture the selected conference tab for local transcription.",
+    });
+    assert.deepEqual(plain(starts(harness)), [{
+      target: "offscreen",
+      title: "Weekly",
+      language: "en",
+      type: "start",
+      withMicrophone: false,
+      streamId: "stream-42",
+      sourceTabId: 42,
+      address: "http://127.0.0.1:47610",
+      access: "",
+    }], "two quick presses are one recording");
+    assert.equal(harness.sessionStorage.activeCaptureTabId, 42);
+  } finally {
+    harness.restore();
+  }
+});
 
-  assert.deepEqual(plain(calls.find((call) => call.type === "get-stream-id")), {
-    type: "get-stream-id",
-    targetTabId: 42,
-  });
-  assert.deepEqual(plain(calls.find((call) => call.type === "create-offscreen")?.options), {
-    url: "offscreen.html",
-    reasons: ["USER_MEDIA"],
-    justification: "Capture the selected conference tab for local transcription.",
-  });
-  assert.deepEqual(plain(calls.find((call) => call.type === "message")?.message), {
-    target: "offscreen",
-    title: "",
-    language: "en",
-    type: "start",
-    withMicrophone: false,
-    streamId: "stream-42",
-    sourceTabId: 42,
-    address: "http://127.0.0.1:47610",
-    access: "",
-  });
-  assert.deepEqual(plain(calls.find((call) => call.type === "set-side-panel")?.options), {
-    tabId: 42,
-    path: "sidepanel.html",
-    enabled: true,
-  });
-  assert.deepEqual(plain(calls.find((call) => call.type === "open-side-panel")?.options), {
-    tabId: 42,
-  });
-  assert.ok(
-    calls.findIndex((call) => call.type === "open-side-panel") < calls.findIndex((call) => call.type === "get-stream-id"),
-    "opening the side panel must happen in the original action-click gesture",
-  );
+test("Record starts nothing while a recording runs, and starts the next one while the last text is made", async () => {
+  for (const [state, started] of [["connecting", 0], ["recording", 0], ["paused", 0], ["stopping", 1], ["idle", 1]]) {
+    const harness = await createBackgroundHarness({ state });
+    try {
+      await record(harness, 7);
+      assert.equal(starts(harness).length, started, state);
+    } finally {
+      harness.restore();
+    }
+  }
+});
 
-  const streamIdCallsAfterFirstClick = calls.filter((call) => call.type === "get-stream-id").length;
-  await actionClickHandler({ id: 42, windowId: 7 });
-  assert.equal(
-    calls.filter((call) => call.type === "get-stream-id").length,
-    streamIdCallsAfterFirstClick,
-    "clicking the action again for the same tab must reopen the UI without restarting capture",
-  );
+test("a tab that Chrome does not give is explained", async () => {
+  for (const [refusal, told] of [
+    ["Extension has not been invoked for the current page (see activeTab permission).", /Click the Pikov LiveSTT icon on the tab/],
+    ["Cannot capture a tab with an active stream.", /active stream/],
+  ]) {
+    const harness = await createBackgroundHarness({ refusal });
+    try {
+      await record(harness, 7);
+      assert.deepEqual(starts(harness), []);
+      assert.equal(harness.sessionStorage.activeCaptureTabId, undefined);
+      assert.match(harness.calls.find(({ message }) => message?.type === "error").message.error, told);
+      await record(harness, 7);
+      assert.equal(harness.calls.filter(({ type }) => type === "get-stream-id").length, 2, "it can be tried again");
+    } finally {
+      harness.restore();
+    }
+  }
+});
+
+test("the panel shows one main button: Record, Pause or Resume", async () => {
+  const harness = await createSidePanelHarness();
+  try {
+    const shown = () => ["recordButton", "pauseButton", "resumeButton"].filter((id) => !harness.elements.get(id).hidden);
+    await settleRender();
+    assert.deepEqual(shown(), ["recordButton"]);
+    for (const [state, button, finish] of [["connecting", "pauseButton", true], ["recording", "pauseButton", true], ["paused", "resumeButton", true], ["stopping", "recordButton", false], ["idle", "recordButton", false]]) {
+      harness.panelMessageHandler()({ target: "ui", type: "session-state", snapshot: { state, status: "" } });
+      assert.deepEqual([shown(), !harness.elements.get("stopButton").disabled], [[button], finish], state);
+    }
+    await harness.elements.get("recordButton").trigger("click");
+    assert.deepEqual(harness.messages.slice(-2), [
+      { type: "query", which: { active: true, currentWindow: true } },
+      { target: "background", type: "record", tabId: 42 },
+    ]);
+    assert.equal(harness.elements.get("recordButton").disabled, false);
+  } finally {
+    harness.restore();
+  }
 });
 
 test("a new capture snapshot clears the previous meeting text from the side panel", async () => {
@@ -749,7 +799,7 @@ test("an earlier meeting replaces its own copy and stays offered", async () => {
   const streamId = chrome.tabCapture.getMediaStreamId;
   let release;
   chrome.tabCapture.getMediaStreamId = (options) => new Promise((resolve) => { release = () => resolve(streamId(options)); });
-  const starting = harness.getActionClickHandler()({ id: 9, windowId: 7 });
+  const starting = record(harness, 9);
   await new Promise((resolve) => setTimeout(resolve, 5));
   await close();
   assert.equal(closed(), 0, "a recording is on its way to the document");
@@ -762,7 +812,7 @@ test("an earlier meeting replaces its own copy and stays offered", async () => {
 
   let fail;
   chrome.tabCapture.getMediaStreamId = () => new Promise((_, reject) => { fail = () => reject(new Error("refused")); });
-  const failing = harness.getActionClickHandler()({ id: 9, windowId: 7 });
+  const failing = record(harness, 9);
   await new Promise((resolve) => setTimeout(resolve, 5));
   await close();
   assert.equal(closed(), 1);
@@ -915,24 +965,53 @@ test("a cleared screen stays clear when the program corrects what was said, and 
   }
 });
 
-test("a program on another computer needs the permission of the user and a key", async () => {
-  const harness = await createSidePanelHarness();
+test("Save and check keeps the address and the key and says whether the program answers", async () => {
+  const harness = await createSidePanelHarness({ programAddress: "http://127.0.0.1:47610" });
+  const asked = [];
+  const { fetch } = globalThis;
+  let answer = async () => Response.json({ protocol: 1, version: "1.4.1" });
+  globalThis.fetch = async (url, { headers }) => { asked.push([url, headers["X-Access"]]); return answer(); };
   try {
     await settleRender();
-    const address = harness.elements.get("programAddress"), key = harness.elements.get("programKey"), field = harness.elements.get("keyField");
+    const [address, key, field, button, line] = ["programAddress", "programKey", "keyField", "saveConnectionButton", "connectionStatus"].map((id) => harness.elements.get(id));
+    const press = async () => { await button.trigger("click"); return line.textContent; };
+    assert.match(await press(), /^Saved\. Pikov LiveSTT 1\.4\.1 answers/);
+    assert.deepEqual(asked.pop(), ["http://127.0.0.1:47610/hello", undefined]);
+    assert.equal(harness.messages.some(({ type }) => type === "permission"), false, "this computer needs no permission");
     assert.equal(field.hidden, true);
+
     address.value = "http://192.168.5.1:47611/";
-    await address.trigger("change");
+    await address.trigger("input");
+    assert.deepEqual([field.hidden, line.textContent], [false, ""], "the key is asked for before anything is saved");
+    assert.equal(harness.localStorage.programAddress, "http://127.0.0.1:47610");
+    assert.match(await press(), /key is missing/);
     assert.deepEqual(harness.messages.at(-1), { type: "permission", origins: ["http://192.168.5.1/*"] });
-    assert.deepEqual([harness.localStorage.programAddress, field.hidden], ["http://192.168.5.1:47611", false]);
+    assert.equal(asked.length, 0);
     key.value = " secret ";
-    await key.trigger("change");
-    assert.equal(harness.localStorage.programKey, "secret");
-    address.value = "http://refused:47611";
-    await address.trigger("change");
-    assert.deepEqual([harness.localStorage.programAddress, address.value, field.hidden], ["http://127.0.0.1:47610", "http://127.0.0.1:47610", true]);
-    assert.match(harness.elements.get("status").textContent, /not allowed/);
+    assert.match(await press(), /^Saved/);
+    assert.deepEqual(asked.pop(), ["http://192.168.5.1:47611/hello", "secret"]);
+    assert.deepEqual([harness.localStorage.programAddress, harness.localStorage.programKey], ["http://192.168.5.1:47611", "secret"]);
+
+    answer = async () => Response.json({ error: "The key does not match." }, { status: 403 });
+    assert.equal(await press(), "Error: The key does not match.");
+    answer = async () => { throw new TypeError("Failed to fetch"); };
+    assert.match(await press(), /does not answer/);
+    assert.equal(button.disabled, false);
+
+    for (const [wrong, told] of [["http://refused:47611", /not allowed/], ["192.168.5.1", /Enter an address/]]) {
+      address.value = wrong;
+      assert.match(await press(), told);
+      assert.deepEqual([address.value, harness.localStorage.programAddress], [wrong, "http://192.168.5.1:47611"], "what was typed stays to be corrected");
+    }
+    const before = harness.messages.length;
+    await harness.elements.get("recordButton").trigger("click");
+    assert.equal(harness.messages.slice(before).some(({ type }) => type === "record"), false, "nothing is recorded into the wrong program");
+    address.value = "http://localhost:47610";
+    await harness.elements.get("recordButton").trigger("click");
+    assert.equal(harness.messages.at(-1).type, "record");
+    assert.equal(harness.localStorage.programAddress, "http://localhost:47610", "Record saves what stands in the fields");
   } finally {
+    globalThis.fetch = fetch;
     harness.restore();
   }
 });
@@ -941,7 +1020,7 @@ test("the key goes only to another computer", async () => {
   for (const [programAddress, access] of [["http://192.168.5.1:47611", "secret"], ["http://localhost:47610", ""]]) {
     const harness = await createBackgroundHarness();
     Object.assign(harness.localStorage, { programAddress, programKey: "secret" });
-    await harness.getActionClickHandler()({ id: 1, windowId: 1 });
+    await record(harness, 1);
     assert.equal(harness.calls.find(({ message }) => message?.type === "start").message.access, access);
     harness.restore();
   }

@@ -26,7 +26,7 @@ node --test "chrome-extension/test/*.test.mjs"
 
 | File | Does |
 |---|---|
-| `background.js` | the click on the icon, the badge, storage |
+| `background.js` | the click on the icon, the start of a recording, the badge, storage |
 | `offscreen.js`, `capture-meetings.js` | keep the recording alive while the panel is closed; one recording at a time |
 | `capture-session.js` | one recording: sound, pause, microphone, text |
 | `program.js` | the requests to the program |

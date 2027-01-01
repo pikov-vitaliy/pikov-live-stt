@@ -8,6 +8,7 @@ mod library;
 mod meetings;
 mod minutes;
 mod model;
+mod network;
 mod only;
 mod server;
 mod tab;

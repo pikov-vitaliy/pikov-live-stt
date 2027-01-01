@@ -433,6 +433,32 @@ test("sound that the browser did not hand over is reported as lost", async () =>
   assert.deepEqual(program.orders, [{ order: "finish", lost: 0.25 }]);
 });
 
+test("sound that the browser skipped is told at once and at the end", async () => {
+  const { session, program, browser, beat, later } = await recording();
+  const second = (samples) => { later(1000); browser.input.play(samples); return beat(); };
+  for (let i = 0; i < 10; i += 1) await second(16_000);
+  await second(0);
+  await second(0);
+  assert.match(session.status, /^Recording/, "a short delay is no loss");
+  await second(4000);
+  assert.match(session.status, /^Some of the sound is missing/);
+  await second(56_000);
+  assert.match(session.status, /^Recording/, "the pieces were only late");
+  for (let i = 0; i < 4; i += 1) await second(4000);
+  await session.pause();
+  later(60_000); // Nothing is missing from a pause.
+  await session.resume();
+  for (let i = 0; i < 5; i += 1) await second(16_000);
+  assert.match(session.status, /^Recording/);
+  await session.stop();
+  assert.deepEqual(program.orders.at(-1), { order: "finish", lost: 3.25 });
+
+  const other = await recording();
+  for (let i = 0; i < 4; i += 1) { other.later(1000); other.browser.input.play(4000); }
+  await other.session.stop();
+  assert.deepEqual(other.program.orders.at(-1), { order: "finish", lost: 2.25 });
+});
+
 test("a closed tab ends the recording", async () => {
   const { session, program, browser } = await recording();
   browser.tab.ended();

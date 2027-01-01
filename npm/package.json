@@ -1,6 +1,6 @@
 {
   "name": "pikov-live-stt",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Record meetings on Windows and transcribe them on your own computer: live text, speaker labels, minutes",
   "bin": { "pikov-live-stt": "cli.js" },
   "scripts": {
