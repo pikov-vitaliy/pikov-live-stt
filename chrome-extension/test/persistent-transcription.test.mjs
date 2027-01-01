@@ -388,6 +388,193 @@ test("a capture session remains active while a transcript view reads its snapsho
   assert.ok(updates.some((update) => update.type === "transcript"));
 });
 
+test("Stop waits for the tail while the server makes progress, and only then gives up", async () => {
+  const sessionPath = join(extensionDirectory, "capture-session.js");
+  const { CaptureSession } = await import(`${pathToFileURL(sessionPath).href}?tail-test=${Date.now()}`);
+  let clock = 0;
+  const timers = new Map();
+  let nextTimer = 1;
+  const advance = async (ms) => {
+    clock += ms;
+    for (const [id, timer] of [...timers]) {
+      if (timer.at <= clock) {
+        timers.delete(id);
+        timer.callback();
+      }
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  const sent = [];
+  const socket = { readyState: 1, send(data) { sent.push(data.size); }, close() {} };
+  const ended = [];
+  // Like the browser's MediaRecorder: the last chunk arrives after stop().
+  const recorder = {
+    start() {},
+    stop() {
+      setImmediate(() => {
+        this.ondataavailable({ data: { size: 7 } });
+        this.onstop();
+      });
+    },
+  };
+  const session = new CaptureSession({
+    createCapturedStream: async () => ({ getTracks: () => [{ stop() {} }] }),
+    createAudioOutput: async () => ({ close: async () => {} }),
+    createRecorder: () => recorder,
+    createWebSocket: () => socket,
+    publish: () => {},
+    onEnded: (transcript) => { ended.push(transcript); },
+    now: () => clock,
+    schedule: (callback, delay) => {
+      timers.set(nextTimer, { at: clock + delay, callback });
+      return nextTimer++;
+    },
+    cancelSchedule: (id) => timers.delete(id),
+  });
+  const update = (text, remaining) => socket.onmessage({
+    data: JSON.stringify({
+      lines: [{ speaker: 1, start: "0:00:00", end: "0:05:00", text }],
+      // The plain lag keeps growing while the server waits for anything.
+      remaining_time_transcription: clock / 1000,
+      remaining_time_transcription_processing: remaining,
+    }),
+  });
+
+  await session.start({ streamId: "s", websocketUrl: "ws://127.0.0.1:8001/asr", sourceTabId: 1 });
+  socket.onmessage({ data: JSON.stringify({ type: "config", useAudioWorklet: false }) });
+  await session.stop();
+  assert.deepEqual(sent, [7, 0], "the last audio must precede the empty end-of-stream message");
+
+  // Three minutes of backlog, far beyond one 15-second deadline.
+  for (let remaining = 170; remaining >= 0; remaining -= 10) {
+    await advance(10_000);
+    update(`tail ${170 - remaining}`, remaining);
+    assert.equal(session.snapshot.state, "stopping");
+  }
+
+  // Identical updates are not progress: the session must still be released.
+  await advance(10_000);
+  update("tail 170", 0);
+  assert.equal(session.snapshot.state, "stopping");
+  await advance(5_000);
+  assert.equal(session.snapshot.state, "idle");
+  assert.equal(ended.length, 1);
+  assert.equal(ended[0].lines.at(-1).text, "tail 170");
+  assert.equal(ended[0].finalized, false, "a server that went quiet has not confirmed the end");
+});
+
+test("a shrinking backlog counts as progress even while the text stays the same", async () => {
+  const { session, sent, advance, sockets, recorders } = await startedSession();
+  const stopping = session.stop();
+  recorders[0].finish(5);
+  await stopping;
+  assert.deepEqual(sent[0], [5, 0]);
+  for (let backlog = 60; backlog > 0; backlog -= 10) {
+    sockets[0].message({ lines: [], remaining_time_transcription_processing: backlog });
+    await advance(10_000);
+    assert.equal(session.snapshot.state, "stopping");
+  }
+  await advance(5_000);
+  assert.equal(session.snapshot.state, "idle");
+});
+
+test("a text without its last audio chunk is not called complete", async () => {
+  for (const [late, complete] of [[true, false], [false, true]]) {
+    const { session, advance, sockets, recorders, ended } = await startedSession();
+    const stopping = session.stop();
+    if (late) {
+      await advance(1_000);
+    } else {
+      recorders[0].finish(5);
+    }
+    await stopping;
+    sockets[0].message({ type: "ready_to_stop" });
+    await advance(0);
+    assert.equal(ended.length, 1);
+    assert.equal(ended[0].finalized, complete);
+  }
+});
+
+test("a recorder that fails to stop leaves the text marked incomplete", async () => {
+  const { session, advance, sockets, recorders, ended } = await startedSession();
+  recorders[0].stop = () => { throw new Error("already stopped"); };
+  await session.stop();
+  sockets[0].message({ type: "ready_to_stop" });
+  await advance(0);
+  assert.equal(ended[0].finalized, false);
+});
+
+test("a late chunk goes to its own meeting and not to the next tab", async () => {
+  const { session, sent, sockets, recorders, ended } = await startedSession();
+  const first = recorders[0];
+  const stopping = session.stop();
+  await session.finish("Interrupted.");
+  await session.start({ streamId: "t", websocketUrl: "ws://127.0.0.1:8001/asr", sourceTabId: 2 });
+  sockets[1].message({ type: "config", useAudioWorklet: false });
+  first.finish(9);
+  await stopping;
+  recorders[1].chunk(3);
+  assert.deepEqual(sent[1], [3]);
+  assert.equal(ended[0].finalized, false, "the first text has no confirmed ending");
+  assert.equal(session.snapshot.state, "recording");
+});
+
+/** A recording session whose clock, recorders and sockets the test controls. */
+async function startedSession() {
+  const sessionPath = join(extensionDirectory, "capture-session.js");
+  const { CaptureSession } = await import(pathToFileURL(sessionPath).href);
+  const timers = new Map();
+  const sent = [], sockets = [], recorders = [], ended = [];
+  let clock = 0, nextTimer = 1;
+  const session = new CaptureSession({
+    createCapturedStream: async () => ({ getTracks: () => [{ stop() {} }] }),
+    createAudioOutput: async () => ({ close: async () => {} }),
+    createRecorder: () => {
+      const recorder = {
+        start() {},
+        stop() {},
+        chunk(size) { this.ondataavailable({ data: { size } }); },
+        finish(size) { this.chunk(size); this.onstop(); },
+      };
+      recorders.push(recorder);
+      return recorder;
+    },
+    createWebSocket: () => {
+      const own = [];
+      const socket = {
+        readyState: 1,
+        send: (data) => own.push(data.size),
+        close() { this.readyState = 3; },
+        message(data) { this.onmessage({ data: JSON.stringify(data) }); },
+      };
+      sent.push(own);
+      sockets.push(socket);
+      return socket;
+    },
+    publish: () => {},
+    onEnded: (transcript) => { ended.push(transcript); },
+    now: () => clock,
+    schedule: (callback, delay) => {
+      timers.set(nextTimer, { at: clock + delay, callback });
+      return nextTimer++;
+    },
+    cancelSchedule: (id) => timers.delete(id),
+  });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const advance = async (milliseconds) => {
+    clock += milliseconds;
+    for (const [id, timer] of [...timers]) {
+      if (timer.at <= clock && timers.delete(id)) {
+        timer.callback();
+      }
+    }
+    await settle();
+  };
+  await session.start({ streamId: "s", websocketUrl: "ws://127.0.0.1:8001/asr", sourceTabId: 1 });
+  sockets[0].message({ type: "config", useAudioWorklet: false });
+  return { session, sent, sockets, recorders, ended, advance };
+}
+
 test("a failed final audio signal releases tab capture instead of leaving a stuck session", async () => {
   const sessionPath = join(extensionDirectory, "capture-session.js");
   const { CaptureSession } = await import(`${pathToFileURL(sessionPath).href}?stop-test=${Date.now()}`);
@@ -697,7 +884,7 @@ test("capture session exposes a full committed archive independently of server r
   const sessionPath = join(extensionDirectory, "capture-session.js");
   const { CaptureSession } = await import(`${pathToFileURL(sessionPath).href}?archive-test=${Date.now()}`);
   const stream = { getTracks: () => [] };
-  const recorder = { start() {}, stop() {} };
+  const recorder = { start() {}, stop() { this.onstop?.(); } };
   const socket = { readyState: 1, send() {}, close() {} };
   const completedSnapshots = [];
   const session = new CaptureSession({
@@ -779,7 +966,7 @@ test("starting a capture over a running one hands the transcript over before cle
   const sessionPath = join(extensionDirectory, "capture-session.js");
   const { CaptureSession } = await import(`${pathToFileURL(sessionPath).href}?preempt-test=${Date.now()}`);
   const stream = { getTracks: () => [] };
-  const recorder = { start() {}, stop() {} };
+  const recorder = { start() {}, stop() { this.onstop?.(); } };
   const sockets = [];
   const preempted = [];
   const session = new CaptureSession({
@@ -810,6 +997,24 @@ test("starting a capture over a running one hands the transcript over before cle
   assert.equal(preempted[0].lines.length, 1);
   assert.equal(preempted[0].lines[0].text, "Час работы");
   assert.deepEqual(session.snapshot.transcript.lines, [], "the replacement session starts from an empty archive");
+});
+
+test("a meeting cut off by a lost connection stays offered for recovery", async () => {
+  const harness = await createBackgroundHarness();
+  try {
+    const finish = (sessionId, finalized) => new Promise((resolve) => {
+      const transcript = { sessionId, title: "t", finalized, lines: [{ text: "речь" }] };
+      const message = { target: "background", type: "session-ended", completedTranscript: transcript };
+      harness.getRuntimeMessageHandler()(message, {}, resolve);
+      setTimeout(resolve, 20);
+    });
+    await finish("lost", false);
+    await finish("done", true);
+    const saved = Object.values(harness.localStorage).flat().filter((entry) => entry?.id);
+    assert.deepEqual(saved.map(({ id, finalized }) => [id, finalized]), [["done", true], ["lost", false]]);
+  } finally {
+    harness.restore();
+  }
 });
 
 test("background persists the finalized transcript before closing the offscreen document", async () => {

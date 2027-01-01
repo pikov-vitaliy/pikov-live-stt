@@ -22,6 +22,7 @@ export class CaptureSession {
         onAutosave = () => {},
         chunkDuration = 100,
         finalizationTimeoutMs = 15_000,
+        recorderFlushTimeoutMs = 1_000,
         autosaveIntervalMs = 15_000,
         // Long enough for the server to call it real silence and close the open
         // line (its threshold is 5 s of audio time), short enough to be over
@@ -45,6 +46,7 @@ export class CaptureSession {
         this.onAutosave = onAutosave;
         this.chunkDuration = chunkDuration;
         this.finalizationTimeoutMs = finalizationTimeoutMs;
+        this.recorderFlushTimeoutMs = recorderFlushTimeoutMs;
         this.autosaveIntervalMs = autosaveIntervalMs;
         this.silenceBeforePauseMs = silenceBeforePauseMs;
         this.pauseTimer = null;
@@ -80,6 +82,9 @@ export class CaptureSession {
         this.recorder = null;
         this.socket = null;
         this.finalizationTimer = null;
+        this.finalizationProgress = null;
+        this.finalizationBacklog = Infinity;
+        this.tailMissing = false;
     }
 
     get snapshot() {
@@ -180,6 +185,7 @@ export class CaptureSession {
         this.startedAt = new Date().toISOString();
         this.endedAt = null;
         this.finalized = false;
+        this.tailMissing = false;
         this.lastAutosaveAt = 0;
         this.lastAutosaveSignature = null;
         this.chunksSent = 0;
@@ -288,8 +294,14 @@ export class CaptureSession {
         }
 
         if (data.type === "ready_to_stop") {
-            this.finalized = true;
-            void this.finish("Finished processing audio.");
+            // Without its last chunk the text may lack an ending: keep it
+            // available for recovery instead of calling it complete.
+            this.finalized = !this.tailMissing;
+            void this.finish(
+                this.tailMissing
+                    ? "Finished, but the last second of audio may be missing."
+                    : "Finished processing audio.",
+            );
             return;
         }
 
@@ -299,6 +311,36 @@ export class CaptureSession {
         this.lastData = data;
         this.publish({ type: "transcript", data, diagnostics: this.snapshot.diagnostics });
         this.maybeAutosave();
+        if (this.state === "stopping") {
+            this.extendFinalization(data);
+        }
+    }
+
+    /**
+     * Wait for the tail of the meeting for as long as the server is still
+     * working through it. A fixed deadline cut off whatever was left when the
+     * server was behind. Only new text or a shrinking backlog counts: the plain
+     * lag grows by itself while a stuck server does nothing.
+     */
+    extendFinalization(data = null) {
+        const progress = JSON.stringify([
+            data?.lines ?? null,
+            data?.buffer_transcription ?? null,
+        ]);
+        const backlog = data?.remaining_time_transcription_processing ?? Infinity;
+        const moved =
+            progress !== this.finalizationProgress || backlog < this.finalizationBacklog;
+        if (this.finalizationTimer && !moved) {
+            return;
+        }
+        this.finalizationBacklog = backlog;
+        this.finalizationProgress = progress;
+        if (this.finalizationTimer) {
+            this.cancelSchedule(this.finalizationTimer);
+        }
+        this.finalizationTimer = this.schedule(() => {
+            void this.finish("Stopped while waiting for final transcription.");
+        }, this.finalizationTimeoutMs);
     }
 
     /**
@@ -420,15 +462,20 @@ export class CaptureSession {
             // tab stream so a caller that supplies no mixer still works.
             const recorder = this.createRecorder(this.audioOutput?.stream || this.stream);
             this.recorder = recorder;
+            // A late chunk belongs to the meeting it was recorded in, even if
+            // another tab is being transcribed by then.
+            const socket = this.socket;
             recorder.ondataavailable = (event) => {
                 if (
-                    this.socket?.readyState === SOCKET_OPEN &&
+                    socket?.readyState === SOCKET_OPEN &&
                     event.data &&
                     event.data.size > 0
                 ) {
-                    this.socket.send(event.data);
-                    this.chunksSent += 1;
-                    this.bytesSent += event.data.size;
+                    socket.send(event.data);
+                    if (socket === this.socket) {
+                        this.chunksSent += 1;
+                        this.bytesSent += event.data.size;
+                    }
                 }
             };
             recorder.start(this.chunkDuration);
@@ -442,6 +489,29 @@ export class CaptureSession {
         }
     }
 
+    /**
+     * Stop the recorder and wait for its last chunk to be sent. Resolves to
+     * false when the chunk did not come in time. MediaRecorder
+     * delivers that chunk after stop() returns, and the server ignores any
+     * audio that arrives behind the end-of-stream signal.
+     */
+    flushRecorder(recorder) {
+        return new Promise((resolve) => {
+            const timer = this.schedule(() => resolve(false), this.recorderFlushTimeoutMs);
+            const done = (complete = true) => {
+                this.cancelSchedule(timer);
+                resolve(complete);
+            };
+            recorder.onstop = () => done();
+            try {
+                recorder.stop();
+            } catch {
+                // No further chunk is coming, and nothing proves the last one did.
+                done(false);
+            }
+        });
+    }
+
     async stop() {
         if (this.state === "idle" || this.state === "stopping") {
             return;
@@ -452,13 +522,15 @@ export class CaptureSession {
         this.publishState();
 
         const recorder = this.recorder;
+        const socket = this.socket;
         this.recorder = null;
         if (recorder) {
-            try {
-                recorder.stop();
-            } catch {
-                // A recorder can already be stopped while a final chunk is in flight.
+            const complete = await this.flushRecorder(recorder);
+            if (this.socket !== socket) {
+                // The connection ended, or another tab took over, meanwhile.
+                return;
             }
+            this.tailMissing = !complete;
         }
 
         if (this.socket?.readyState === SOCKET_OPEN) {
@@ -468,9 +540,7 @@ export class CaptureSession {
                 await this.finish("Transcription stopped.");
                 return;
             }
-            this.finalizationTimer = this.schedule(() => {
-                void this.finish("Stopped while waiting for final transcription.");
-            }, this.finalizationTimeoutMs);
+            this.extendFinalization();
             return;
         }
 

@@ -144,7 +144,9 @@ async function finishCapture(message) {
     let keepOffscreen = Boolean(message.keepOffscreen);
     try {
         if (message.completedTranscript) {
-            await retainTranscript(message.completedTranscript, { finalized: true });
+            // The session knows whether the server confirmed the end. A lost
+            // connection must stay recoverable instead of being marked done.
+            await retainTranscript(message.completedTranscript);
             await chrome.storage.session.set({ lastTranscript: message.completedTranscript });
         }
     } catch (error) {

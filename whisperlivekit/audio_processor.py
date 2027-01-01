@@ -832,6 +832,10 @@ class AudioProcessor:
                     await asyncio.sleep(1)
                     continue
 
+                # Completion can happen while a consumer sends the yielded
+                # response. Only end after a snapshot taken with all producers
+                # already done; otherwise their final updates need another pass.
+                upstream_done = self.is_stopping and self._processing_tasks_done()
                 self.tokens_alignment.update()
                 lines, buffer_diarization_text, buffer_translation_text = self.tokens_alignment.get_lines(
                     diarization=self.args.diarization,
@@ -865,7 +869,7 @@ class AudioProcessor:
                     yield response
                     self.last_response_content = response
 
-                if self.is_stopping and self._processing_tasks_done():
+                if upstream_done:
                     logger.info("Results formatter: All upstream processors are done and in stopping state. Terminating.")
                     return
 
