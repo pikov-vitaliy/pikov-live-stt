@@ -22,10 +22,10 @@ use tao::window::WindowBuilder;
 use wry::{WebContext, WebViewBuilder};
 
 /// The recognition scripts lie next to the program. One that was just built is
-/// in `target/release` of the source folder, and `cargo run` names that folder.
+/// in the `target` folder of the source, and `cargo run` names that folder.
 fn engine() -> Res<PathBuf> {
     let program = std::env::current_exe()?;
-    let target = program.ancestors().nth(2).filter(|dir| dir.ends_with("target"));
+    let target = program.ancestors().skip(2).take(2).find(|dir| dir.ends_with("target"));
     let built = target.and_then(|dir| dir.parent()).map(|source| source.join("engine"));
     let source = std::env::var_os("CARGO_MANIFEST_DIR").map(|dir| PathBuf::from(dir).join("engine"));
     [Some(program.with_file_name("engine")), built, source]
