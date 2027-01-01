@@ -86,7 +86,9 @@ export class CaptureMeetings {
     async save(message) {
         const transcript = message.completedTranscript;
         const answer = await this.notify(message);
-        if (answer?.saved === true) {
+        // Without an answer the message itself may be lost. With one, only a
+        // text that was not stored is worth keeping.
+        if (answer?.saved === true || (answer?.saved === false && !hasText(transcript))) {
             this.unsaved.delete(transcript.sessionId);
         } else {
             this.unsaved.set(transcript.sessionId, message);

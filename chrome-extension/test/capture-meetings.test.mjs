@@ -162,6 +162,14 @@ test("the end of a recording is told again with its tab when the first message w
   }
 });
 
+test("a recording without words does not hold the document when storage is full", async () => {
+  const room = setup({ saved: () => false });
+  await room.begin(1);
+  room.sockets[0].message({ type: "ready_to_stop" });
+  await settle();
+  assert.deepEqual(room.types().slice(-2), ["session-ended", "close-offscreen"]);
+});
+
 test("a meeting stored late does not take the place of the latest one", async () => {
   let full = true;
   const room = setup({ saved: () => !full });
