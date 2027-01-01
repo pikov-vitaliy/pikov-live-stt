@@ -30,7 +30,7 @@ class MergeTest(unittest.TestCase):
     def test_echo_goes(self):
         played = words("so we ship the new release on friday morning then")
         kept, removed = merge.drop_echo(words("so we ship the new release on friday warning then", 0.3), played)
-        self.assertEqual((kept, removed), ([], 10))
+        self.assertEqual((kept, len(removed)), ([], 10))
 
     def test_answers_that_repeat_the_words_stay(self):
         played = words("мы принимаем этот проект сегодня")
@@ -41,16 +41,19 @@ class MergeTest(unittest.TestCase):
             ("мы принимаем", 0.0),
         ):
             mine = words(answer, start)
-            self.assertEqual(merge.drop_echo(mine, played), (mine, 0), answer)
+            self.assertEqual(merge.drop_echo(mine, played), (mine, []), answer)
+        began = words("не переносим встречу на пятницу")
+        mine = words("переносим встречу на пятницу", began[1]["start"])
+        self.assertEqual(merge.drop_echo(mine, began), (mine, []))
         refused = words("мы не принимаем этот проект сегодня")
         mine = words("мы принимаем этот проект сегодня", 0.2)
-        self.assertEqual(merge.drop_echo(mine, refused), (mine, 0))
+        self.assertEqual(merge.drop_echo(mine, refused), (mine, []))
         spelled = words("мы сделаем эти работы за пять дней")
         mine = words("мы сделаем эти работы за семь дней")
-        self.assertEqual(merge.drop_echo(mine, spelled), (mine, 0))
+        self.assertEqual(merge.drop_echo(mine, spelled), (mine, []))
         numbers = words("мы сделаем эти работы за 5 дней")
         mine = words("мы сделаем эти работы за 7 дней")
-        self.assertEqual(merge.drop_echo(mine, numbers), (mine, 0))
+        self.assertEqual(merge.drop_echo(mine, numbers), (mine, []))
 
     def test_an_answer_between_two_phrases_stays_between_them(self):
         theirs = [{"start": 0.0, "end": 0.4, "text": " a", "speaker": "1"}, {"start": 1.4, "end": 1.8, "text": " c", "speaker": "1"}]

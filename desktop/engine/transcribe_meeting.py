@@ -190,8 +190,9 @@ def main():
             segments, problem = find_speakers(sound, options, folder)
             notes += [problem] if problem else []
             named = merge.number_speakers(merge.assign_speakers(words, segments))
-        mine_kept, echoes = merge.drop_echo([] if room else my_words, their_words)
-        turns = merge.conversation(named, [{**word, "speaker": "me"} for word in mine_kept])
+        mine_kept, echo = merge.drop_echo([] if room else my_words, their_words)
+        mine_kept, echo = ([{**word, "speaker": "me"} for word in words] for words in (mine_kept, echo))
+        turns = merge.conversation(named, mine_kept)
         if not turns:
             notes.append("No speech was found.")
         result = {
@@ -199,8 +200,8 @@ def main():
             "model": options.model,
             "language": options.language,
             "seconds": round(seconds, 2),
-            "removed_echo_words": echoes,
             "turns": turns,
+            "echo": merge.conversation(echo),
         }
         # The program checks this file and takes it over as transcript.json.
         (options.meeting / "transcript.new").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")

@@ -116,7 +116,7 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
             }
             json!(app.store.update(id, |m| m.title = title)?)
         }
-        "/api/speaker" => json!(app.store.name_speaker(id, &text("speaker"), &text("name"))?),
+        "/api/speaker" => json!(app.store.name_speaker(id, &text("run"), &text("speaker"), &text("name"))?),
         "/api/delete-audio" => json!(app.when_idle(id, |store| store.delete_audio(id))?),
         "/api/delete" => json!(app.when_idle(id, |store| store.delete(id))?),
         _ => return Err("unknown address".into()),

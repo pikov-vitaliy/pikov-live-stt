@@ -1,8 +1,9 @@
 //! Records what Windows plays and what the microphone hears.
 
-use crate::track::{RATE, Track};
+use crate::track::{RATE, TOLERANCE, Track};
 use std::error::Error;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -83,7 +84,7 @@ pub struct Recorder {
     /// Zero while recording, then the moment at which every track ends.
     stop: Arc<AtomicI64>,
     begin: i64,
-    threads: Vec<(Source, JoinHandle<Vec<String>>)>,
+    threads: Vec<(Source, JoinHandle<Closed>)>,
     pub system: Arc<Meter>,
     pub calls: Arc<Meter>,
     pub microphone: Arc<Meter>,
@@ -114,25 +115,40 @@ impl Recorder {
     }
 
     /// Stop every track at the same moment and wait until the files are
-    /// complete. Returns the length and what is missing from the recording.
-    pub fn finish(self) -> (f64, Vec<String>) {
+    /// complete.
+    pub fn finish(self) -> Recorded {
         let end = clock();
         self.stop.store(end, Ordering::SeqCst);
-        let mut warnings = Vec::new();
+        let (mut warnings, mut calls) = (Vec::new(), false);
         for (source, thread) in self.threads {
             match thread.join() {
-                Ok(found) => warnings.extend(found),
+                Ok((exists, found)) => {
+                    calls |= exists && source == Source::Calls;
+                    warnings.extend(found);
+                }
                 Err(_) => warnings.push(format!("{}: recording stopped unexpectedly.", source.name())),
             }
         }
-        ((end - self.begin) as f64 / SECOND as f64, warnings)
+        Recorded { seconds: (end - self.begin) as f64 / SECOND as f64, calls, warnings }
     }
+}
+
+/// What a finished recording left behind.
+#[derive(Clone)]
+pub struct Recorded {
+    pub seconds: f64,
+    /// Windows had a separate device for calls, so there is a track for it.
+    pub calls: bool,
+    pub warnings: Vec<String>,
 }
 
 unsafe extern "system" {
     fn QueryPerformanceCounter(value: *mut i64) -> i32;
     fn QueryPerformanceFrequency(value: *mut i64) -> i32;
 }
+
+/// Whether a track has a file, and what is missing from it.
+type Closed = (bool, Vec<String>);
 
 /// The clock Windows stamps audio packets with.
 fn clock() -> i64 {
@@ -146,7 +162,8 @@ fn clock() -> i64 {
 }
 
 struct Packet {
-    time: i64,
+    /// Missing when Windows marks the time as wrong.
+    time: Option<i64>,
     samples: Vec<i16>,
 }
 
@@ -165,28 +182,33 @@ struct Tape {
     track: Track,
     begin: i64,
     meter: Arc<Meter>,
+    /// An output that answers and sends nothing is silent, not lost.
+    answered: i64,
     lost: Option<(i64, String)>,
     warnings: Vec<String>,
 }
 
 impl Tape {
     fn new(source: Source, track: Track, begin: i64, meter: Arc<Meter>) -> Self {
-        Self { source, track, begin, meter, lost: None, warnings: Vec::new() }
+        Self { source, track, begin, meter, answered: begin, lost: None, warnings: Vec::new() }
     }
 
     fn position(&self, time: i64) -> i64 {
         (time - self.begin) * RATE / SECOND
     }
 
-    /// Store a packet without what was heard after the stop.
-    fn write(&mut self, packet: &Packet, stop: &AtomicI64) -> Res<()> {
-        let position = self.position(packet.time);
-        let mut samples = packet.samples.as_slice();
-        if let Some(end) = stopped(stop) {
-            let room = (self.position(end) - position).clamp(0, samples.len() as i64);
-            samples = &samples[..room as usize];
-        }
-        let stored = self.track.write_at(position, samples)?;
+    /// Store a packet. What was heard after the stop is cut when the track closes.
+    fn write(&mut self, packet: &Packet, now: i64) -> Res<()> {
+        let position = match packet.time {
+            Some(time) => self.position(time),
+            // Without a time the packet follows the previous one. If that was
+            // long ago, it ends now.
+            None => match self.position(now) - packet.samples.len() as i64 {
+                latest if latest - self.track.heard() > RATE => latest,
+                _ => self.track.heard(),
+            },
+        };
+        let stored = self.track.write_at(position, &packet.samples)?;
         self.meter.hear(stored);
         Ok(())
     }
@@ -201,7 +223,7 @@ impl Tape {
 
     fn fail(&mut self, now: i64, reason: String) {
         self.meter.set_problem(Some(reason.clone()));
-        let from = self.track.heard().min(self.position(now));
+        let from = self.track.heard().max(self.position(self.answered)).min(self.position(now));
         self.lost.get_or_insert((from, reason));
     }
 
@@ -218,15 +240,15 @@ impl Tape {
         }
     }
 
-    /// Complete the track at `end` and say what is missing from it.
-    fn close(mut self, end: i64) -> Vec<String> {
+    /// Complete the track at `end`.
+    fn close(mut self, end: i64) -> Closed {
         let position = self.position(end);
         let result = self.track.cut_to(position).map_err(Into::into).and_then(|()| self.fill(end));
         if let Err(error) = result.and_then(|()| Ok(self.track.save()?)) {
             self.fail(end, error.to_string());
         }
         self.works_again(end);
-        self.warnings
+        (self.track.started(), self.warnings)
     }
 }
 
@@ -254,13 +276,16 @@ fn pump(input: &mut dyn Input, tape: &mut Tape, stop: &AtomicI64, now: &dyn Fn()
         let end = stopped(stop);
         let time = now();
         while let Some(packet) = input.read()? {
-            tape.write(&packet, stop)?;
+            tape.write(&packet, time)?;
             heard = time;
+        }
+        if tape.source != Source::Microphone {
+            tape.answered = time;
         }
         match end {
             Some(end) if tape.track.heard() >= tape.position(end) => return Ok(Ended::Stopped),
             Some(end) if time > end + DRAIN => {
-                if tape.source == Source::Microphone && tape.track.heard() + RATE / 5 < tape.position(end) {
+                if tape.source == Source::Microphone && tape.track.heard() + TOLERANCE < tape.position(end) {
                     return Err("the last sound did not arrive".into());
                 }
                 return Ok(Ended::Stopped);
@@ -288,15 +313,22 @@ fn pump(input: &mut dyn Input, tape: &mut Tape, stop: &AtomicI64, now: &dyn Fn()
     }
 }
 
-fn record(mut tape: Tape, stop: &AtomicI64) -> Vec<String> {
+fn record(mut tape: Tape, stop: &AtomicI64) -> Closed {
     let _ = windows_core::init_mta();
+    let mut watch = None;
     let mut previous: Option<Device> = None;
     while stopped(stop).is_none() {
-        let opened = Device::open(tape.source);
+        // One watch for the whole recording: a change is noticed even while this
+        // source has no device of its own.
+        let opened = match &watch {
+            Some(watch) => Ok(Rc::clone(watch)),
+            None => Watch::new().map(|new| Rc::clone(watch.insert(Rc::new(new)))),
+        }
+        .and_then(|watch| Device::open(tape.source, watch));
         // The old device is read until the new one runs, so nothing falls between.
         if let Some(mut old) = previous.take() {
             loop {
-                match old.read().and_then(|packet| packet.map(|p| tape.write(&p, stop)).transpose()) {
+                match old.read().and_then(|packet| packet.map(|p| tape.write(&p, clock())).transpose()) {
                     Ok(Some(())) => {}
                     Ok(None) => break,
                     Err(error) => {
@@ -314,8 +346,15 @@ fn record(mut tape: Tape, stop: &AtomicI64) -> Vec<String> {
                 ended
             }
             Ok(None) => {
-                tape.works_again(clock());
-                thread::sleep(Duration::from_millis(50));
+                let since = clock();
+                tape.works_again(since);
+                tape.answered = since;
+                while stopped(stop).is_none()
+                    && clock() - since < LOOK_FOR_DEVICES
+                    && !watch.as_ref().is_some_and(|watch| watch.changed())
+                {
+                    thread::sleep(Duration::from_millis(10));
+                }
                 continue;
             }
             Err(error) => Err(error),
@@ -330,12 +369,32 @@ fn record(mut tape: Tape, stop: &AtomicI64) -> Vec<String> {
     tape.close(stop.load(Ordering::SeqCst))
 }
 
-struct Device {
-    source: Source,
+/// Learns from Windows that a default device changed.
+struct Watch {
     devices: DeviceEnumerator,
-    /// Set by Windows when a default device changes.
     changed: Arc<AtomicBool>,
     _notifications: DeviceEventRegistration,
+}
+
+impl Watch {
+    fn new() -> Res<Self> {
+        let devices = DeviceEnumerator::new()?;
+        let changed = Arc::new(AtomicBool::new(false));
+        let (flag, mut callbacks) = (changed.clone(), DeviceEventCallbacks::new());
+        callbacks.set_default_device_callback(move |_, _, _| flag.store(true, Ordering::SeqCst));
+        let notifications = devices.register_notification_callback(callbacks)?;
+        Ok(Self { devices, changed, _notifications: notifications })
+    }
+
+    /// True once for every announced change.
+    fn changed(&self) -> bool {
+        self.changed.swap(false, Ordering::SeqCst)
+    }
+}
+
+struct Device {
+    source: Source,
+    watch: Rc<Watch>,
     id: String,
     client: AudioClient,
     capture: AudioCaptureClient,
@@ -345,15 +404,10 @@ struct Device {
 impl Device {
     /// Open the device Windows uses now. `None` when the computer sound track
     /// already carries the calls.
-    fn open(source: Source) -> Res<Option<Self>> {
-        let devices = DeviceEnumerator::new()?;
-        // Listen for changes before asking, so none is missed in between.
-        let changed = Arc::new(AtomicBool::new(false));
-        let (flag, mut callbacks) = (changed.clone(), DeviceEventCallbacks::new());
-        callbacks.set_default_device_callback(move |_, _, _| flag.store(true, Ordering::SeqCst));
-        let notifications = devices.register_notification_callback(callbacks)?;
-        let id = current(&devices, source)?;
-        if source == Source::Calls && id == current(&devices, Source::System)? {
+    fn open(source: Source, watch: Rc<Watch>) -> Res<Option<Self>> {
+        let devices = &watch.devices;
+        let id = current(devices, source)?;
+        if source == Source::Calls && id == current(devices, Source::System)? {
             return Ok(None);
         }
         let mut client = devices.get_device(&id)?.get_iaudioclient()?;
@@ -363,16 +417,7 @@ impl Device {
         client.initialize_client(&format, Direction::Capture, mode, None)?;
         let capture = client.get_audiocaptureclient()?;
         client.start_stream()?;
-        Ok(Some(Self {
-            source,
-            devices,
-            changed,
-            _notifications: notifications,
-            id,
-            client,
-            capture,
-            bytes: Vec::new(),
-        }))
+        Ok(Some(Self { source, watch, id, client, capture, bytes: Vec::new() }))
     }
 }
 
@@ -396,17 +441,18 @@ impl Input for Device {
         self.bytes.resize(self.bytes.len().max(frames as usize * 2), 0);
         let (frames, info) = self.capture.read_from_device(&mut self.bytes)?;
         let samples = decode(&self.bytes[..frames as usize * 2], info.flags.silent);
-        let time = if info.flags.timestamp_error { clock() } else { info.timestamp as i64 };
+        let time = (!info.flags.timestamp_error).then_some(info.timestamp as i64);
         Ok(Some(Packet { time, samples }))
     }
 
     fn announced(&mut self) -> bool {
-        self.changed.swap(false, Ordering::SeqCst)
+        self.watch.changed()
     }
 
     fn replaced(&mut self) -> Res<bool> {
-        Ok(current(&self.devices, self.source)? != self.id
-            || (self.source == Source::Calls && current(&self.devices, Source::System)? == self.id))
+        let devices = &self.watch.devices;
+        Ok(current(devices, self.source)? != self.id
+            || (self.source == Source::Calls && current(devices, Source::System)? == self.id))
     }
 }
 
@@ -454,7 +500,7 @@ mod tests {
     /// Ten-millisecond packets from 0 to `until` that arrive `late`.
     fn packets(until: i64, late: i64) -> VecDeque<(i64, Packet)> {
         (0..until / STEP)
-            .map(|i| (i * STEP + late, Packet { time: i * STEP, samples: vec![(i + 1) as i16; 160] }))
+            .map(|i| (i * STEP + late, Packet { time: Some(i * STEP), samples: vec![(i + 1) as i16; 160] }))
             .collect()
     }
 
@@ -490,7 +536,7 @@ mod tests {
             let packets = packets(2 * SECOND, SECOND * late / 1000);
             let mut script = Script { now: &now, packets, fail_at: i64::MAX, replaced_at: i64::MAX };
             assert!(matches!(run(&mut script, &mut tape, SECOND), Ok(Ended::Stopped)), "{late}");
-            assert!(tape.close(SECOND).is_empty());
+            assert!(tape.close(SECOND).1.is_empty());
             let heard = samples(&path);
             assert_eq!(heard.len(), expected.len(), "{late}");
             assert!(heard == expected, "the sound itself differs: {late}");
@@ -501,19 +547,21 @@ mod tests {
     fn an_end_that_never_came_is_reported() {
         let (mut tape, path) = tape("end", Source::Microphone);
         let now = Cell::new(0);
-        let packets = packets(2 * SECOND, SECOND * 3 / 2);
+        let mut packets = packets(2 * SECOND, 0);
+        // The last 150 ms before the stop never come.
+        packets.truncate(85);
         let mut script = Script { now: &now, packets, fail_at: i64::MAX, replaced_at: i64::MAX };
         let error = run(&mut script, &mut tape, SECOND).err().unwrap();
         tape.fail(now.get(), error.to_string());
-        assert_eq!(tape.close(SECOND).len(), 1);
+        assert_eq!(tape.close(SECOND).1.len(), 1);
         assert_eq!(samples(&path).len(), 16_000);
     }
 
     #[test]
     fn sound_after_the_stop_is_cut_even_if_it_was_already_stored() {
         let (mut tape, path) = tape("after", Source::System);
-        tape.write(&Packet { time: 0, samples: vec![5; 32_000] }, &AtomicI64::new(0)).unwrap();
-        assert!(tape.close(SECOND).is_empty());
+        tape.write(&Packet { time: Some(0), samples: vec![5; 32_000] }, 0).unwrap();
+        assert!(tape.close(SECOND).1.is_empty());
         assert_eq!(samples(&path), vec![5; 16_000]);
     }
 
@@ -537,11 +585,11 @@ mod tests {
     fn a_silent_output_still_fills_the_track_in_time() {
         let (mut tape, path) = tape("silent", Source::System);
         let now = Cell::new(0);
-        let late = Packet { time: 2 * SECOND, samples: vec![7; 160] };
+        let late = Packet { time: Some(2 * SECOND), samples: vec![7; 160] };
         let mut script =
             Script { now: &now, packets: [(2 * SECOND + STEP, late)].into(), fail_at: i64::MAX, replaced_at: i64::MAX };
         run(&mut script, &mut tape, 3 * SECOND).unwrap();
-        assert!(tape.close(3 * SECOND).is_empty());
+        assert_eq!(tape.close(3 * SECOND), (true, vec![]));
         let heard = samples(&path);
         assert_eq!(heard.len(), 48_000);
         assert_eq!((heard[31_999], heard[32_000], heard[32_159], heard[32_160]), (0, 7, 7, 0));
@@ -558,8 +606,34 @@ mod tests {
         assert_eq!(tape.meter.problem().as_deref(), Some("unplugged"));
         tape.works_again(4 * SECOND);
         assert_eq!(tape.meter.problem(), None);
-        assert_eq!(tape.close(5 * SECOND), ["Microphone is missing from 0:00:02 to 0:00:04: unplugged"]);
+        assert_eq!(tape.close(5 * SECOND).1, ["Microphone is missing from 0:00:02 to 0:00:04: unplugged"]);
         assert_eq!(samples(&path).len(), 80_000);
+    }
+
+    #[test]
+    fn silence_before_a_lost_output_is_not_called_lost() {
+        let (mut tape, _) = tape("quiet", Source::System);
+        let now = Cell::new(0);
+        let mut script = Script { now: &now, packets: packets(SECOND, 0), fail_at: 6 * SECOND, replaced_at: i64::MAX };
+        let error = run(&mut script, &mut tape, i64::MAX).err().unwrap();
+        tape.fail(now.get(), error.to_string());
+        tape.works_again(8 * SECOND);
+        assert_eq!(tape.close(9 * SECOND).1, ["Computer sound is missing from 0:00:05 to 0:00:08: unplugged"]);
+    }
+
+    #[test]
+    fn a_packet_without_a_time_does_not_push_out_the_next_ones() {
+        let (mut tape, path) = tape("untimed", Source::System);
+        let packet = |time, value| Packet { time, samples: vec![value; 1600] };
+        // All three were waiting and are read 0.4 s after they were heard.
+        for (time, value) in [(Some(0), 1), (None, 2), (Some(SECOND / 5), 3)] {
+            tape.write(&packet(time, value), SECOND * 7 / 10).unwrap();
+        }
+        // After a long silence the clock is the better guess.
+        tape.write(&packet(None, 4), 5 * SECOND).unwrap();
+        tape.close(5 * SECOND);
+        let heard = samples(&path);
+        assert_eq!([0, 1600, 3200, 4800, 78_400].map(|i| heard[i]), [1, 2, 3, 0, 4]);
     }
 
     #[test]
@@ -577,15 +651,16 @@ mod tests {
     fn a_new_device_is_noticed_quickly() {
         let (mut tape, _) = tape("replaced", Source::System);
         let now = Cell::new(0);
-        let mut script = Script { now: &now, packets: packets(5 * SECOND, 0), fail_at: i64::MAX, replaced_at: SECOND };
+        let mut script =
+            Script { now: &now, packets: packets(5 * SECOND, 0), fail_at: i64::MAX, replaced_at: SECOND / 2 };
         assert!(matches!(run(&mut script, &mut tape, i64::MAX), Ok(Ended::Replaced)));
-        assert!(now.get() <= SECOND + 2 * STEP, "{}", now.get());
+        assert!(now.get() <= SECOND / 2 + 2 * STEP, "{}", now.get());
     }
 
     #[test]
     fn an_unused_communications_device_leaves_no_file() {
         let (tape, path) = tape("calls", Source::Calls);
-        assert!(tape.close(SECOND).is_empty());
+        assert_eq!(tape.close(SECOND), (false, vec![]));
         assert!(!path.exists());
     }
 }

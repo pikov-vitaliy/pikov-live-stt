@@ -166,7 +166,7 @@ export class CaptureSession {
             // Switching tabs must never be the one path that throws a meeting
             // away: hand the outgoing transcript over for safekeeping before
             // anything is torn down or cleared.
-            if (this.archive.size > 0) {
+            if (this.archive.size > 0 || this.lastData?.buffer_transcription) {
                 try {
                     this.endedAt = this.endedAt || new Date().toISOString();
                     await this.onPreempted(this.exportSnapshot());

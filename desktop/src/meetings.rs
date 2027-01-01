@@ -79,13 +79,23 @@ pub struct Transcript {
     #[serde(default)]
     pub names: BTreeMap<String, String>,
     pub turns: Vec<Turn>,
+    /// Microphone phrases that seem to come from the loudspeakers. They are kept
+    /// apart and not deleted, because this is a guess.
+    #[serde(default)]
+    pub echo: Vec<Turn>,
 }
 
 impl Transcript {
     fn check(&self) -> Result<(), String> {
         let mut last = 0.0;
-        for turn in &self.turns {
-            let fits = turn.start >= last && turn.end >= turn.start && turn.end <= self.seconds + 1.0;
+        for (number, turn) in self.turns.iter().chain(&self.echo).enumerate() {
+            if number == self.turns.len() {
+                last = 0.0;
+            }
+            let fits = turn.start >= last
+                && turn.end >= turn.start
+                && turn.start <= self.seconds
+                && turn.end <= self.seconds + 1.0;
             if !fits || turn.text.is_empty() || turn.speaker.is_empty() {
                 return Err(format!("the turn at {} is wrong", turn.start));
             }
@@ -205,6 +215,11 @@ impl Store {
             let result = match meeting.state {
                 State::Recording => self.update(&meeting.id, |m| {
                     m.state = State::Queued;
+                    // The folder was made for this recording, so the track is its own.
+                    if self.dir(&m.id).is_ok_and(|dir| dir.join(CALLS).exists()) && !m.audio.iter().any(|a| a == CALLS)
+                    {
+                        m.audio.push(CALLS.into());
+                    }
                     m.warnings.push("The recording was interrupted; everything up to that moment is kept.".into());
                 }),
                 State::Importing if !meeting.has_source => self.update(&meeting.id, |m| {
@@ -236,7 +251,7 @@ impl Store {
                 let length =
                     track::repair(&path).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
                 found.push((name, length));
-            } else if name != CALLS {
+            } else {
                 warnings.push(format!("{name} is missing."));
             }
         }
@@ -289,19 +304,29 @@ impl Store {
             .filter(|new| new.run == run)
             .ok_or_else(|| wrong("recognition finished without a transcript".into()))?;
         new.check().map_err(wrong)?;
-        // A damaged older text must not prevent keeping the new one.
-        if let Ok(Some(old)) = read_transcript(&dir.join(TRANSCRIPT)) {
-            new.names = carry_names(&old, &new);
+        match read_transcript(&dir.join(TRANSCRIPT)) {
+            Ok(Some(old)) => new.names = carry_names(&old, &new),
+            Ok(None) => {}
+            // A damaged older text must not prevent keeping the new one. One that
+            // cannot be read right now still holds the names.
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => {}
+            Err(error) => return Err(error),
         }
         write_whole(&dir.join(TRANSCRIPT), &serde_json::to_vec_pretty(&new)?)?;
-        fs::remove_file(dir.join(NEW_TRANSCRIPT))
+        // The text is in place. A file left here belongs to no later run.
+        let _ = fs::remove_file(dir.join(NEW_TRANSCRIPT));
+        Ok(())
     }
 
-    /// An empty name brings the number back.
-    pub fn name_speaker(&self, id: &str, speaker: &str, name: &str) -> io::Result<()> {
+    /// An empty name brings the number back. `run` is the text the user looked at:
+    /// in another one the same number may be another person.
+    pub fn name_speaker(&self, id: &str, run: &str, speaker: &str, name: &str) -> io::Result<()> {
         let _alone = self.changing.lock().unwrap();
         let path = self.dir(id)?.join(TRANSCRIPT);
         let mut transcript = read_transcript(&path)?.ok_or_else(no_transcript)?;
+        if transcript.run != run {
+            return Err(io::Error::other("the text has changed; choose the speaker again"));
+        }
         if name.is_empty() {
             transcript.names.remove(speaker);
         } else {
@@ -321,6 +346,9 @@ impl Store {
         );
         for warning in &meeting.warnings {
             text += &format!("\n> {warning}\n");
+        }
+        if !transcript.echo.is_empty() {
+            text += &format!("\n> {} phrases that repeat the loudspeakers are left out.\n", transcript.echo.len());
         }
         for turn in &transcript.turns {
             let name = transcript.names.get(&turn.speaker).cloned().unwrap_or_else(|| default_name(&turn.speaker));
@@ -346,13 +374,14 @@ fn read_transcript(path: &Path) -> io::Result<Option<Transcript>> {
 
 /// Names for the speakers of a new transcript. Numbers may change from run to
 /// run, so a name follows the voice: both transcripts must agree about most of
-/// the time this person spoke. "me" is the microphone and never a voice.
+/// the time this person spoke. "me" is the microphone and never a voice, and "?"
+/// is whoever was not recognised this time.
 fn carry_names(old: &Transcript, new: &Transcript) -> BTreeMap<String, String> {
     let spoken =
         |turns: &[Turn], who: &str| -> f64 { turns.iter().filter(|t| t.speaker == who).map(|t| t.end - t.start).sum() };
     let mut carried = BTreeMap::new();
     for (speaker, name) in &old.names {
-        if speaker == "me" || speaker == "?" {
+        if speaker == "me" {
             carried.insert(speaker.clone(), name.clone());
             continue;
         }
@@ -426,6 +455,7 @@ mod tests {
                     text: format!("says {who}"),
                 })
                 .collect(),
+            echo: Vec::new(),
         }
     }
 
@@ -481,7 +511,7 @@ mod tests {
     #[test]
     fn missing_and_short_tracks_are_named_once() {
         let store = store("short");
-        let id = meeting(&store, State::Recorded, &["system.wav", CALLS, "microphone.wav", "import.wav"]);
+        let id = meeting(&store, State::Recorded, &["system.wav", "microphone.wav", "import.wav"]);
         track(&store, &id, "microphone.wav", 9.5);
         store.update(&id, |m| m.seconds = 10.0).unwrap();
         store.check_tracks(&id).unwrap();
@@ -497,12 +527,15 @@ mod tests {
     #[test]
     fn an_interrupted_recording_gets_its_length_from_the_tracks() {
         let store = store("length");
-        let id = meeting(&store, State::Recording, &["system.wav", CALLS, "microphone.wav"]);
+        let id = meeting(&store, State::Recording, &["system.wav", "microphone.wav"]);
         track(&store, &id, "system.wav", 9.5);
+        track(&store, &id, CALLS, 9.5);
+        store.recover().unwrap();
         track(&store, &id, "microphone.wav", 10.0);
         store.check_tracks(&id).unwrap();
         let found = store.load(&id).unwrap();
-        assert_eq!((found.seconds, found.warnings.len()), (10.0, 0));
+        assert_eq!((found.seconds, found.warnings.len()), (10.0, 1));
+        assert_eq!(found.audio, ["system.wav", "microphone.wav", CALLS]);
     }
 
     #[test]
@@ -556,10 +589,28 @@ mod tests {
     fn a_name_follows_the_voice_and_not_the_number() {
         let old = text(
             "a",
-            &[("1", 0.0, 10.0), ("2", 10.0, 20.0), ("3", 20.0, 24.0), ("me", 30.0, 31.0)],
-            &[("1", "Anna"), ("2", "Boris"), ("3", "Vera"), ("me", "Vitaly")],
+            &[
+                ("1", 0.0, 10.0),
+                ("2", 10.0, 20.0),
+                ("3", 20.0, 24.0),
+                ("me", 30.0, 31.0),
+                ("4", 40.0, 41.0),
+                ("?", 50.0, 60.0),
+            ],
+            &[("1", "Anna"), ("2", "Boris"), ("3", "Vera"), ("4", "Gleb"), ("me", "Vitaly"), ("?", "Dina")],
         );
-        let new = text("b", &[("me", 0.0, 10.0), ("2", 0.0, 8.0), ("1", 10.0, 20.0), ("1", 20.0, 24.0)], &[]);
+        let new = text(
+            "b",
+            &[
+                ("me", 0.0, 10.0),
+                ("2", 0.0, 8.0),
+                ("1", 10.0, 20.0),
+                ("1", 20.0, 24.0),
+                ("3", 40.0, 50.0),
+                ("?", 70.0, 80.0),
+            ],
+            &[],
+        );
         let carried = carry_names(&old, &new);
         assert_eq!(carried, text("", &[], &[("1", "Boris"), ("2", "Anna"), ("me", "Vitaly")]).names);
     }
@@ -575,6 +626,7 @@ mod tests {
             text("new", &[("1", 5.0, 4.0)], &[]),
             text("new", &[("1", 5.0, 6.0), ("1", 1.0, 2.0)], &[]),
             text("new", &[("1", 0.0, 9000.0)], &[]),
+            text("new", &[("1", 4000.5, 4000.8)], &[]),
         ] {
             put(&store, &id, NEW_TRANSCRIPT, &wrong);
             assert!(store.publish(&id, "new").is_err());
@@ -584,7 +636,8 @@ mod tests {
         store.publish(&id, "new").unwrap();
         let found = store.transcript(&id).unwrap().unwrap();
         assert_eq!((found.run.as_str(), found.names["2"].as_str()), ("new", "Anna"));
-        store.name_speaker(&id, "2", "").unwrap();
+        assert!(store.name_speaker(&id, "old", "2", "Boris").is_err());
+        store.name_speaker(&id, "new", "2", "").unwrap();
         assert!(store.transcript(&id).unwrap().unwrap().names.is_empty());
     }
 

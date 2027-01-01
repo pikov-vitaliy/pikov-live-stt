@@ -66,18 +66,18 @@ def _plain(text):
 
 
 def drop_echo(mine, others):
-    """Remove microphone phrases that are the computer's own loudspeakers.
+    """Set apart microphone phrases that are the computer's own loudspeakers.
 
     An echo sounds at the same moment as the original. Somebody who repeats or
     corrects a sentence speaks after it, so the time decides, not the words
-    alone. In doubt the phrase stays. Returns the remaining words and the
-    number of removed ones.
+    alone. In doubt the phrase stays. Returns the remaining words and those
+    set apart: this is a guess, so nothing is thrown away.
     """
     heard = {}
     for word in others:
         for token in _plain(word["text"]):
             heard.setdefault(token, []).append(word["start"])
-    kept = []
+    kept, echo = [], []
     for phrase in phrases(mine):
         said = [(token, word["start"]) for word in phrase for token in _plain(word["text"])]
         echoed = [any(abs(start - at) <= SAME_MOMENT for at in heard.get(token, ())) for token, start in said]
@@ -86,13 +86,15 @@ def drop_echo(mine, others):
         there = {
             token
             for token, times in heard.items()
-            if any(phrase[0]["start"] <= at <= phrase[-1]["start"] for at in times)
+            if any(phrase[0]["start"] - SAME_MOMENT <= at <= phrase[-1]["start"] + SAME_MOMENT for at in times)
         }
         decisive = any(token in NEGATIONS or token.isdigit() for token in here ^ there)
         # Recognition errs once in about ten words even in a true echo.
         if len(said) < 4 or decisive or echoed.count(False) > len(said) // 10:
             kept += phrase
-    return kept, len(mine) - len(kept)
+        else:
+            echo += phrase
+    return kept, echo
 
 
 def conversation(*tracks):

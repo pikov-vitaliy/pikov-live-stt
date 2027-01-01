@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 pub const RATE: i64 = 16_000;
 /// Timestamps wobble a little between packets; correct only real differences.
-const TOLERANCE: i64 = RATE / 20;
+pub const TOLERANCE: i64 = RATE / 20;
 const HEADER: u64 = 44;
 
 fn put(file: &File, mut bytes: &[u8], mut offset: u64) -> io::Result<()> {

@@ -1,6 +1,6 @@
 //! Ties the recorder, the meetings and the recognition process together.
 
-use crate::capture::Recorder;
+use crate::capture::{Recorded, Recorder};
 use crate::meetings::{CALLS, KINDS, Meeting, State, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -76,7 +76,7 @@ struct Work {
     /// Meetings whose files are still being completed: a stop or a copy.
     held: BTreeSet<String>,
     /// Length and warnings of recordings, until they are stored.
-    finished: BTreeMap<String, (f64, Vec<String>)>,
+    finished: BTreeMap<String, Recorded>,
     queue: VecDeque<String>,
     /// Meeting being transcribed, its stage and progress from 0 to 1.
     current: Option<(String, String, f64)>,
@@ -139,7 +139,7 @@ impl App {
         let id = self.store.create(title)?.id;
         let meeting = self.store.update(&id, |m| {
             m.state = State::Recording;
-            m.audio = vec!["system.wav".into(), CALLS.into()];
+            m.audio = vec!["system.wav".into()];
             m.audio.extend(microphone.then(|| "microphone.wav".into()));
         })?;
         let recorder = Recorder::start(&self.store.dir(&id)?, microphone);
@@ -164,9 +164,10 @@ impl App {
     fn enqueue(&self, work: &mut Work, id: &str) -> Res<Meeting> {
         let finished = work.finished.get(id).cloned();
         let meeting = self.store.update(id, |m| {
-            if let Some((seconds, warnings)) = finished {
-                m.seconds = seconds;
-                m.warnings.extend(warnings);
+            if let Some(recorded) = finished {
+                m.seconds = recorded.seconds;
+                m.warnings.extend(recorded.warnings);
+                m.audio.extend(recorded.calls.then(|| CALLS.into()));
             }
             m.state = State::Queued;
             m.note.clear();
@@ -180,7 +181,7 @@ impl App {
     /// True while closing the program would lose a part of a recording.
     pub fn is_recording(&self) -> bool {
         let work = self.work.lock().unwrap();
-        work.recording.is_some() || !work.held.is_empty()
+        work.recording.is_some() || !work.held.is_empty() || !work.finished.is_empty()
     }
 
     pub fn transcribe(&self, id: &str) -> Res<Meeting> {
@@ -207,9 +208,13 @@ impl App {
 
     /// Run a change that must not touch a meeting in use.
     pub fn when_idle<T>(&self, id: &str, action: impl FnOnce(&Store) -> std::io::Result<T>) -> Res<T> {
-        let work = self.work.lock().unwrap();
+        let mut work = self.work.lock().unwrap();
         self.refuse_if_busy(&work, id)?;
-        Ok(action(&self.store)?)
+        let result = action(&self.store)?;
+        if !self.store.dir(id)?.exists() {
+            work.finished.remove(id);
+        }
+        Ok(result)
     }
 
     pub fn import(&self, name: &str, size: Option<u64>, body: &mut dyn Read) -> Res<Meeting> {
