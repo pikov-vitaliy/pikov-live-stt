@@ -222,7 +222,9 @@ $('notes').oninput=()=>{draft.set(noted,$('notes').value);$('notes-state').textC
 // The window is being closed. It stays open if something typed could not be stored.
 let editing=0,refused='',refusedAt=0;
 const unfinished=()=>$('form').open||editing;
-async function closing(){tell('closing');if(!unfinished())await flush();if(unfinished()){tell('show');return toast(t($('form').open?'formOpen':'editOpen'))}const left=JSON.stringify([...draft]);
+// Asked twice before the warning is on the screen, it is still one question.
+let leaving=null;function closing(){tell('closing');return leaving||=leave().finally(()=>leaving=null)}
+async function leave(){if(!unfinished())await flush();if(unfinished()){tell('show');return toast(t($('form').open?'formOpen':'editOpen'))}const left=JSON.stringify([...draft]);
   // The second time the user has seen why it stays, unless more was typed since.
   if(!draft.size||left===refused&&Date.now()-refusedAt<20000)tell('saved');else{refused=left;refusedAt=Date.now();tell('show');toast(t('stays'))}}
 // The buttons of the previous meeting must not outlive the choice.
@@ -347,9 +349,9 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&w
     const top=$('main').scrollTop;$('card').replaceChildren(...box);label.write();spoken=(transcript?.turns||[]).map((x,i)=>({start:x.start,end:x.end,text:x.text,row:said[i]}));unread=!!problem;if(playing)audio.play().catch(()=>{});$('text').replaceChildren(...said);drawMinutes(m,d,fixed);if($('main').dataset.id===m.id)$('main').scrollTop=top;else $('main').scrollTop=0;$('main').dataset.id=m.id;shown=version==='unread'?'':key}
   if(jump){const p=jump;jump=null;if(p.part==='notes')$('notes').focus();else if(p.part!=='minutes'){const line=$('text').querySelector(`[data-at="${p.part+p.index}"]`);if(line){$('text').querySelectorAll('.hit').forEach(x=>x.classList.remove('hit'));line.closest('details')?.setAttribute('open','');line.classList.add('hit');line.scrollIntoView({block:'center'})}}}
   if(busy&&$('stage')){$('stage').textContent=stateText(m);if(now?.progress)$('bar').value=now.progress;else $('bar').removeAttribute('value')}}
-async function draw(){drawHeader();drawFolders();drawList();try{await drawMain()}finally{room()}}
+async function draw(){next();drawHeader();drawFolders();drawList();try{await drawMain()}finally{room()}}
 // The state is asked often and is small. The list is read again only after a change.
-let refreshing=null,again=false;function refresh(){if(refreshing){again=true;return refreshing}return refreshing=(async()=>{try{do{again=false;try{status=await api('status');drawHeader();fromTray();next();if(status.revision!==library.revision){library=await api('library');if(query)await search(false)}await draw()}catch(e){toast(e instanceof TypeError?t('lost'):e.message)}}while(again)}finally{refreshing=null}})()}
+let refreshing=null,again=false;function refresh(){if(refreshing){again=true;return refreshing}return refreshing=(async()=>{try{do{again=false;try{status=await api('status');drawHeader();fromTray();if(status.revision!==library.revision){library=await api('library');if(query)await search(false)}await draw()}catch(e){toast(e instanceof TypeError?t('lost'):e.message)}}while(again)}finally{refreshing=null}})()}
 let asked=0;async function search(redraw=true){const mine=++asked,text=query;const found=text?await api('search',{text}):null;if(mine!==asked)return;answer=found;if(redraw)await draw()}
 let typing;$('find').oninput=()=>{clearTimeout(typing);typing=setTimeout(()=>{query=$('find').value.trim();search().catch(e=>toast(e.message))},250)};
 $('folder').onchange=()=>{folder=$('folder').value;marked.clear();headed='';draw()};

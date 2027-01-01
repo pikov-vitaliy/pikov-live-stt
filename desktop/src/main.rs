@@ -162,6 +162,10 @@ fn run() -> Res<()> {
                 asked.get_or_insert_with(Instant::now);
             }
         };
+        if matches!(event, Event::UserEvent(Said::Page(_))) {
+            // Whatever the page says, it is alive.
+            asked = None;
+        }
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => close(),
             Event::UserEvent(Said::Tray(Asked::Exit)) => close(),
@@ -197,23 +201,13 @@ fn run() -> Res<()> {
             }
             Event::UserEvent(Said::Page(text)) => match text.as_str() {
                 // Everything typed in the page is stored.
-                // It is alive and storing what was typed.
-                "closing" => asked = None,
-                "saved" => {
-                    asked = None;
-                    if !app.is_recording() {
-                        *flow = ControlFlow::Exit;
-                    }
-                }
+                "saved" if !app.is_recording() => *flow = ControlFlow::Exit,
                 // The page has something to say.
-                "show" => {
-                    asked = None;
-                    show(&window);
-                }
+                "show" => show(&window),
                 "en" | "ru" => tray.russian(text == "ru"),
                 text => {
                     if let Some(about) = text.strip_prefix("next ") {
-                        next = serde_json::from_str(about).unwrap_or_default();
+                        next = serde_json::from_str(about).unwrap_or(next.clone());
                     } else if let Some(choices) = text.strip_prefix("keep ") {
                         // The language and the theme. Losing them is not worth a message.
                         let _ = meetings::write_whole(&kept, choices.as_bytes());
