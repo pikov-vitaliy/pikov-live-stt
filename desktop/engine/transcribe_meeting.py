@@ -153,7 +153,12 @@ def main():
             # A file may claim to be audio and be a playlist that makes ffmpeg
             # open other files or addresses: only real containers are read.
             only = ["-protocol_whitelist", "file", "-format_whitelist", "wav,mp3,mov,ogg,flac,matroska"]
-            ffmpeg(*only, "-i", options.meeting / imported[0], "-vn", "-ac", "1", "-ar", RATE, "-c:a", "pcm_s16le", folder / "import.wav")
+            try:
+                ffmpeg(*only, "-i", options.meeting / imported[0], "-vn", "-ac", "1", "-ar", RATE, "-c:a", "pcm_s16le", folder / "import.wav")
+            except SystemExit as failed:
+                if any(x in str(failed) for x in ("Invalid data found", "does not contain any stream")):
+                    sys.exit("The file has no sound that the program can read.")
+                raise
             others = read_wav(folder / "import.wav")
         else:
             tracks = {name: read_wav(path) for name in options.audio if (path := options.meeting / name).exists()}
@@ -173,7 +178,8 @@ def main():
         recognise = open_model(options)
         found = []
         for samples, stage in ((others, "recognising the meeting"), (mine, "recognising the microphone")):
-            report(stage=stage, progress=0)
+            if samples.any():
+                report(stage=stage, progress=0)
             found.append(recognise(samples, lambda part: report(stage=stage, progress=part)) if samples.any() else [])
         their_words, my_words = found
         del recognise

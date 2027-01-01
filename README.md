@@ -59,7 +59,7 @@ if you only want computer audio. Muting the call alone won’t do this.
 
 Recordings and transcripts stay on your PC by default. With the built-in model
 nothing leaves your PC. If you enter another model server in `settings.json`, transcripts go there. If you let the extension in from other computers, the sound of the tab
-comes over your network without encryption; this is off by default. Exported files are
+comes over your network without encryption and the text goes back to that browser; this is off by default. Exported files are
 separate copies. Moving a meeting to the trash won’t remove those copies.
 
 ## Record a single browser tab

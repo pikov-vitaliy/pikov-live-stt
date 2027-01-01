@@ -40,7 +40,8 @@ node --test "chrome-extension/test/*.test.mjs"
 ## What the panel keeps
 
 - During a recording the text is saved in `chrome.storage.local` at most once every 15 seconds.
-  The panel offers it after a crash. Up to 10 sessions are kept, for 7 days.
+  The panel offers it after a crash. Finished texts are kept there too. Up to 10 sessions
+  are kept; those older than 7 days are removed the next time the list is read or written.
 - **Write to file…** saves the text at once, then in the background at most once every
   15 seconds while it grows, and again at the end. If Chrome does not let the background page
   write the file, the panel writes every change while it is open. Choosing an existing file replaces its contents.

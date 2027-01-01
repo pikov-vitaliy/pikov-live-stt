@@ -21,7 +21,13 @@ does not replace notices carried by individual modified source files.
 
 ## Material changes
 
-Pikov LiveSTT adds a Windows-focused local conference transcription profile:
+Pikov LiveSTT adds a Windows program that records and transcribes meetings on the computer
+(`desktop/`, in Rust with a Python engine), its npm installer (`npm/`), and a browser
+extension that sends the sound of a tab and of the microphone to the program as two tracks.
+[CHANGES.md](CHANGES.md) lists the changes of every version.
+
+Before version 1.4.0 the extension worked with the server of this repository. That
+profile consisted of:
 
 - a persistent Manifest V3 tab-capture architecture using a service worker and
   offscreen document;
@@ -38,7 +44,7 @@ Pikov LiveSTT adds a Windows-focused local conference transcription profile:
 Publication hardening adds derivative attribution and third-party notices, a
 scoped SPDX 2.3 source SBOM, least-privilege GitHub workflow permissions,
 full-SHA action pins, exact CI tool versions, JavaScript-aware CodeQL, and the
-69-test Chromium extension suite as a CI job. A post-publication CodeQL finding
+Chromium extension suite as a CI job. A post-publication CodeQL finding
 is addressed by context-safe HTML encoding for every WebSocket-derived value in
 the bundled Web UI, with inline-resource and generated-extension synchronization
 regression tests. The publication-candidate
@@ -84,12 +90,13 @@ changes in this repository:
 - `whisperlivekit/web/web_interface.py`.
 
 Each source or configuration format that supports comments also carries a short
-modified-file notice. The manifest uses its standard `description` field because
-JSON does not support comments.
+modified-file notice. JSON does not support comments, so the
+manifest carries none; this list covers it.
 
 ## Files added by the derivative
 
-The derivative adds the conference Docker profile and readiness check, Russian
+The derivative adds the Windows program under `desktop/`, its installer under `npm/`,
+the conference Docker profile and readiness check, Russian
 runbooks under `docs/`, the persistent extension runtime, presentation,
 archive, export, file-writer, and test modules under `chrome-extension/`, and
 the Web UI text-safety helper `whisperlivekit/web/text_safety.js`, and

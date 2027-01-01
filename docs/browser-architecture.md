@@ -40,7 +40,7 @@ extension are accepted, so a web page cannot start a recording.
 |---|---|
 | `/hello` | the version of the protocol |
 | `/start` | starts a recording and returns its key |
-| `/sound` | 16-bit samples of the tab, then of the microphone. `X-From` is the number of samples sent before, `X-At` is the moment when the last one was heard |
+| `/sound` | 16-bit samples of the tab. With `X-Microphone`, as many samples of the microphone follow. `X-From` is the number of samples sent before, `X-At` is the moment when the last one was heard |
 | `/alive` | sent every second when there is no sound: during a pause or after the end |
 | `/order` | pause, microphone, finish |
 | `/text` | the live text, or the final one |
@@ -56,6 +56,7 @@ can name moments on the clock of the program.
 - Sound and orders share one queue, so a pause in the panel takes effect exactly where
   the user asked for it. A switch in the program counts from its own moment: sound that
   was heard before and arrives later is stored as it was meant then.
+  When the program ends the recording, it waits two seconds for the sound on its way.
 - The last click counts, in the panel or in the program.
 - If the program does not answer, the sound waits in the browser for up to 30 seconds.
   If the browser is silent for 30 seconds, the program ends the recording and says so

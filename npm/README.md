@@ -47,7 +47,7 @@ Choose English or Russian, a light or a dark theme.
 | `npx pikov-live-stt start` | starts the program |
 | `npx pikov-live-stt uninstall` | removes the program and the shortcuts; your meetings stay |
 
-`--yes` downloads without asking, `--no-parts` installs only the program, `--folder PATH` puts it somewhere else.
+`--yes` downloads without asking, `--no-parts` installs only the program, `--folder PATH` puts it somewhere else; add the same option to every later command.
 
 Tell people that you are recording them: the law and the rules of your workplace may require it.
 

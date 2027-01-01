@@ -77,7 +77,7 @@ The minutes: as long as `minutes_server` and `minutes_model` have their default 
    powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Download
    ```
 
-4. Start the program.
+4. If step 3 installed anything, open a new terminal in the same folder. Start the program.
 
    ```powershell
    .\target\release\pikov-live-stt.exe
@@ -91,11 +91,12 @@ To update, run `git pull` and `cargo build --release`. To remove the program, de
 
 ```
 cargo test
+python -m pip install numpy
 python -m unittest discover -s engine -p "test_*.py"
 cargo build --release
 ```
 
-`pikov-live-stt.exe --no-window 8941` prints an address to open in a browser instead of a window. `LIVE_STT_HOME` moves settings and meetings elsewhere.
+`.\target\release\pikov-live-stt.exe --no-window 8941` prints an address to open in a browser instead of a window. `LIVE_STT_HOME` moves settings and meetings elsewhere.
 
 | Part | Does |
 |---|---|
@@ -107,6 +108,7 @@ cargo build --release
 | `src/app.rs` | recording, queue, recognition process |
 | `src/tab.rs` | the sound of a browser tab from the [extension](../docs/browser-architecture.md) |
 | `src/server.rs`, `ui/index.html` | the window |
+| `icon.svg` | the source of `icon.ico` |
 | `build.rs`, `../docs/windows-program*.md`, `../docs/help` | the Help: the build turns the guides into pages and puts them into the program |
 | `engine/` | recognition, speakers, merging of both sides; `live.py` does the same while the recording grows; `minutes.py` asks the language model and checks its answer against the transcript |
 

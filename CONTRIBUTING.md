@@ -42,6 +42,9 @@ WhisperLiveKit supports Python 3.11 through 3.13. Python 3.12 is the primary loc
 
 ## Validation
 
+For the Windows program, the npm package and the browser extension, run the commands in
+[DEVELOPMENT.md](DEVELOPMENT.md). The commands below are for the server.
+
 Run the dependency-light suite and static checks before submitting a pull request:
 
 ```bash
