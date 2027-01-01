@@ -1,9 +1,13 @@
 # Pikov LiveSTT documentation
 
-Pikov LiveSTT transcribes meetings and videos playing in a Chromium tab. The
-extension sends the tab's audio and, optionally, your microphone to WhisperLiveKit
-on the same computer. You can follow the transcript in the side panel and save
-it as Markdown.
+| Guide | What it covers |
+|---|---|
+| **[Pikov LiveSTT for Windows](windows-program.md)** ([Russian](windows-program.ru.md)) | Install, first recording, live text, minutes, search, files, problems. The same guide is the Help inside the program |
+| [Windows program for developers](../desktop/README.md) | Build, settings file, parts of the source, limits |
+
+## Browser extension and server
+
+The extension sends the sound of one Chromium tab and, optionally, your microphone to WhisperLiveKit on the same computer.
 
 | Guide | What it covers |
 |---|---|

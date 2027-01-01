@@ -7,6 +7,7 @@ mod export;
 mod library;
 mod meetings;
 mod minutes;
+mod model;
 mod only;
 mod server;
 mod track;
@@ -54,8 +55,8 @@ fn engine() -> Res<PathBuf> {
 /// For scripts and assistants that read the meetings: Markdown files in a folder
 /// of their choice. Only reads, so the program may be open and recording.
 fn export_all(folder: &str, since: &str) -> Res<()> {
-    let since = match chrono::NaiveDate::parse_from_str(since, "%Y-%m-%d") {
-        Ok(day) => day.format("%Y%m%d").to_string(),
+    let since = match jiff::civil::Date::strptime("%Y-%m-%d", since) {
+        Ok(day) => day.strftime("%Y%m%d").to_string(),
         Err(_) if since.is_empty() => String::new(),
         Err(_) => return Err(format!("{since} is not a date like 2027-01-31").into()),
     };
@@ -78,6 +79,10 @@ fn run() -> Res<()> {
     match arguments.as_slice() {
         ["--export", folder] => return export_all(folder, ""),
         ["--export", folder, since] => return export_all(folder, since),
+        ["--version"] => {
+            println!("Pikov LiveSTT {}", server::about());
+            return Ok(());
+        }
         ["--export", ..] => return Err("use: pikov-live-stt.exe --export FOLDER [2027-01-31]".into()),
         _ => {}
     }
@@ -117,6 +122,13 @@ fn run() -> Res<()> {
     let page = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(&address)
         .with_initialization_script(format!("window.choices = {};", choices(&home)))
+        // Links in the Help open in the browser; the window stays what it is.
+        .with_new_window_req_handler(|address, _| {
+            if address.starts_with("https://") {
+                let _ = std::process::Command::new("explorer.exe").arg(address).spawn();
+            }
+            wry::NewWindowResponse::Deny
+        })
         .with_ipc_handler(move |request| typed(Said::Page(request.into_body())))
         .build(&window)?;
     let mut tray = tray::Tray::new(move |asked| clicked(Said::Tray(asked)))?;

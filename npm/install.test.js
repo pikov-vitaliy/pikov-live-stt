@@ -49,7 +49,7 @@ test('nothing is installed yet', () => {
 test('installs the program with a shortcut to it', () => {
   const done = run('--no-parts');
   assert.equal(done.code, 0, done.text);
-  for (const name of ['pikov-live-stt.exe', 'setup.ps1', 'engine/live.py', 'engine/transcribe_meeting.py', 'docs/windows-program.md']) {
+  for (const name of ['pikov-live-stt.exe', 'setup.ps1', 'engine/live.py', 'engine/transcribe_meeting.py', 'engine/local_model.py']) {
     assert.ok(fs.existsSync(path.join(folder, name)), name);
   }
   assert.ok(!fs.readdirSync(path.join(folder, 'engine')).some((name) => name.startsWith('test_')));
@@ -61,10 +61,13 @@ test('an update replaces the program and leaves what is not its own', () => {
   fs.mkdirSync(path.join(folder, 'meetings'));
   fs.writeFileSync(path.join(folder, 'meetings', 'sound.wav'), 'x');
   fs.writeFileSync(path.join(folder, 'setup.ps1'), 'old');
+  fs.mkdirSync(path.join(folder, 'docs'));
+  for (const name of ['windows-program.md', 'mine.txt']) fs.writeFileSync(path.join(folder, 'docs', name), 'x');
   fs.mkdirSync(path.join(folder, '.pikov-live-stt-update-cut', 'old'), { recursive: true });
   fs.writeFileSync(path.join(folder, '.pikov-live-stt-update-notes.txt'), 'x');
   assert.equal(run('--no-parts').code, 0);
   assert.ok(!fs.existsSync(path.join(folder, 'engine', 'gone.py')));
+  assert.deepEqual(fs.readdirSync(path.join(folder, 'docs')), ['mine.txt']);
   assert.ok(fs.statSync(path.join(folder, 'setup.ps1')).size > 1000);
   assert.deepEqual(fs.readdirSync(folder).sort(),
     ['.pikov-live-stt-update-notes.txt', 'LICENSE.txt', 'docs', 'engine', 'icon.ico', 'meetings', 'pikov-live-stt.exe', 'setup.ps1', 'version.txt']);

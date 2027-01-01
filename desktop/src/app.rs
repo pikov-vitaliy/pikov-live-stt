@@ -2,6 +2,7 @@
 
 use crate::capture::{Recorded, Recorder};
 use crate::meetings::{CALLS, KINDS, Meeting, State, Store};
+use crate::model::{Group, Model};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -9,7 +10,7 @@ use std::error::Error;
 use std::io::{BufRead, BufReader, Read};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{ChildStderr, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
@@ -36,10 +37,21 @@ pub struct Settings {
     pub live: bool,
     /// Language model server for the minutes: Ollama, or any other with the
     /// OpenAI API if the address ends in /v1.
+    /// The defaults mean the model that the program downloads and runs itself.
     pub minutes_server: String,
     pub minutes_model: String,
     /// Draw up the minutes of every meeting as soon as its text is ready.
     pub minutes_at_once: bool,
+    /// The user has agreed to the download of the model for the minutes.
+    pub minutes_download: bool,
+}
+
+/// What the Settings of the window change. The rest of the file is for editing by hand.
+#[derive(Clone, Copy, Serialize)]
+pub struct Choices {
+    live: bool,
+    minutes_at_once: bool,
+    minutes_download: bool,
 }
 
 impl Default for Settings {
@@ -57,6 +69,7 @@ impl Default for Settings {
             minutes_server: "http://127.0.0.1:11434".into(),
             minutes_model: "gemma4:12b-it-qat".into(),
             minutes_at_once: false,
+            minutes_download: false,
         }
     }
 }
@@ -132,12 +145,26 @@ struct Work {
     queue: VecDeque<(String, Job)>,
     /// Meeting in work, the stage and progress from 0 to 1.
     current: Option<(String, String, f64)>,
+    /// It is minutes that are in work.
+    minutes: bool,
     /// Why there are no new minutes. The meeting itself is fine, so this is not
     /// its state; after a restart the user simply asks again.
     no_minutes: BTreeMap<String, String>,
 }
 
-fn collect(mut errors: ChildStderr) -> JoinHandle<String> {
+/// Start a helper program. It ends at the latest together with this one.
+pub fn spawn(command: &mut Command) -> Res<(Child, Group)> {
+    let mut child = command.spawn().map_err(|e| format!("cannot start {}: {e}", command.get_program().display()))?;
+    match Group::of(&child) {
+        Ok(group) => Ok((child, group)),
+        Err(error) => {
+            let _ = child.kill();
+            Err(error.into())
+        }
+    }
+}
+
+pub fn collect(mut errors: ChildStderr) -> JoinHandle<String> {
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = errors.read_to_end(&mut bytes);
@@ -146,7 +173,7 @@ fn collect(mut errors: ChildStderr) -> JoinHandle<String> {
 }
 
 /// Where Python says what went wrong.
-fn last_line(errors: &str) -> &str {
+pub fn last_line(errors: &str) -> &str {
     errors.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("no message")
 }
 
@@ -168,6 +195,8 @@ pub struct App {
     work: Mutex<Work>,
     wake: Condvar,
     live: Mutex<Live>,
+    choices: Mutex<Choices>,
+    pub model: Mutex<Model>,
 }
 
 impl App {
@@ -176,6 +205,12 @@ impl App {
         let queue = store.recover()?.into_iter().map(|id| (id, Job::Text)).collect();
         let app = Arc::new(Self {
             store,
+            choices: Mutex::new(Choices {
+                live: settings.live,
+                minutes_at_once: settings.minutes_at_once,
+                minutes_download: settings.minutes_download,
+            }),
+            model: Mutex::default(),
             settings,
             engine,
             work: Mutex::new(Work { queue, ..Work::default() }),
@@ -184,7 +219,44 @@ impl App {
         });
         let worker = app.clone();
         std::thread::spawn(move || worker.work_through());
+        if app.choices().minutes_download
+            && let Err(error) = app.get_model(None)
+        {
+            eprintln!("{error}");
+        }
         Ok(app)
+    }
+
+    pub fn choices(&self) -> Choices {
+        *self.choices.lock().unwrap()
+    }
+
+    /// Change one setting, now and in the file. What else the file holds stays as it is.
+    pub fn choose(&self, name: &str, on: bool) -> Res<()> {
+        let mut choices = self.choices.lock().unwrap();
+        let choice = match name {
+            "live" => &mut choices.live,
+            "minutes_at_once" => &mut choices.minutes_at_once,
+            "minutes_download" => &mut choices.minutes_download,
+            _ => return Err("unknown setting".into()),
+        };
+        let path = data_dir().join("settings.json");
+        let mut file: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        file[name] = on.into();
+        crate::meetings::write_whole(&path, &serde_json::to_vec_pretty(&file)?)?;
+        *choice = on;
+        Ok(())
+    }
+
+    /// The minutes are left to the model of this program, not to a server of the user.
+    pub fn own_model(&self) -> bool {
+        let (ours, usual) = (&self.settings, Settings::default());
+        ours.minutes_server == usual.minutes_server && ours.minutes_model == usual.minutes_model
+    }
+
+    /// Minutes are being written at this moment.
+    pub fn drawing_up(&self) -> bool {
+        self.work.lock().unwrap().minutes
     }
 
     pub fn status(&self) -> Res<Value> {
@@ -201,7 +273,8 @@ impl App {
             work.current.as_ref().map(|(id, stage, progress)| json!({"id": id, "stage": stage, "progress": progress}));
         let waiting: Vec<_> = work.queue.iter().map(|(id, _)| id).collect();
         Ok(
-            json!({"recording": recording, "working": current, "waiting": waiting, "live": self.live.lock().unwrap().version, "revision": self.store.revision()}),
+            json!({"recording": recording, "working": current, "waiting": waiting, "live": self.live.lock().unwrap().version, "revision": self.store.revision(),
+                "settings": self.choices(), "model": self.model_state()}),
         )
     }
 
@@ -253,10 +326,10 @@ impl App {
                 let there = self.store.dir(&draft.id).is_ok_and(|dir| dir.try_exists().unwrap_or(true));
                 there && !self.store.load(&draft.id).is_ok_and(|meeting| meeting.has_text)
             });
-            live.drafts.push(Draft { id: id.into(), on: self.settings.live, ..Draft::default() });
+            live.drafts.push(Draft { id: id.into(), on: self.choices().live, ..Draft::default() });
             live.version += 1;
         }
-        if !self.settings.live {
+        if !self.choices().live {
             return;
         }
         let app = self.clone();
@@ -294,7 +367,7 @@ impl App {
         if !wanted(None) {
             return Ok(());
         }
-        let mut child = command.spawn()?;
+        let (mut child, _group) = spawn(&mut command)?;
         // The recording may have been stopped in the meantime.
         if !wanted(child.stdin.take()) {
             child.kill()?;
@@ -400,10 +473,11 @@ impl App {
         Some((id.clone(), sources.map(|source| source.problem().is_some())))
     }
 
-    /// True while closing the program would lose a part of a recording.
+    /// True while closing the program would lose a part of a recording. A result that
+    /// could not be stored is no reason: the sound is there, the next start completes it.
     pub fn is_recording(&self) -> bool {
         let work = self.work.lock().unwrap();
-        work.recording.is_some() || !work.held.is_empty() || !work.finished.is_empty()
+        work.recording.is_some() || !work.held.is_empty()
     }
 
     pub fn transcribe(&self, id: &str) -> Res<Meeting> {
@@ -519,6 +593,7 @@ impl App {
                 let (id, job) = work.queue.pop_front().unwrap();
                 let stage = if job == Job::Text { "starting" } else { "minutes" };
                 work.current = Some((id.clone(), stage.into(), 0.0));
+                work.minutes = job == Job::Minutes;
                 (id, job)
             };
             if job == Job::Minutes {
@@ -528,6 +603,7 @@ impl App {
                     work.no_minutes.insert(id, error.to_string());
                 }
                 work.current = None;
+                work.minutes = false;
                 self.store.announce();
                 continue;
             }
@@ -550,8 +626,13 @@ impl App {
             work.current = None;
             // Minutes the user has corrected are replaced only when asked.
             let free = || self.store.minutes(&id).is_ok_and(|minutes| minutes.is_none_or(|m| !m.edited));
-            if result.is_ok() && self.settings.minutes_at_once && free() {
-                self.queue_minutes(&mut work, &id);
+            if result.is_ok() && self.choices().minutes_at_once && free() {
+                let model = self.model_state();
+                if model["state"] == "ready" {
+                    self.queue_minutes(&mut work, &id);
+                } else if model["state"] == "loading" {
+                    self.model.lock().unwrap().then.insert(id);
+                }
             }
             self.store.announce();
         }
@@ -561,6 +642,9 @@ impl App {
         let (s, run) = (&self.settings, new_run()?);
         let mut command = self.engine("minutes.py", id)?;
         command.args(["--run", &run, "--server", &s.minutes_server, "--model", &s.minutes_model]);
+        if self.own_model() {
+            command.arg("--own").arg(crate::model::dir());
+        }
         self.run_engine(id, command)?;
         Ok(self.store.publish_minutes(id, &run)?)
     }
@@ -577,12 +661,17 @@ impl App {
 
     /// A script of the engine, to be given the folder of a meeting.
     fn engine(&self, script: &str, id: &str) -> Res<Command> {
+        let mut command = self.script(script);
+        command.arg(self.store.dir(id)?);
+        Ok(command)
+    }
+
+    pub fn script(&self, script: &str) -> Command {
         let mut command = Command::new(&self.settings.python);
         command
             .arg("-X")
             .arg("utf8")
             .arg(self.engine.join(script))
-            .arg(self.store.dir(id)?)
             // Helper programs are looked up from here, never from a folder the
             // program happened to be started in.
             .current_dir(&self.engine)
@@ -590,7 +679,7 @@ impl App {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .creation_flags(CREATE_NO_WINDOW);
-        Ok(command)
+        command
     }
 
     fn transcriber(&self, id: &str, run: &str) -> Res<Command> {
@@ -623,14 +712,15 @@ impl App {
 
     /// The engine reports one JSON object per line; the last one is the result.
     fn run_engine(&self, id: &str, mut command: Command) -> Res<Value> {
-        let mut child =
-            command.spawn().map_err(|e| format!("cannot start {}: {e}", command.get_program().display()))?;
+        let (mut child, _group) = spawn(&mut command)?;
         let errors = collect(child.stderr.take().unwrap());
-        let mut done = None;
+        let (mut done, mut missing) = (None, None);
         for line in BufReader::new(child.stdout.take().unwrap()).lines() {
             let Ok(event) = serde_json::from_str::<Value>(&line?) else { continue };
             if event["done"] == true {
                 done = Some(event);
+            } else if let Some(what) = event["missing"].as_str() {
+                missing = Some(format!("missing {what}"));
             } else if let Some(stage) = event["stage"].as_str() {
                 let progress = event["progress"].as_f64().unwrap_or(0.0);
                 self.work.lock().unwrap().current = Some((id.to_string(), stage.to_string(), progress));
@@ -640,6 +730,8 @@ impl App {
         let errors = errors.join().unwrap_or_default();
         match done {
             Some(done) if status.success() => Ok(done),
+            // The window explains what to install.
+            _ if missing.is_some() => Err(missing.unwrap_or_default().into()),
             _ => Err(format!("It stopped ({status}): {}", last_line(&errors)).into()),
         }
     }

@@ -95,11 +95,20 @@ function copyProgram(folder) {
     for (const [from, to] of undo) fs.renameSync(from, to);
     throw error;
   }
+  noGuide(folder);
   // Also what an interrupted update left.
   for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
     const rest = path.join(folder, entry.name);
     if (entry.isDirectory() && entry.name.startsWith(UPDATE) && fs.readdirSync(rest).every((name) => ['new', 'old'].includes(name))) remove(rest);
   }
+}
+
+// Up to 1.1.0 the guide was a file; now it is the Help of the program. Other files in docs are the user's.
+function noGuide(folder) {
+  const docs = path.join(folder, 'docs');
+  if (!fs.existsSync(docs)) return;
+  remove(path.join(docs, 'windows-program.md'));
+  if (!fs.readdirSync(docs).length) fs.rmdirSync(docs);
 }
 
 function remove(target) {
@@ -155,6 +164,7 @@ function uninstall(folder) {
   if (fs.existsSync(program)) {
     mustBeClosed(folder);
     for (const name of ours()) remove(path.join(folder, name));
+    noGuide(folder);
     const rest = fs.readdirSync(folder);
     if (!rest.length) fs.rmdirSync(folder);
     console.log(`Removed: ${folder}${rest.length ? `\nLeft there, because it does not belong to the program: ${rest.join(', ')}` : ''}`);

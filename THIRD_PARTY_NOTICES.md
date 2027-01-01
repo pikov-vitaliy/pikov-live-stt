@@ -117,3 +117,10 @@ The fixture is not redistributed in Git.
 Before publishing a Docker/GHCR image, generate a separate image SBOM and
 license inventory covering all installed dependencies and base layers. A
 source-tree SBOM alone is not evidence of transitive license clearance.
+
+## Downloaded by the Windows program on request
+
+Neither is part of this repository or of the npm package. The program downloads them when the user turns on the minutes.
+
+- [llama.cpp](https://github.com/ggml-org/llama.cpp), build b13880 for Windows x64 with Vulkan, MIT License.
+- [Gemma 4 12B, QAT, Q4_0](https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf) by Google, Apache License 2.0.

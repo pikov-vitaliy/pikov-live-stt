@@ -10,9 +10,19 @@ use std::io::{Read, Seek, SeekFrom};
 use std::sync::{Arc, LazyLock};
 use tiny_http::{Header, Method, Request, Response, Server};
 
+include!(concat!(env!("OUT_DIR"), "/help.rs"));
+
+/// Such as "1.2.0 (966c8d9)". A "+" after the commit: built with changes that are not in it.
+pub fn about() -> String {
+    match env!("LIVE_STT_COMMIT") {
+        "" => env!("CARGO_PKG_VERSION").into(),
+        commit => format!("{} ({commit})", env!("CARGO_PKG_VERSION")),
+    }
+}
+
 /// The page with the pictures, styles and scene of the studio put in their places.
 static PAGE: LazyLock<String> = LazyLock::new(|| {
-    let mut page = include_str!("../ui/index.html").to_string();
+    let mut page = include_str!("../ui/index.html").replace("<!--version-->", &about());
     for (name, part) in [
         ("scene.css", include_str!("../ui/studio/scene.css")),
         ("scene.svg", include_str!("../ui/studio/scene.svg")),
@@ -73,6 +83,9 @@ fn answer(app: &Arc<App>, secret: &str, mut request: Request) {
             ))
             .with_header(header("Cache-Control", "no-store"));
         request.respond(page)
+    } else if let Some((_, kind, bytes)) = HELP.iter().find(|(name, ..)| *name == path) {
+        // The same for everyone, so no secret is needed.
+        request.respond(Response::from_data(*bytes).with_header(header("Content-Type", kind)))
     } else if !allowed(&request, query, secret) {
         request.respond(Response::from_string("no access").with_status_code(403))
     } else if let Some(id) = path.strip_prefix("/api/listen/") {
@@ -163,6 +176,15 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
             json!(app.store.update(id, |m| m.title = title)?)
         }
         "/api/search" => json!(crate::library::search(&app.store, &text("text"))?),
+        "/api/settings" => {
+            let on = body["on"].as_bool().ok_or("on is missing")?;
+            app.choose(&text("name"), on)?;
+            if text("name") == "minutes_download" {
+                if on { app.get_model(body["id"].as_str())? } else { app.stop_model() }
+            }
+            Value::Null
+        }
+        "/api/forget-model" => json!(app.forget_model()?),
         "/api/open-folder" => json!(app.open_folder()?),
         "/api/speaker" => {
             json!(app.when_idle(id, |s| s.name_speaker(id, &text("version"), &text("speaker"), &text("name")))?)
@@ -200,7 +222,7 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
             })?
         }
         "/api/trash" => {
-            let now = chrono::Local::now().to_rfc3339();
+            let now = crate::meetings::moment(&jiff::Zoned::now());
             each(&body, |id| app.when_idle(id, |s| s.update(id, |m| m.deleted = now.clone()).map(drop)))?
         }
         "/api/restore" => each(&body, |id| Ok(app.store.update(id, |m| m.deleted.clear()).map(drop)?))?,

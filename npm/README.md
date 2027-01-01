@@ -20,7 +20,7 @@ The command installs the program for the current user, puts shortcuts on the des
 - Shows live text with the speakers told apart. Any line can be copied at once.
 - Starts a recording from the icon near the clock: right-click, **Start recording**. A red dot on the icon means that a recording is running.
 - After **Stop** it transcribes the whole recording again, more accurately. Name a speaker once, and the name appears everywhere.
-- Drafts the minutes with a language model on your computer (Ollama): summary, decisions, action items with owners and due dates, open questions.
+- Drafts the minutes with a language model on your computer: summary, decisions, action items with owners and due dates, open questions.
 - Keeps a library: search through everything that was said, folders, notes, corrections with the earlier text kept, trash.
 - Saves Word, Markdown, plain text, subtitles and sound.
 - Opens recordings you already have: wav, mp3, m4a, ogg, opus, flac, mp4, webm, mkv.
@@ -34,7 +34,7 @@ The window is in English and Russian, light and dark.
 - Windows 11, 64 bit, and Node.js 20 or later for the installation.
 - 2.5 GB of disk space, 6 GB with an NVIDIA card. The card is optional.
 - Speech in Russian works out of the box. For [other languages](https://github.com/pikov-vitaliy/pikov-live-stt/blob/main/docs/windows-program.md#another-language) use a Whisper model.
-- For the minutes: [Ollama](https://ollama.com/download) and a model of about 7 GB.
+- For the minutes: a language model of about 7 GB. Turn the minutes on in **Settings**, and the program downloads it itself.
 
 ## Commands
 

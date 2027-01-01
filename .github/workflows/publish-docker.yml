@@ -1,10 +1,8 @@
 # Modified in 2026 by Vitaly Pikov for Pikov LiveSTT; based on WhisperLiveKit.
 name: Publish Docker Images
 
+# Only by hand: version tags belong to the Windows program.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       tag:
@@ -26,7 +24,7 @@ jobs:
       contents: read
       packages: write # Required to publish images to GHCR.
     env:
-      IMAGE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+      IMAGE_TAG: ${{ github.event.inputs.tag }}
     strategy:
       fail-fast: false
       matrix:
