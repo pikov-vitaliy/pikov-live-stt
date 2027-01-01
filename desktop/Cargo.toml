@@ -16,6 +16,7 @@ tiny_http = "0.12"
 wasapi = "0.29"
 windows-core = "0.101"
 wry = "0.58"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [profile.release]
 strip = true

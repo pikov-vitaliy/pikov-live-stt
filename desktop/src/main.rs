@@ -3,6 +3,8 @@
 
 mod app;
 mod capture;
+mod export;
+mod library;
 mod meetings;
 mod server;
 mod track;

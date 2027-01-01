@@ -8,6 +8,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// This track exists only if Windows sends calls to a device of their own.
 pub const CALLS: &str = "calls.wav";
@@ -49,14 +50,29 @@ pub struct Meeting {
     /// ever deleted as audio.
     #[serde(default)]
     pub audio: Vec<String>,
+    /// Empty means no folder.
+    #[serde(default)]
+    pub folder: String,
+    /// What the user wrote. `note` above belongs to the program.
+    #[serde(default)]
+    pub notes: String,
+    /// When the meeting was moved to the trash; empty means it is not there.
+    #[serde(default)]
+    pub deleted: String,
     /// The text can be made again.
     #[serde(skip_deserializing)]
     pub has_source: bool,
     /// There is sound to delete.
     #[serde(skip_deserializing)]
     pub has_audio: bool,
+    /// The copy made for listening is ready.
+    #[serde(skip_deserializing)]
+    pub has_listen: bool,
     #[serde(skip_deserializing)]
     pub has_text: bool,
+    /// `meeting.json` cannot be read, so nothing can be changed here.
+    #[serde(skip_deserializing)]
+    pub damaged: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -83,6 +99,33 @@ pub struct Transcript {
     /// apart and not deleted, because this is a guess.
     #[serde(default)]
     pub echo: Vec<Turn>,
+    /// The user changed the words or the speakers of this text.
+    #[serde(default)]
+    pub edited: bool,
+}
+
+/// A change of one turn.
+pub enum Edit {
+    Text(String),
+    Speaker(String),
+    Remove,
+}
+
+/// A text that was replaced and can be brought back.
+#[derive(Debug, Serialize)]
+pub struct Earlier {
+    pub name: String,
+    pub model: String,
+    pub edited: bool,
+}
+
+/// Names the exact text the user looked at, so that a change made for it never
+/// lands in another one.
+pub fn version(bytes: &[u8]) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
 }
 
 impl Transcript {
@@ -109,6 +152,8 @@ pub struct Store {
     root: PathBuf,
     /// Held for every change, so two of them cannot undo each other.
     changing: Mutex<()>,
+    /// Grows with every change, so the window knows when to read the list again.
+    revision: AtomicU64,
 }
 
 /// Write through a neighbouring file, so a crash never leaves half of it.
@@ -124,7 +169,30 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
 impl Store {
     pub fn open(root: PathBuf) -> io::Result<Self> {
         fs::create_dir_all(&root)?;
-        Ok(Self { root, changing: Mutex::default() })
+        Ok(Self { root, changing: Mutex::default(), revision: AtomicU64::new(1) })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::SeqCst)
+    }
+
+    /// Changes whenever the text does, and costs no reading of it.
+    pub fn stamp(&self, id: &str) -> String {
+        let found = self.dir(id).and_then(|dir| fs::metadata(dir.join(TRANSCRIPT)));
+        found.and_then(|m| Ok(format!("{:?} {}", m.modified()?, m.len()))).unwrap_or_default()
+    }
+
+    /// Something the list shows has changed without a change on disk.
+    pub fn announce(&self) {
+        self.changed();
+    }
+
+    fn changed(&self) {
+        self.revision.fetch_add(1, Ordering::SeqCst);
     }
 
     /// The folder of a meeting. Ids come from requests, so only the exact form
@@ -162,7 +230,9 @@ impl Store {
     }
 
     fn save(&self, meeting: &Meeting) -> io::Result<()> {
-        write_whole(&self.dir(&meeting.id)?.join("meeting.json"), &serde_json::to_vec_pretty(meeting)?)
+        write_whole(&self.dir(&meeting.id)?.join("meeting.json"), &serde_json::to_vec_pretty(meeting)?)?;
+        self.changed();
+        Ok(())
     }
 
     pub fn load(&self, id: &str) -> io::Result<Meeting> {
@@ -174,6 +244,7 @@ impl Store {
         meeting.id = id.to_string();
         meeting.has_source = meeting.audio.iter().any(|name| dir.join(name).exists());
         meeting.has_audio = meeting.has_source || COPIES.iter().any(|name| dir.join(name).exists());
+        meeting.has_listen = dir.join(LISTEN).exists();
         meeting.has_text = dir.join(TRANSCRIPT).exists();
         Ok(meeting)
     }
@@ -200,6 +271,7 @@ impl Store {
                 id,
                 state: State::Failed,
                 note: error.to_string(),
+                damaged: true,
                 ..Meeting::default()
             }));
         }
@@ -212,7 +284,13 @@ impl Store {
     pub fn recover(&self) -> io::Result<Vec<String>> {
         let mut again = Vec::new();
         for meeting in self.list()?.into_iter().rev() {
+            let unfinished =
+                matches!(meeting.state, State::Recording | State::Importing | State::Queued | State::Processing);
             let result = match meeting.state {
+                // What is in the trash stays as it is until the user takes it out.
+                _ if unfinished && !meeting.deleted.is_empty() => self.update(&meeting.id, |m| {
+                    m.state = if m.has_text { State::Done } else { State::Recorded };
+                }),
                 State::Recording => self.update(&meeting.id, |m| {
                     m.state = State::Queued;
                     // The folder was made for this recording, so the track is its own.
@@ -285,15 +363,36 @@ impl Store {
         for name in audio.iter().map(String::as_str).chain(COPIES) {
             match fs::remove_file(dir.join(name)) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-                _ => {}
+                _ => self.changed(),
             }
         }
         Ok(())
     }
 
-    pub fn delete(&self, id: &str) -> io::Result<()> {
+    /// Remove a meeting that is in the trash. One that was taken out in the
+    /// meantime stays. A damaged one cannot be marked and goes at once.
+    pub fn purge(&self, id: &str) -> io::Result<()> {
         let _alone = self.changing.lock().unwrap();
-        fs::remove_dir_all(self.dir(id)?)
+        match self.load(id) {
+            Ok(meeting) if meeting.deleted.is_empty() => {
+                return Err(io::Error::other("this meeting is not in the trash"));
+            }
+            Err(error) if error.kind() != io::ErrorKind::InvalidData => return Err(error),
+            _ => {}
+        }
+        self.remove(id)
+    }
+
+    /// Drop a folder made for an import that did not succeed.
+    pub fn discard(&self, id: &str) -> io::Result<()> {
+        let _alone = self.changing.lock().unwrap();
+        self.remove(id)
+    }
+
+    fn remove(&self, id: &str) -> io::Result<()> {
+        let removed = fs::remove_dir_all(self.dir(id)?);
+        self.changed();
+        removed
     }
 
     pub fn transcript(&self, id: &str) -> io::Result<Option<Transcript>> {
@@ -309,7 +408,9 @@ impl Store {
             .filter(|new| new.run == run)
             .ok_or_else(|| wrong("recognition finished without a transcript".into()))?;
         new.check().map_err(wrong)?;
-        match read_transcript(&dir.join(TRANSCRIPT)) {
+        let path = dir.join(TRANSCRIPT);
+        keep_earlier(&dir)?;
+        match read_transcript(&path) {
             Ok(Some(old)) => new.names = carry_names(&old, &new),
             Ok(None) => {}
             // A damaged older text must not prevent keeping the new one. One that
@@ -317,50 +418,144 @@ impl Store {
             Err(error) if error.kind() == io::ErrorKind::InvalidData => {}
             Err(error) => return Err(error),
         }
-        write_whole(&dir.join(TRANSCRIPT), &serde_json::to_vec_pretty(&new)?)?;
+        write_whole(&path, &serde_json::to_vec_pretty(&new)?)?;
+        self.changed();
         // The text is in place. A file left here belongs to no later run.
         let _ = fs::remove_file(dir.join(NEW_TRANSCRIPT));
         Ok(())
     }
 
-    /// An empty name brings the number back. `run` is the text the user looked at:
-    /// in another one the same number may be another person.
-    pub fn name_speaker(&self, id: &str, run: &str, speaker: &str, name: &str) -> io::Result<()> {
+    /// Change the text the user looked at, and no other one.
+    fn rewrite(
+        &self,
+        id: &str,
+        version_seen: &str,
+        change: impl FnOnce(&mut Transcript) -> Result<(), String>,
+    ) -> io::Result<()> {
         let _alone = self.changing.lock().unwrap();
         let path = self.dir(id)?.join(TRANSCRIPT);
         let mut transcript = read_transcript(&path)?.ok_or_else(no_transcript)?;
-        if transcript.run != run {
-            return Err(io::Error::other("the text has changed; choose the speaker again"));
+        if version(&fs::read(&path)?) != version_seen {
+            return Err(io::Error::other("the text has changed; look at it again"));
         }
-        if name.is_empty() {
-            transcript.names.remove(speaker);
-        } else {
-            transcript.names.insert(speaker.to_string(), name.to_string());
+        let edited = transcript.edited;
+        change(&mut transcript).map_err(io::Error::other)?;
+        if transcript.edited && !edited {
+            keep_earlier(&self.dir(id)?)?;
         }
-        write_whole(&path, &serde_json::to_vec_pretty(&transcript)?)
+        write_whole(&path, &serde_json::to_vec_pretty(&transcript)?)?;
+        self.changed();
+        Ok(())
     }
 
-    pub fn markdown(&self, id: &str) -> io::Result<String> {
-        let meeting = self.load(id)?;
-        let transcript = self.transcript(id)?.ok_or_else(no_transcript)?;
-        let mut text = format!(
-            "# {}\n\n{} · {}\n",
-            meeting.title,
-            meeting.started[..16.min(meeting.started.len())].replace('T', " "),
-            clock(meeting.seconds)
-        );
-        for warning in &meeting.warnings {
-            text += &format!("\n> {warning}\n");
-        }
-        for (number, turn) in transcript.turns.iter().chain(&transcript.echo).enumerate() {
-            if number == transcript.turns.len() {
-                text += "\n## Repeated from the loudspeakers\n";
+    /// An empty name brings the number back.
+    pub fn name_speaker(&self, id: &str, version: &str, speaker: &str, name: &str) -> io::Result<()> {
+        self.rewrite(id, version, |transcript| {
+            if name.is_empty() {
+                transcript.names.remove(speaker);
+            } else {
+                transcript.names.insert(speaker.to_string(), name.to_string());
             }
-            let name = transcript.names.get(&turn.speaker).cloned().unwrap_or_else(|| default_name(&turn.speaker));
-            text += &format!("\n**{name}** ({})  \n{}\n", clock(turn.start), turn.text);
-        }
-        Ok(text)
+            Ok(())
+        })
     }
+
+    pub fn edit(&self, id: &str, version: &str, index: usize, edit: Edit) -> io::Result<()> {
+        self.rewrite(id, version, |transcript| {
+            let highest = transcript.turns.iter().filter_map(|t| t.speaker.parse::<u32>().ok()).max().unwrap_or(0);
+            let turn = transcript.turns.get_mut(index).ok_or("there is no such turn")?;
+            match edit {
+                Edit::Text(text) if text.trim().is_empty() => return Err("the text is empty".into()),
+                Edit::Text(text) => turn.text = text.trim().to_string(),
+                Edit::Speaker(who) if who == "new" => turn.speaker = (highest + 1).to_string(),
+                Edit::Speaker(who) => {
+                    if who != "me" && who != "?" && !who.parse().is_ok_and(|n: u32| n > 0 && n <= highest) {
+                        return Err(format!("there is no speaker {who}"));
+                    }
+                    turn.speaker = who;
+                }
+                Edit::Remove => {
+                    transcript.turns.remove(index);
+                }
+            }
+            transcript.edited = true;
+            Ok(())
+        })
+    }
+
+    /// Texts that were replaced, newest first.
+    pub fn earlier(&self, id: &str) -> io::Result<Vec<Earlier>> {
+        let dir = self.dir(id)?;
+        let mut found = Vec::new();
+        for name in earlier_names(&dir)? {
+            // A damaged one is left where it is; the others can still be used.
+            if let Ok(Some(text)) = read_transcript(&dir.join(&name)) {
+                found.push(Earlier { name, model: text.model, edited: text.edited });
+            }
+        }
+        found.reverse();
+        Ok(found)
+    }
+
+    /// Bring an earlier text back. The present one is kept as well.
+    pub fn bring_back(&self, id: &str, version_seen: &str, name: &str) -> io::Result<()> {
+        let _alone = self.changing.lock().unwrap();
+        let dir = self.dir(id)?;
+        if !earlier_names(&dir)?.iter().any(|known| known == name) {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "there is no such text"));
+        }
+        let path = dir.join(TRANSCRIPT);
+        if version(&fs::read(&path)?) != version_seen {
+            return Err(io::Error::other("the text has changed; look at it again"));
+        }
+        let bytes = fs::read(dir.join(name))?;
+        serde_json::from_slice::<Transcript>(&bytes)?;
+        keep_earlier(&dir)?;
+        write_whole(&path, &bytes)?;
+        self.changed();
+        Ok(())
+    }
+
+    /// Notes replace only the ones the user saw.
+    pub fn write_notes(&self, id: &str, was: &str, notes: &str) -> io::Result<()> {
+        let _alone = self.changing.lock().unwrap();
+        let mut meeting = self.load(id)?;
+        if meeting.notes != was {
+            return Err(io::Error::other("the notes were changed elsewhere; copy yours and open the meeting again"));
+        }
+        meeting.notes = notes.to_string();
+        self.save(&meeting)
+    }
+}
+
+/// Names of the replaced texts, oldest first.
+fn earlier_names(dir: &Path) -> io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if name.starts_with("text-") && name.ends_with(".json") {
+            names.push(name);
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// Put the present text aside before something replaces it.
+fn keep_earlier(dir: &Path) -> io::Result<()> {
+    let bytes = match fs::read(dir.join(TRANSCRIPT)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        other => other?,
+    };
+    let names = earlier_names(dir)?;
+    for name in &names {
+        if fs::read(dir.join(name))? == bytes {
+            return Ok(());
+        }
+    }
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let name = (0..).map(|n| format!("text-{stamp}-{n:03}.json")).find(|name| !names.contains(name)).unwrap();
+    write_whole(&dir.join(name), &bytes)
 }
 
 fn no_transcript() -> io::Error {
@@ -408,15 +603,18 @@ fn carry_names(old: &Transcript, new: &Transcript) -> BTreeMap<String, String> {
     carried
 }
 
-fn default_name(speaker: &str) -> String {
-    match speaker {
-        "me" => "Me".to_string(),
-        "?" => "Unknown speaker".to_string(),
-        number => format!("Speaker {number}"),
+pub fn default_name(speaker: &str, russian: bool) -> String {
+    match (speaker, russian) {
+        ("me", false) => "Me".to_string(),
+        ("me", true) => "Я".to_string(),
+        ("?", false) => "Unknown speaker".to_string(),
+        ("?", true) => "Неизвестный".to_string(),
+        (number, false) => format!("Speaker {number}"),
+        (number, true) => format!("Говорящий {number}"),
     }
 }
 
-fn clock(seconds: f64) -> String {
+pub fn clock(seconds: f64) -> String {
     let s = seconds as u64;
     format!("{}:{:02}:{:02}", s / 3600, s % 3600 / 60, s % 60)
 }
@@ -461,7 +659,12 @@ mod tests {
                 })
                 .collect(),
             echo: Vec::new(),
+            edited: false,
         }
+    }
+
+    fn seen(store: &Store, id: &str) -> String {
+        version(&fs::read(store.dir(id).unwrap().join(TRANSCRIPT)).unwrap())
     }
 
     fn put(store: &Store, id: &str, name: &str, transcript: &Transcript) {
@@ -565,7 +768,9 @@ mod tests {
         fs::write(dir.join(CALLS), b"x").unwrap();
         store.delete_audio(&id).unwrap();
         assert!(!dir.join(CALLS).exists());
-        store.delete(&id).unwrap();
+        assert!(store.purge(&id).is_err());
+        store.update(&id, |m| m.deleted = "now".into()).unwrap();
+        store.purge(&id).unwrap();
         assert!(store.list().unwrap().is_empty());
     }
 
@@ -646,29 +851,123 @@ mod tests {
         store.publish(&id, "new").unwrap();
         let found = store.transcript(&id).unwrap().unwrap();
         assert_eq!((found.run.as_str(), found.names["2"].as_str()), ("new", "Anna"));
-        assert!(store.name_speaker(&id, "old", "2", "Boris").is_err());
-        store.name_speaker(&id, "new", "2", "").unwrap();
+        let shown = seen(&store, &id);
+        store.name_speaker(&id, &shown, "2", "").unwrap();
         assert!(store.transcript(&id).unwrap().unwrap().names.is_empty());
+        assert!(store.name_speaker(&id, &shown, "2", "Boris").is_err());
+        // The replaced text is still there.
+        let earlier = store.earlier(&id).unwrap();
+        assert_eq!(earlier.len(), 1);
+        store.bring_back(&id, &seen(&store, &id), &earlier[0].name).unwrap();
+        let back = store.transcript(&id).unwrap().unwrap();
+        assert_eq!((back.run.as_str(), back.names["1"].as_str()), ("old", "Anna"));
+        assert_eq!(store.earlier(&id).unwrap().len(), 2);
+        store.bring_back(&id, &seen(&store, &id), &store.earlier(&id).unwrap()[0].name).unwrap();
+        assert_eq!(
+            (store.transcript(&id).unwrap().unwrap().run.as_str(), store.earlier(&id).unwrap().len()),
+            ("new", 2)
+        );
+        assert!(store.bring_back(&id, &seen(&store, &id), "../meeting.json").is_err());
     }
 
     #[test]
-    fn markdown_uses_the_names_the_user_gave() {
-        let store = store("markdown");
-        let id = store.create("Weekly").unwrap().id;
-        store.update(&id, |m| m.warnings.push("Microphone is missing.".into())).unwrap();
-        let turns = [("1", 3.2, 4.0), ("2", 3661.0, 3662.0), ("me", 3700.0, 3701.0)];
-        let echo = text("a", &[("me", 1.0, 2.0)], &[]).turns;
-        put(&store, &id, TRANSCRIPT, &Transcript { echo, ..text("a", &turns, &[("1", "Anna")]) });
-        let found = store.markdown(&id).unwrap();
-        assert!(found.starts_with("# Weekly\n"));
-        for part in [
-            "> Microphone is missing.",
-            "**Anna** (0:00:03)  \nsays 1",
-            "**Speaker 2** (1:01:01)  \nsays 2",
-            "**Me** (1:01:40)  \nsays me\n\n## Repeated from the loudspeakers\n\n**Me** (0:00:01)  \nsays me",
-        ] {
-            assert!(found.contains(part), "{part}");
+    fn a_correction_reaches_only_the_text_it_was_made_for() {
+        let store = store("edit");
+        let id = store.create("x").unwrap().id;
+        put(&store, &id, TRANSCRIPT, &text("a", &[("1", 0.0, 1.0), ("1", 1.0, 2.0), ("2", 2.0, 3.0)], &[]));
+        let shown = seen(&store, &id);
+        // Both turns say the same, so only the version tells them apart.
+        store.edit(&id, &shown, 0, Edit::Remove).unwrap();
+        assert!(store.edit(&id, &shown, 0, Edit::Remove).is_err());
+        let turns = |store: &Store| store.transcript(&id).unwrap().unwrap().turns;
+        assert_eq!(turns(&store).iter().map(|t| t.start).collect::<Vec<_>>(), [1.0, 2.0]);
+        let change = |index, edit| store.edit(&id, &seen(&store, &id), index, edit);
+        change(0, Edit::Text(" first\nsecond ".into())).unwrap();
+        change(0, Edit::Speaker("new".into())).unwrap();
+        change(1, Edit::Speaker("me".into())).unwrap();
+        for wrong in ["", "0", "9", "Anna"] {
+            assert!(change(0, Edit::Speaker(wrong.into())).is_err(), "{wrong}");
         }
+        assert!(change(0, Edit::Text(" ".into())).is_err());
+        assert!(change(2, Edit::Remove).is_err());
+        let found = store.transcript(&id).unwrap().unwrap();
+        assert!(found.edited);
+        assert_eq!((found.turns[0].speaker.as_str(), found.turns[0].text.as_str()), ("3", "first\nsecond"));
+        assert_eq!(found.turns[1].speaker, "me");
+        // Only the text before the first correction was put aside.
+        let earlier = store.earlier(&id).unwrap();
+        assert_eq!(earlier.iter().map(|e| e.edited).collect::<Vec<_>>(), [false]);
+        // A new run puts the corrected one aside as well.
+        put(&store, &id, NEW_TRANSCRIPT, &text("b", &[("1", 0.0, 9.0)], &[]));
+        store.publish(&id, "b").unwrap();
+        assert_eq!(store.earlier(&id).unwrap().iter().map(|e| e.edited).collect::<Vec<_>>(), [true, false]);
+        assert!(!store.transcript(&id).unwrap().unwrap().edited);
+    }
+
+    #[test]
+    fn notes_do_not_overwrite_newer_ones() {
+        let store = store("notes");
+        let id = store.create("x").unwrap().id;
+        store.write_notes(&id, "", "one\n").unwrap();
+        assert!(store.write_notes(&id, "", "two").is_err());
+        store.write_notes(&id, "one\n", "two").unwrap();
+        assert_eq!(store.load(&id).unwrap().notes, "two");
+    }
+
+    #[test]
+    fn the_trash_is_never_transcribed_and_never_lost_by_mistake() {
+        let store = store("trash");
+        let id = meeting(&store, State::Processing, &["system.wav"]);
+        put(&store, &id, TRANSCRIPT, &text("a", &[("1", 0.0, 1.0)], &[]));
+        assert!(store.purge(&id).is_err());
+        store.update(&id, |m| m.deleted = "now".into()).unwrap();
+        for _ in 0..2 {
+            assert!(store.recover().unwrap().is_empty());
+        }
+        assert_eq!(store.load(&id).unwrap().state, State::Done);
+        // Taken out before the trash was emptied.
+        store.update(&id, |m| m.deleted.clear()).unwrap();
+        assert!(store.purge(&id).is_err());
+        assert!(store.transcript(&id).unwrap().is_some());
+        fs::write(store.dir(&id).unwrap().join("meeting.json"), b"{").unwrap();
+        store.purge(&id).unwrap();
+        assert!(store.purge(&id).is_err());
+    }
+
+    #[test]
+    fn meetings_made_by_the_first_version_still_open() {
+        let store = store("old");
+        let id = store.create("x").unwrap().id;
+        let dir = store.dir(&id).unwrap();
+        fs::write(dir.join("meeting.json"), br#"{"id":"x","title":"Old","started":"2027-01-01T01:02:03+01:00","seconds":5.0,"state":"done","note":"","warnings":[],"audio":["system.wav"],"has_source":true,"has_audio":true,"has_text":true}"#).unwrap();
+        fs::write(dir.join(TRANSCRIPT), br#"{"run":"1","model":"m","language":"ru","seconds":5.0,"turns":[{"speaker":"1","start":0.0,"end":1.0,"text":"a"}]}"#).unwrap();
+        let found = store.load(&id).unwrap();
+        assert_eq!(
+            (found.title.as_str(), found.folder.as_str(), found.deleted.as_str(), found.has_source),
+            ("Old", "", "", false)
+        );
+        store.edit(&id, &seen(&store, &id), 0, Edit::Text("b".into())).unwrap();
+    }
+
+    #[test]
+    fn every_change_is_announced() {
+        let store = store("revision");
+        let id = meeting(&store, State::Done, &["system.wav"]);
+        put(&store, &id, TRANSCRIPT, &text("a", &[("1", 0.0, 1.0)], &[]));
+        let mut last = store.revision();
+        let mut moved = |store: &Store| {
+            let moved = store.revision() > last;
+            last = store.revision();
+            moved
+        };
+        store.name_speaker(&id, &seen(&store, &id), "1", "Anna").unwrap();
+        assert!(moved(&store));
+        store.delete_audio(&id).unwrap();
+        assert!(moved(&store));
+        store.update(&id, |m| m.deleted = "now".into()).unwrap();
+        assert!(moved(&store));
+        store.purge(&id).unwrap();
+        assert!(moved(&store));
     }
 
     #[test]
@@ -678,6 +977,6 @@ mod tests {
         fs::write(store.dir(&id).unwrap().join("meeting.json"), b"{").unwrap();
         let list = store.list().unwrap();
         assert_eq!(list[0].state, State::Failed);
-        assert!(list[0].note.contains("meeting.json"));
+        assert!(list[0].damaged && list[0].note.contains("meeting.json"));
     }
 }

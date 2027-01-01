@@ -82,6 +82,10 @@ struct Work {
     current: Option<(String, String, f64)>,
 }
 
+fn unfinished(meeting: &Meeting) -> bool {
+    matches!(meeting.state, State::Recording | State::Importing | State::Queued | State::Processing)
+}
+
 pub struct App {
     pub store: Store,
     settings: Settings,
@@ -118,17 +122,42 @@ impl App {
         });
         let current =
             work.current.as_ref().map(|(id, stage, progress)| json!({"id": id, "stage": stage, "progress": progress}));
-        let mut meetings = self.store.list()?;
-        for meeting in &mut meetings {
-            let unfinished =
-                matches!(meeting.state, State::Recording | State::Importing | State::Queued | State::Processing);
-            if unfinished && self.refuse_if_busy(&work, &meeting.id).is_ok() {
-                // Nobody works on it: the last change could not be saved.
-                meeting.state = State::Failed;
-                meeting.note = "The result could not be saved. Check the free space and transcribe again.".into();
+        Ok(json!({"recording": recording, "transcribing": current, "revision": self.store.revision()}))
+    }
+
+    /// Every meeting with its size. Reading the disk takes a while, so the lock
+    /// that starts and stops a recording is held only for the doubtful ones.
+    pub fn library(&self) -> Res<Value> {
+        let revision = self.store.revision();
+        let mut meetings = Vec::new();
+        for mut meeting in self.store.list()? {
+            if unfinished(&meeting) {
+                let work = self.work.lock().unwrap();
+                if self.refuse_if_busy(&work, &meeting.id).is_ok() {
+                    // Work that ended a moment ago has stored its result by now.
+                    meeting = self.store.load(&meeting.id)?;
+                    if unfinished(&meeting) {
+                        // Nobody works on it: the last change could not be saved.
+                        meeting.state = State::Failed;
+                        meeting.note =
+                            "The result could not be saved. Check the free space and transcribe again.".into();
+                    }
+                }
             }
+            let (sound, text) = crate::library::sizes(&self.store, &meeting.id);
+            let mut value = json!(meeting);
+            value["sound"] = sound.into();
+            value["text"] = text.into();
+            value["stamp"] = self.store.stamp(&meeting.id).into();
+            meetings.push(value);
         }
-        Ok(json!({"recording": recording, "transcribing": current, "meetings": meetings}))
+        Ok(json!({"revision": revision, "meetings": meetings, "folder": self.store.root()}))
+    }
+
+    /// Show the files of the meetings in Explorer.
+    pub fn open_folder(&self) -> Res<()> {
+        Command::new("explorer.exe").arg(self.store.root()).spawn()?;
+        Ok(())
     }
 
     pub fn start(&self, title: &str, microphone: bool) -> Res<Meeting> {
@@ -194,7 +223,11 @@ impl App {
     pub fn transcribe(&self, id: &str) -> Res<Meeting> {
         let mut work = self.work.lock().unwrap();
         self.refuse_if_busy(&work, id)?;
-        if !self.store.load(id)?.has_source {
+        let meeting = self.store.load(id)?;
+        if !meeting.deleted.is_empty() {
+            return Err("this meeting is in the trash".into());
+        }
+        if !meeting.has_source {
             return Err("the audio of this meeting was deleted".into());
         }
         self.enqueue(&mut work, id)
@@ -245,7 +278,7 @@ impl App {
             Ok(()) => self.enqueue(&mut work, &id),
             Err(error) => {
                 // Only the unfinished copy goes; the user still has the file.
-                self.store.delete(&id)?;
+                self.store.discard(&id)?;
                 Err(format!("the file was not copied completely: {error}").into())
             }
         }
@@ -294,6 +327,7 @@ impl App {
                 eprintln!("{id}: {error}");
             }
             work.current = None;
+            self.store.announce();
         }
     }
 
