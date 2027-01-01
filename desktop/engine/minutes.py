@@ -118,11 +118,16 @@ def near(turns, number):
     return " ".join(turn["text"] for turn in turns[max(0, number - 1 - NEAR) : number + NEAR])
 
 
+def was_said(words, said):
+    """As it stands, or in other grammatical forms."""
+    exactly = words and re.search(rf"(?<!\w){re.escape(words)}(?!\w)", said, re.IGNORECASE)
+    return bool(exactly or stems(words) and stems(words) <= stems(said))
+
+
 def check_due(due, said):
     """The deadline, if all of it was said there."""
     due = due.strip().strip(".")
-    wanted = stems(due)
-    return due if wanted and wanted <= stems(said) else ""
+    return due if was_said(due, said) else ""
 
 
 def fits(value, schema):
@@ -143,8 +148,7 @@ def check_who(who, turns, names, said):
     for speaker in speakers:
         if who.upper().split(" ")[0] == label(speaker) or who and who == names.get(speaker):
             return speaker, ""
-    exactly = who and re.search(rf"(?<!\w){re.escape(who)}(?!\w)", said, re.IGNORECASE)
-    return "", who if exactly or stems(who) and stems(who) <= stems(said) else ""
+    return "", who if was_said(who, said) else ""
 
 
 class Model:
@@ -207,7 +211,11 @@ class Model:
 
 def repeated(item, start, before):
     """The turns both parts have may bring the same point twice."""
-    return any(other["start"] == start and stems(item["text"]) & stems(other["text"]) for other in before)
+    words = stems(item["text"])
+    return any(
+        other["start"] == start and 4 * len(words & stems(other["text"])) >= 3 * min(len(words), len(stems(other["text"])))
+        for other in before
+    )
 
 
 def draw_up(transcript, model, progress):
@@ -307,7 +315,9 @@ def main():
         started = None if model.openai else start_ollama(model)
         if not options.folder:
             if model.openai:
-                model.send("/models", timeout=5)
+                known = [one.get("id") for one in model.send("/models", timeout=5).get("data", [])]
+                if model.name not in known:
+                    raise Problem(f"The model server has no model {model.name}.")
             else:
                 model.send("/api/show", {"model": model.name}, timeout=30)
             return

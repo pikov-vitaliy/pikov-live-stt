@@ -97,7 +97,7 @@ files:'Open the files',sound:'sound',text:'text',today:'Today',yesterday:'Yester
 edit:'Edit',who:'Speaker',remove:'Delete',askEdit:'Correct the words',askRemove:'Delete this turn from the text?',newSpeaker:'New speaker',earlier:'Earlier texts…',edited:'corrected',original:'as recognised',bringBack:'Earlier text is back. The one you had is in the same list.',
 nothing:'Nothing found.',noneHere:'Nothing here.',more:'more',unread:'Could not read:',failedSome:'Not done for:',inTitle:'title',inNotes:'notes',inEcho:'repeated from the loudspeakers',
 md:'Markdown (.md)',txt:'Text (.txt)',docx:'Word (.docx)',srt:'Subtitles (.srt)',ogg:'Sound (.ogg)','minutes.docx':'Word (.docx)','minutes.md':'Markdown (.md)','minutes.txt':'Text (.txt)',
-makingMinutes:'Creating the minutes',transcript:'Transcript',minutes:'Minutes',drawUp:'Create minutes',drawAgain:'Create again',aboutMinutes:'A summary, decisions, action items and open questions, drawn up from the transcript by a language model on this computer. Check them: a model can miss things or get them wrong.',
+makingMinutes:'Creating the minutes',copyMinutes:'Copy minutes',saveMinutes:'Save minutes as…',saveText:'Save transcript as…',transcript:'Transcript',minutes:'Minutes',drawUp:'Create minutes',drawAgain:'Create again',aboutMinutes:'A summary, decisions, action items and open questions, drawn up from the transcript by a language model on this computer. Check them: a model can miss things or get them wrong.',
 noMinutes:'The minutes were not created.',outdated:'The transcript was changed after these minutes were created.',askMinutes:'These minutes have corrections. Create new ones? The corrected ones stay among the earlier ones.',earlierMinutes:'Earlier minutes…',backMinutes:'Earlier minutes are back. The ones you had are in the same list.',
 summary:'Summary',decisions:'Decisions',tasks:'Action items',questions:'Open questions',task:'Task',owner:'Owner',due:'Due',add:'Add',nothingDecided:'No decisions, action items or open questions were found.',formOpen:'Save or cancel your changes to the minutes first.',asMade:'as created'},
 ru:{record:'Записать',stop:'Остановить',title:'Название встречи',mic:'Мой микрофон',import:'Открыть запись',system:'Звук компьютера',microphone:'Микрофон',cancel:'Отмена',
@@ -110,7 +110,7 @@ files:'Открыть файлы',sound:'звук',text:'текст',today:'Се
 edit:'Исправить',who:'Кто говорит',remove:'Удалить',askEdit:'Исправьте слова',askRemove:'Удалить эту реплику из текста?',newSpeaker:'Новый говорящий',earlier:'Прежние тексты…',edited:'с правками',original:'как распознано',bringBack:'Прежний текст возвращён. Тот, что был, остался в этом же списке.',
 nothing:'Ничего не найдено.',noneHere:'Здесь пусто.',more:'ещё',unread:'Не удалось прочитать:',failedSome:'Не получилось для:',inTitle:'название',inNotes:'заметки',inEcho:'повтор из колонок',
 md:'Markdown (.md)',txt:'Текст (.txt)',docx:'Word (.docx)',srt:'Субтитры (.srt)',ogg:'Звук (.ogg)','minutes.docx':'Word (.docx)','minutes.md':'Markdown (.md)','minutes.txt':'Текст (.txt)',
-makingMinutes:'Составляется протокол',transcript:'Текст',minutes:'Протокол',drawUp:'Составить протокол',drawAgain:'Составить заново',aboutMinutes:'Краткое содержание, решения, задачи и открытые вопросы. Их составляет по тексту языковая модель на этом компьютере. Проверьте результат: модель может что-то пропустить или понять неверно.',
+makingMinutes:'Составляется протокол',copyMinutes:'Скопировать протокол',saveMinutes:'Сохранить протокол как…',saveText:'Сохранить текст как…',transcript:'Текст',minutes:'Протокол',drawUp:'Составить протокол',drawAgain:'Составить заново',aboutMinutes:'Краткое содержание, решения, задачи и открытые вопросы. Их составляет по тексту языковая модель на этом компьютере. Проверьте результат: модель может что-то пропустить или понять неверно.',
 noMinutes:'Протокол не составлен.',outdated:'После составления протокола текст изменился.',askMinutes:'В протоколе есть правки. Составить заново? Правленый протокол останется среди прежних.',earlierMinutes:'Прежние протоколы…',backMinutes:'Прежний протокол возвращён. Тот, что был, остался в этом же списке.',
 summary:'Краткое содержание',decisions:'Решения',tasks:'Задачи',questions:'Открытые вопросы',task:'Что сделать',owner:'Кто',due:'Срок',add:'Добавить',nothingDecided:'Решений, задач и открытых вопросов не найдено.',formOpen:'Сначала сохраните или отмените правки протокола.',asMade:'как составлен'}};
 const $=id=>document.getElementById(id),secret=location.hash.slice(1);
@@ -170,7 +170,7 @@ async function many(path,ids,body={}){const {failed}=await api(path,{ids,...body
 async function exported(ids,format){await notesStored(ids);const r=await fetch('/api/export',{method:'POST',headers:{'X-Secret':secret},body:JSON.stringify({ids,format,language:lang})});if(!r.ok)throw new Error((await r.json()).error);return r}
 async function download(ids,format){const r=await exported(ids,format);
   const a=el('a',null,{href:URL.createObjectURL(await r.blob()),download:decodeURIComponent(r.headers.get('X-Name'))});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}
-function formats(list,f){const s=el('select',null,{onchange:act(async()=>{const k=s.value;s.value='';await f(k)})});s.append(el('option',t('saveAs'),{value:''}),...list.map(k=>el('option',t(k),{value:k})));s.setAttribute('aria-label',t('saveAs'));return s}
+function formats(list,f,title='saveAs'){const s=el('select',null,{onchange:act(async()=>{const k=s.value;s.value='';await f(k)})});s.append(el('option',t(title),{value:''}),...list.map(k=>el('option',t(k),{value:k})));s.setAttribute('aria-label',t(title));return s}
 const names=ids=>ids.length===1?library.meetings.find(m=>m.id===ids[0])?.title:t('selected')+': '+ids.length;
 async function purge(ids){if(ids.length&&await ask(names(ids)+'\n\n'+t('askAll'),t('purge'))){if(ids.includes(open))select(null);await many('purge',ids)}}
 async function move(ids,now){const v=await ask(t('askFolder'),t('ok'),now);if(v!==null)await many('folder',ids,{folder:v})}
@@ -211,7 +211,7 @@ function drawMinutes(m,d,fixed){const x=d.minutes,turns=d.transcript?.turns||[],
   const old=d.earlier.filter(e=>e.name.startsWith('minutes-')),make=async()=>{if(!x?.edited||await ask(t('askMinutes'),t('drawAgain')))await api('draw-up',{id:m.id})};
   if(m.no_minutes)box.push(el('p',t('noMinutes')+' '+m.no_minutes,{className:'note'}));if(x?.problem)box.push(el('p',x.problem,{className:'note'}));if(x?.outdated)box.push(el('p',t('outdated'),{className:'note'}));
   if(!x||x.problem)box.push(el('p',t('aboutMinutes'),{className:'soft'}));
-  else{add('copy',async()=>{await navigator.clipboard.writeText(await (await exported([m.id],'minutes.txt')).text());toast(t('copied'))});row.append(formats(['minutes.docx','minutes.md','minutes.txt'],k=>download([m.id],k)));if(!fixed)add('edit',()=>correct(m,x,d.transcript))}
+  else{add('copyMinutes',async()=>{await navigator.clipboard.writeText(await (await exported([m.id],'minutes.txt')).text());toast(t('copied'))});row.append(formats(['minutes.docx','minutes.md','minutes.txt'],k=>download([m.id],k),'saveMinutes'));if(!fixed)add('edit',()=>correct(m,x,d.transcript))}
   if(!fixed&&d.transcript)add(x?'drawAgain':'drawUp',make);if(!fixed&&old.length)row.append(earlierList(old,'earlierMinutes','asMade','backMinutes',m,x?.version??''));if(row.children.length)box.push(row);
   if(x&&!x.problem){if(x.edited)box.push(el('p',t('edited'),{className:'soft'}));if(x.summary)box.push(el('h2',t('summary')),el('p',x.summary));
     const points=k=>{if(!x[k].length)return;const list=el('ol');list.append(...x[k].map(p=>{const li=el('li',p.text);li.append(...place(p.start,turns));return li}));box.push(el('h2',t(k)),list)};points('decisions');
@@ -230,7 +230,7 @@ function correct(m,x,transcript){const body=$('form-body'),parts={},field=(tag,v
   $('form-yes').onclick=async()=>{const point=e=>({text:e.what.value,start:e.p.start??null}),minutes={summary:summary.value,decisions:parts.decisions.map(point),questions:parts.questions.map(point),
       // A name that was not touched stays tied to its speaker.
       tasks:parts.tasks.map(e=>({...point(e),due:e.due.value,...(e.who.value===e.owner?{who:e.p.who||'',speaker:e.p.speaker||''}:{who:e.who.value,speaker:''})}))};
-    $('form-yes').disabled=body.inert=true;try{await api('minutes',{id:m.id,version:x.version,minutes});d.close()}catch(e){$('form-why').textContent=e.message;$('form-why').hidden=false}$('form-yes').disabled=body.inert=false;refresh()};
+    $('form-yes').disabled=$('form-no').disabled=body.inert=true;try{await api('minutes',{id:m.id,version:x.version,minutes});d.close()}catch(e){$('form-why').textContent=e.message;$('form-why').hidden=false}$('form-yes').disabled=$('form-no').disabled=body.inert=false;refresh()};
   d.showModal();summary.focus()}
 async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&working(m);if(jump)tab=['notes','minutes'].includes(jump.part)?jump.part:'text';drawTabs(m);
   if(!m){const k=lang+!!library.meetings.length;if(shown!==k){shown=k;loadNotes(null);$('text').replaceChildren();$('card').replaceChildren(el('p',t(library.meetings.length?'pick':'empty')))}return}
@@ -246,7 +246,7 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&w
     if(m.damaged)add('purge',()=>purge([m.id]),'danger');
     else if(trash){add('restore',()=>many('restore',[m.id]));add('purge',()=>purge([m.id]),'danger')}
     else{if(transcript)add('copy',async()=>{await navigator.clipboard.writeText(await (await exported([m.id],'md')).text());toast(t('copied'))});
-      const list=[...(transcript?['docx','md','txt','srt']:[]),...(m.has_listen?['ogg']:[])];if(list.length)row.append(formats(list,k=>download([m.id],k)));
+      const list=[...(transcript?['docx','md','txt','srt']:[]),...(m.has_listen?['ogg']:[])];if(list.length)row.append(formats(list,k=>download([m.id],k),'saveText'));
       if(!busy&&m.state!=='recording'){if(m.has_source)add(m.has_text?'again':'make',async()=>{if(version==='unread')throw new Error(problem);if(!transcript?.edited||await ask(t('askAgain'),t('again')))await api('transcribe',{id:m.id})});
         add('rename',async()=>{const v=await ask(t('title'),t('ok'),m.title);if(v)await api('rename',{id:m.id,title:v})});add('move',()=>move([m.id],m.folder));
         if(earlier.length)row.append(earlierList(earlier,'earlier','original','bringBack',m,version));

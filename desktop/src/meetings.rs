@@ -1,7 +1,7 @@
 //! Meetings on disk: one folder each, with `meeting.json`, the tracks and the
 //! transcript. Nothing here is ever removed without the user's command.
 
-use crate::minutes::{MINUTES, Minutes, keep_names};
+use crate::minutes::{MINUTES, Minutes, with_names};
 use crate::track;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -418,7 +418,9 @@ impl Store {
         new.check().map_err(wrong)?;
         let path = dir.join(TRANSCRIPT);
         keep_earlier(&dir, TRANSCRIPT)?;
-        keep_names(&dir)?;
+        if let Some(minutes) = with_names(&dir)? {
+            write_whole(&dir.join(MINUTES), &minutes)?;
+        }
         match read_json(&path) {
             Ok(Some(old)) => new.names = carry_names(&old, &new),
             Ok(None) => {}
@@ -533,12 +535,20 @@ impl Store {
         if present != version_seen {
             return Err(io::Error::other("the text has changed; look at it again"));
         }
-        let bytes = fs::read(dir.join(name))?;
+        let mut bytes = fs::read(dir.join(name))?;
         if file == MINUTES {
             serde_json::from_slice::<Minutes>(&bytes)?;
         } else {
-            serde_json::from_slice::<Transcript>(&bytes)?;
-            keep_names(&dir)?;
+            let mut text: Transcript = serde_json::from_slice(&bytes)?;
+            if let Some(minutes) = with_names(&dir)? {
+                write_whole(&dir.join(MINUTES), &minutes)?;
+            }
+            // In another edition of the same text the speakers are the same people.
+            let now = read_json::<Transcript>(&path).ok().flatten().filter(|now| now.run == text.run);
+            if let Some(now) = now.filter(|now| now.names != text.names) {
+                text.names = now.names;
+                bytes = serde_json::to_vec_pretty(&text)?;
+            }
         }
         keep_earlier(&dir, file)?;
         write_whole(&path, &bytes)?;
@@ -582,13 +592,15 @@ fn earlier_names(dir: &Path, file: &str) -> io::Result<Vec<String>> {
 
 /// Put the present text or minutes aside before something replaces them.
 pub(crate) fn keep_earlier(dir: &Path, file: &str) -> io::Result<()> {
-    if file == MINUTES {
-        keep_names(dir)?;
-    }
-    let bytes = match fs::read(dir.join(file)) {
+    let mut bytes = match fs::read(dir.join(file)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         other => other?,
     };
+    if file == MINUTES
+        && let Some(named) = with_names(dir)?
+    {
+        bytes = named;
+    }
     let names = earlier_names(dir, file)?;
     for name in &names {
         if fs::read(dir.join(name))? == bytes {

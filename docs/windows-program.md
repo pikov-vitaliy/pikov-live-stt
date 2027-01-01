@@ -91,7 +91,7 @@ Good to know:
 - **Read the draft before you send it.** A model can miss a task or misunderstand one. The time next to each point opens the place in the transcript it comes from. **Edit** corrects everything in one window.
 - An owner or a due date is filled in only if it was said near that place. An empty cell means that nothing suitable was found there.
 - Name the speakers, yourself included: the names appear in the action items at once.
-- **Save as** writes Word, Markdown or plain text with the minutes only: no transcript, no times.
+- **Save minutes as** writes Word, Markdown or plain text with the minutes only: no transcript, no times.
 - New minutes never erase the old ones: they stay under **Earlier minutes**.
 
 To have the minutes created after every meeting, set `minutes_at_once` to `true` in `settings.json`. The model is set there too, in `minutes_model`.

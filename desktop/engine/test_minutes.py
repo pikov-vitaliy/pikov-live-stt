@@ -39,6 +39,7 @@ class MinutesTest(unittest.TestCase):
             self.assertEqual(found["tasks"][0]["due"], kept, due)
         self.assertEqual(minutes.check_due("к пятнице", "отчёт нужен в пятницу"), "к пятнице")
         self.assertEqual(minutes.check_due("до 15 мая", "сделаем до 5 мая"), "")
+        self.assertEqual(minutes.check_due("до пт", "согласовать до пт"), "до пт")
 
     def test_an_owner_is_a_speaker_or_a_name_that_was_said(self):
         turns = [("1", "Поручим Ирине смету."), ("me", "Хорошо.")]
@@ -101,6 +102,11 @@ class MinutesTest(unittest.TestCase):
                       questions=[{"text": "Who pays for it?", "turn": 1}, {"text": "Who pays them?", "turn": 1}])
         found, _ = draw_up(meeting(("1", "I will prepare the budget and the contract.")), said)
         self.assertEqual((len(found["tasks"]), len(found["questions"])), (2, 2))
+
+    def test_only_the_same_point_is_a_repetition(self):
+        before = [{"text": "Prepare the budget", "start": 5.0}]
+        for text, start, same in (("Prepare a budget", 5.0, True), ("Prepare the contract", 5.0, False), ("Prepare the budget", 9.0, False)):
+            self.assertEqual(minutes.repeated({"text": text}, start, before), same, (text, start))
 
     def test_an_answer_of_another_shape_is_not_minutes(self):
         good = answer([{"text": "a", "turn": 1}])

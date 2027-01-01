@@ -94,20 +94,21 @@ impl Minutes {
     }
 }
 
-/// Minutes outlive their transcript. Before it is replaced they take the names along.
-pub fn keep_names(dir: &Path) -> io::Result<()> {
-    let path = dir.join(MINUTES);
-    // Damaged files have no names to keep and must not stop the new text.
-    let whole = |error: io::Error| if error.kind() == io::ErrorKind::InvalidData { Ok(None) } else { Err(error) };
-    let minutes: Option<Minutes> = read_json(&path).or_else(whole)?;
-    let transcript: Option<Transcript> = read_json(&dir.join(TRANSCRIPT))
-        .or_else(|error| if error.kind() == io::ErrorKind::InvalidData { Ok(None) } else { Err(error) })?;
-    let (Some(mut minutes), Some(transcript)) = (minutes, transcript) else { return Ok(()) };
-    if minutes.text_run == transcript.run && minutes.names != transcript.names {
-        minutes.names = transcript.names;
-        write_whole(&path, &serde_json::to_vec_pretty(&minutes)?)?;
+/// The minutes with the names of their transcript taken along, if that changes
+/// them: minutes outlive the text they were made from.
+pub fn with_names(dir: &Path) -> io::Result<Option<Vec<u8>>> {
+    // A damaged file has no names and must not stop the new text.
+    fn whole<T>(error: io::Error) -> io::Result<Option<T>> {
+        if error.kind() == io::ErrorKind::InvalidData { Ok(None) } else { Err(error) }
     }
-    Ok(())
+    let minutes: Option<Minutes> = read_json(&dir.join(MINUTES)).or_else(whole)?;
+    let transcript: Option<Transcript> = read_json(&dir.join(TRANSCRIPT)).or_else(whole)?;
+    let (Some(mut minutes), Some(transcript)) = (minutes, transcript) else { return Ok(None) };
+    if minutes.text_run != transcript.run || minutes.names == transcript.names {
+        return Ok(None);
+    }
+    minutes.names = transcript.names;
+    Ok(Some(serde_json::to_vec_pretty(&minutes)?))
 }
 
 impl Store {
@@ -153,7 +154,8 @@ impl Store {
         body.summary = body.summary.trim().into();
         body.decisions.retain(|point| !point.text.is_empty());
         body.questions.retain(|point| !point.text.is_empty());
-        body.tasks.retain(|task| [&task.text, &task.who, &task.due].iter().any(|field| !field.is_empty()));
+        body.tasks
+            .retain(|task| [&task.text, &task.who, &task.speaker, &task.due].iter().any(|field| !field.is_empty()));
         let mut minutes: Minutes = serde_json::from_slice(&bytes)?;
         if minutes.body == body {
             return Ok(());

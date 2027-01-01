@@ -105,8 +105,11 @@ fn look(meeting: &Meeting, dir: &Path, words: &[String]) -> Result<Found, String
         check("minutes", 0, 0.0, "", &body.summary);
         let same = text.as_ref().filter(|text| text.run == text_run);
         for task in &body.tasks {
-            let now = same.and_then(|text| text.names.get(task.speaker.as_str())).map(|name| name.to_string());
-            let name = now.or_else(|| names.get(&task.speaker).cloned()).unwrap_or_default();
+            let name = match same {
+                Some(text) => text.names.get(task.speaker.as_str()).map(|name| name.to_string()),
+                None => names.get(&task.speaker).cloned(),
+            }
+            .unwrap_or_default();
             check("minutes", 0, 0.0, &format!("{} {name}", task.who), &format!("{} {}", task.text, task.due));
         }
         for point in body.decisions.iter().chain(&body.questions) {
