@@ -58,6 +58,7 @@ nav .place{display:block;font-size:13px;color:var(--soft);padding:4px 12px 4px 3
 #minutes h2{font-size:17px;margin:22px 0 6px}#minutes p{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}#minutes ol{margin:0;padding-left:24px}#minutes li{margin:4px 0;overflow-wrap:anywhere}#minutes .at{margin-left:8px}
 #minutes .wide{overflow-x:auto}#minutes table{border-collapse:collapse;width:100%}#minutes th{text-align:left;color:var(--soft);font-size:13px;font-weight:600}#minutes th,#minutes td{border-bottom:1px solid var(--line);padding:7px 12px 7px 0;vertical-align:top;overflow-wrap:anywhere}#minutes td+td{overflow-wrap:break-word}
 #form{max-width:900px!important;width:94vw;max-height:92vh;overflow:auto}#form h2{font-size:16px;margin:18px 0 0}#form .line{display:flex;gap:8px;align-items:start}#form .line>*{margin-top:8px}#form .line .name{flex:0 0 170px}#form .line button{flex:none}#form .bar{position:sticky;bottom:-22px;background:var(--panel);margin:14px 0 -22px;padding:12px 0 22px;display:flex;justify-content:flex-end;gap:8px}@media(max-width:640px){#form .line{flex-wrap:wrap}#form .line .name{flex:1 1 40%}}
+#live .turn p.soon{color:var(--soft);font-style:italic}#live .listening{color:var(--soft);font-style:italic;text-align:center;padding:24px 0}#live .bar{position:sticky;top:-22px;background:var(--bg);z-index:1;padding:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -81,7 +82,7 @@ nav .place{display:block;font-size:13px;color:var(--soft);padding:4px 12px 4px 3
 <nav id="list"></nav>
 <footer><span id="size"></span><button id="files" class="plain" type="button" data-t="files"></button></footer>
 </aside>
-<main id="main"><div id="card"></div><div id="tabs" class="tabs" role="tablist" hidden></div><section id="minutes" hidden></section><section id="notes-box" hidden><label for="notes" data-t="notes"></label><textarea id="notes" rows="3" maxlength="100000"></textarea><small id="notes-state" role="status"></small></section><div id="text"></div></main>
+<main id="main"><div id="card"></div><div id="tabs" class="tabs" role="tablist" hidden></div><section id="minutes" hidden></section><section id="notes-box" hidden><label for="notes" data-t="notes"></label><textarea id="notes" rows="3" maxlength="100000"></textarea><small id="notes-state" role="status"></small></section><div id="live" hidden></div><div id="text"></div></main>
 <dialog id="ask"><form method="dialog"><div id="ask-text"></div><input id="ask-input" maxlength="200" list="folders"><textarea id="ask-text-input" rows="8" maxlength="100000"></textarea><datalist id="folders"></datalist><div class="row"><button value="no" data-t="cancel"></button><button value="yes" id="ask-yes"></button></div></form></dialog>
 <dialog id="form"><div id="form-body"></div><p id="form-why" class="note" role="alert" hidden></p><datalist id="people"></datalist><div class="bar"><button id="form-no" type="button" data-t="cancel"></button><button id="form-yes" type="button" data-t="ok"></button></div></dialog>
 <div id="toast" role="status" hidden></div>
@@ -97,7 +98,7 @@ files:'Open the files',sound:'sound',text:'text',today:'Today',yesterday:'Yester
 edit:'Edit',who:'Speaker',remove:'Delete',askEdit:'Correct the words',askRemove:'Delete this turn from the text?',newSpeaker:'New speaker',earlier:'Earlier texts…',edited:'corrected',original:'as recognised',bringBack:'Earlier text is back. The one you had is in the same list.',
 nothing:'Nothing found.',noneHere:'Nothing here.',more:'more',unread:'Could not read:',failedSome:'Not done for:',inTitle:'title',inNotes:'notes',inEcho:'repeated from the loudspeakers',
 md:'Markdown (.md)',txt:'Text (.txt)',docx:'Word (.docx)',srt:'Subtitles (.srt)',ogg:'Sound (.ogg)','minutes.docx':'Word (.docx)','minutes.md':'Markdown (.md)','minutes.txt':'Text (.txt)',
-makingMinutes:'Creating the minutes',copyMinutes:'Copy minutes',saveMinutes:'Save minutes as…',saveText:'Save transcript as…',transcript:'Transcript',minutes:'Minutes',drawUp:'Create minutes',drawAgain:'Create again',aboutMinutes:'A summary, decisions, action items and open questions, drawn up from the transcript by a language model on this computer. Check them: a model can miss things or get them wrong.',
+makingMinutes:'Creating the minutes',them:'Others',listening:'Listening…',liveNote:'Live text, a draft. After you press Stop, the whole recording is transcribed again, more accurately.',liveDraft:'This is the live draft. The final text is being prepared.',liveOnly:'This is the live draft.',noLive:'There is no live text:',recordingOn:'The recording goes on, the text appears after you press Stop.',copyAll:'Copy all',copyTurn:'Copy',copyMinutes:'Copy minutes',saveMinutes:'Save minutes as…',saveText:'Save transcript as…',transcript:'Transcript',minutes:'Minutes',drawUp:'Create minutes',drawAgain:'Create again',aboutMinutes:'A summary, decisions, action items and open questions, drawn up from the transcript by a language model on this computer. Check them: a model can miss things or get them wrong.',
 noMinutes:'The minutes were not created.',outdated:'The transcript was changed after these minutes were created.',askMinutes:'These minutes have corrections. Create new ones? The corrected ones stay among the earlier ones.',earlierMinutes:'Earlier minutes…',backMinutes:'Earlier minutes are back. The ones you had are in the same list.',
 summary:'Summary',decisions:'Decisions',tasks:'Action items',questions:'Open questions',task:'Task',owner:'Owner',due:'Due',add:'Add',nothingDecided:'No decisions, action items or open questions were found.',formOpen:'Save or cancel your changes to the minutes first.',asMade:'as created'},
 ru:{record:'Записать',stop:'Остановить',title:'Название встречи',mic:'Мой микрофон',import:'Открыть запись',system:'Звук компьютера',microphone:'Микрофон',cancel:'Отмена',
@@ -110,7 +111,7 @@ files:'Открыть файлы',sound:'звук',text:'текст',today:'Се
 edit:'Исправить',who:'Кто говорит',remove:'Удалить',askEdit:'Исправьте слова',askRemove:'Удалить эту реплику из текста?',newSpeaker:'Новый говорящий',earlier:'Прежние тексты…',edited:'с правками',original:'как распознано',bringBack:'Прежний текст возвращён. Тот, что был, остался в этом же списке.',
 nothing:'Ничего не найдено.',noneHere:'Здесь пусто.',more:'ещё',unread:'Не удалось прочитать:',failedSome:'Не получилось для:',inTitle:'название',inNotes:'заметки',inEcho:'повтор из колонок',
 md:'Markdown (.md)',txt:'Текст (.txt)',docx:'Word (.docx)',srt:'Субтитры (.srt)',ogg:'Звук (.ogg)','minutes.docx':'Word (.docx)','minutes.md':'Markdown (.md)','minutes.txt':'Текст (.txt)',
-makingMinutes:'Составляется протокол',copyMinutes:'Скопировать протокол',saveMinutes:'Сохранить протокол как…',saveText:'Сохранить текст как…',transcript:'Текст',minutes:'Протокол',drawUp:'Составить протокол',drawAgain:'Составить заново',aboutMinutes:'Краткое содержание, решения, задачи и открытые вопросы. Их составляет по тексту языковая модель на этом компьютере. Проверьте результат: модель может что-то пропустить или понять неверно.',
+makingMinutes:'Составляется протокол',them:'Собеседники',listening:'Слушаю…',liveNote:'Живой текст, черновик. После остановки вся запись распознаётся заново, точнее.',liveDraft:'Это живой черновик. Готовится чистовой текст.',liveOnly:'Это живой черновик.',noLive:'Живого текста нет:',recordingOn:'Запись продолжается, текст появится после остановки.',copyAll:'Скопировать всё',copyTurn:'Копировать',copyMinutes:'Скопировать протокол',saveMinutes:'Сохранить протокол как…',saveText:'Сохранить текст как…',transcript:'Текст',minutes:'Протокол',drawUp:'Составить протокол',drawAgain:'Составить заново',aboutMinutes:'Краткое содержание, решения, задачи и открытые вопросы. Их составляет по тексту языковая модель на этом компьютере. Проверьте результат: модель может что-то пропустить или понять неверно.',
 noMinutes:'Протокол не составлен.',outdated:'После составления протокола текст изменился.',askMinutes:'В протоколе есть правки. Составить заново? Правленый протокол останется среди прежних.',earlierMinutes:'Прежние протоколы…',backMinutes:'Прежний протокол возвращён. Тот, что был, остался в этом же списке.',
 summary:'Краткое содержание',decisions:'Решения',tasks:'Задачи',questions:'Открытые вопросы',task:'Что сделать',owner:'Кто',due:'Срок',add:'Добавить',nothingDecided:'Решений, задач и открытых вопросов не найдено.',formOpen:'Сначала сохраните или отмените правки протокола.',asMade:'как составлен'}};
 const $=id=>document.getElementById(id),secret=location.hash.slice(1);
@@ -196,6 +197,27 @@ $('notes').oninput=()=>{draft.set(noted,$('notes').value);$('notes-state').textC
 async function closing(){if($('form').open)return toast(t('formOpen'));await flush();if(!draft.size)window.ipc.postMessage('saved');else toast(t('stays'))}
 // The buttons of the previous meeting must not outlive the choice.
 function select(id){if(open===id)return;if(timer)flush();open=id;shown='';jump=null;$('card').replaceChildren();$('text').replaceChildren();$('minutes').replaceChildren();$('notes-box').hidden=$('minutes').hidden=$('tabs').hidden=true}
+const copied=async text=>{await navigator.clipboard.writeText(text);toast(t('copied'))};
+// The text of the recording in progress. Lines that did not change stay as they are, so a selection survives.
+let live={version:-1,turns:[]},liveLines=[],liveKey='';
+async function drawLive(m){const on=!!m&&live.id===m.id&&!m.has_text&&(status.recording?.id===m.id||live.turns.length>0),box=$('live');
+  if(status.live!==live.version){live=await api('live');return drawLive(m)}
+  box.hidden=!on||tab!=='text';if(!on){if(liveLines.length||liveKey){liveLines=[];liveKey='';box.replaceChildren()}return}
+  const now=status.recording?.id===m.id,busy=inWork(m),key=JSON.stringify([lang,live.id,now,busy,live.on,live.problem]),main=$('main'),low=main.scrollHeight-main.scrollTop-main.clientHeight<80;
+  const who=s=>s==='?'?t('them'):name({},s),plainLine=x=>who(x.speaker)+' ('+hms(x.start)+'): '+x.text;
+  if(liveKey!==key){liveKey=key;liveLines=[];const bar=el('div',null,{className:'bar'});bar.append(el('button',t('copyAll'),{type:'button',onclick:act(()=>copied(live.turns.map(plainLine).join('\n')))}),el('span',t(now?'liveNote':busy?'liveDraft':'liveOnly'),{className:'soft'}));
+    const why=live.problem?t('noLive')+' '+live.problem+(now?' '+t('recordingOn'):''):now&&!live.on?t('recordingOn'):'';bar.hidden=!!why&&!live.turns.length;box.replaceChildren(bar,...(why?[el('p',why,{className:'note'})]:[]),el('div'),el('div'))}
+  const list=box.children[box.children.length-2],soon=box.lastChild,make=x=>{const line=el('div',null,{className:'turn'}),side=el('div'),body=el('div'),tools=el('div',null,{className:'tools'}),label=el('strong',who(x.speaker));label.style.color=x.speaker==='me'||x.speaker==='?'?'var(--ink)':`var(--s${(Number(x.speaker)-1)%6+1})`;
+    side.append(label,el('br'),el('span',hms(x.start),{className:'at'}));tools.append(el('button',t('copyTurn'),{type:'button',onclick:act(()=>copied(x.text))}));body.append(el('p',x.text),tools);line.append(side,body);return line};
+  live.turns.forEach((x,i)=>{const k=JSON.stringify(x),had=liveLines[i];if(had?.key===k)return;
+    // A turn that only got longer keeps its line.
+    if(had&&had.x.speaker===x.speaker&&had.x.start===x.start){had.line.querySelector('p').textContent=x.text;had.line.querySelector('.tools button').onclick=act(()=>copied(x.text));liveLines[i]={...had,key:k,x};return}
+    const line=make(x);had?had.line.replaceWith(line):list.append(line);liveLines[i]={key:k,x,line}});
+  for(const extra of liveLines.splice(live.turns.length))extra.line.remove();
+  const rest=['them','me'].filter(k=>now&&live.soon?.[k]).map(k=>{const line=el('div',null,{className:'turn'});line.append(el('strong',t(k)),el('p',live.soon[k],{className:'soon'}));return line});
+  const text=rest.map(x=>x.textContent).join('|')||(now&&!live.turns.length&&live.on?'…':'');if(soon.dataset.text!==text||!soon.firstChild&&text){soon.dataset.text=text;soon.replaceChildren(...(rest.length?rest:text?[el('p',t('listening'),{className:'listening'})]:[]))}
+  // Follows the speech unless the user has scrolled up to read.
+  if(now&&low&&!box.hidden)main.scrollTop=main.scrollHeight}
 // What the meeting has to show: one part at a time.
 let tab='text';
 function drawTabs(m){const list=!m||m.damaged||m.state==='importing'?[]:['text',...(m.has_text?['minutes']:[]),...(m.deleted&&!m.notes?[]:['notes'])];if(!list.includes(tab))tab='text';$('tabs').hidden=!list.length;$('text').hidden=tab!=='text';$('minutes').hidden=tab!=='minutes';
@@ -232,7 +254,7 @@ function correct(m,x,transcript){const body=$('form-body'),parts={},field=(tag,v
       tasks:parts.tasks.map(e=>({...point(e),due:e.due.value,...(e.who.value===e.owner?{who:e.p.who||'',speaker:e.p.speaker||''}:{who:e.who.value,speaker:''})}))};
     $('form-yes').disabled=$('form-no').disabled=body.inert=true;try{await api('minutes',{id:m.id,version:x.version,minutes});d.close()}catch(e){$('form-why').textContent=e.message;$('form-why').hidden=false}$('form-yes').disabled=$('form-no').disabled=body.inert=false;refresh()};
   d.showModal();summary.focus()}
-async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&working(m);if(jump)tab=['notes','minutes'].includes(jump.part)?jump.part:'text';drawTabs(m);
+async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&working(m);if(jump)tab=['notes','minutes'].includes(jump.part)?jump.part:'text';drawTabs(m);await drawLive(m);
   if(!m){const k=lang+!!library.meetings.length;if(shown!==k){shown=k;loadNotes(null);$('text').replaceChildren();$('card').replaceChildren(el('p',t(library.meetings.length?'pick':'empty')))}return}
   const busy=['processing','queued','importing'].includes(m.state)||inWork(m),{notes,sound,text:_,...rest}=m,key=JSON.stringify([lang,busy,rest]);loadNotes(m);
   if(shown!==key){const d=await api('meeting/'+m.id),{transcript,version,problem}=d,earlier=d.earlier.filter(e=>e.name.startsWith('text-'));if(open!==m.id)return;const names=transcript?.names||{},trash=!!m.deleted,fixed=busy||trash;
@@ -240,7 +262,6 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&w
     for(const w of m.warnings||[])box.push(el('p',w,{className:'note'}));
     if(problem)box.push(el('p',problem,{className:'note'}));
     if(m.note)box.push(el('p',m.note,{className:'note'}));
-    if(m.state==='recording')box.push(el('p',t('live')));
     if(busy)box.push(el('p','',{id:'stage'}),el('progress',null,{id:'bar',max:1}));
     const row=el('div',null,{className:'row'}),add=(k,f,c='')=>{const b=el('button',t(k),{type:'button',className:c,onclick:act(f)});row.append(b)};
     if(m.damaged)add('purge',()=>purge([m.id]),'danger');
@@ -258,12 +279,12 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&w
     const lines=(turns,part,into)=>{for(const [index,turn] of turns.entries()){const line=el('div',null,{className:'turn'}),side=el('div'),body=el('div'),n=Number(turn.speaker);line.dataset.at=part+index;
       const who=el('button',name(names,turn.speaker),{type:'button',className:'who',title:t('askName'),disabled:fixed,onclick:act(async()=>{const v=await ask(t('askName'),t('ok'),names[turn.speaker]||'');if(v!==null)await api('speaker',{id:m.id,version,speaker:turn.speaker,name:v})})});
       who.style.color=turn.speaker==='me'?'var(--ink)':`var(--s${((n||1)-1)%6+1})`;const at=el('button',hms(turn.start),{type:'button',className:'at',disabled:!audio,onclick:()=>{audio.currentTime=turn.start;audio.play()}});
-      side.append(who,el('br'),at);body.append(el('p',turn.text));line.append(side,body);
-      if(part==='turns'&&!fixed){const tools=el('div',null,{className:'tools'}),tool=(k,f)=>tools.append(el('button',t(k),{type:'button',onclick:act(f)}));
+      side.append(who,el('br'),at);body.append(el('p',turn.text));line.append(side,body);const tools=el('div',null,{className:'tools'}),tool=(k,f)=>tools.append(el('button',t(k),{type:'button',onclick:act(f)}));body.append(tools);tool('copyTurn',()=>copied(turn.text));
+      if(part==='turns'&&!fixed){
         tool('edit',async()=>{let v=turn.text,why='';while(true){v=await ask(why+t('askEdit'),t('ok'),v,true);if(!v||v===turn.text)return;try{return await change(index,'text',v)}catch(e){why=e.message+'\n\n'}}});
         const s=el('select',null,{onchange:act(()=>change(index,'speaker',s.value))});s.setAttribute('aria-label',t('who'));
-        tool('who',()=>{if(!s.options.length){s.append(...speakers.map(x=>el('option',name(names,x),{value:x})),el('option',t('newSpeaker'),{value:'new'}));s.value=turn.speaker;tools.children[1].replaceWith(s);s.focus()}});
-        tool('remove',async()=>{if(await ask(t('askRemove')+'\n\n'+turn.text,t('remove')))await change(index,'remove')});body.append(tools)}
+        tool('who',()=>{if(!s.options.length){s.append(...speakers.map(x=>el('option',name(names,x),{value:x})),el('option',t('newSpeaker'),{value:'new'}));s.value=turn.speaker;tools.children[2].replaceWith(s);s.focus()}});
+        tool('remove',async()=>{if(await ask(t('askRemove')+'\n\n'+turn.text,t('remove')))await change(index,'remove')})}
       into(line)}};const said=[];lines(transcript?.turns||[],'turns',line=>said.push(line));
     if(transcript?.echo?.length){const more=el('details');more.append(el('summary',t('echo')+' '+transcript.echo.length));lines(transcript.echo,'echo',line=>more.append(line));said.push(more)}
     const top=$('main').scrollTop;$('card').replaceChildren(...box);if(playing)audio.play().catch(()=>{});$('text').replaceChildren(...said);drawMinutes(m,d,fixed);if($('main').dataset.id===m.id)$('main').scrollTop=top;else $('main').scrollTop=0;$('main').dataset.id=m.id;shown=version==='unread'?'':key}

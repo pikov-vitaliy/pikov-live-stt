@@ -63,8 +63,18 @@ The program records the default playback and communications devices of Windows, 
 
 1. Play any video with speech, or better, start a test call in the app you use for meetings.
 2. Press **Record** and say a few sentences yourself. Both level meters, **Computer sound** and **Microphone**, should move. Press **Stop** after half a minute.
-3. The text appears by itself. Your lines are marked **Me**; the voices from the video are numbered, and a click on a number gives it a name.
+3. The text appears while people speak, a few seconds behind them. After **Stop** the whole recording is transcribed once more, and the final text replaces the live one. Your lines are marked **Me**; the voices from the video are numbered, and a click on a number gives it a name.
 
+## Read along during the meeting
+
+The **Transcript** tab shows who says what while the recording goes on.
+
+- Words in italics may still change. The other lines stay, only a speaker number can be corrected a little later.
+- **Copy** next to a line copies that line, **Copy all** the whole conversation so far.
+- Scroll up to read, and the text stops following the speech. Scroll back to the end, and it follows again.
+- The **Notes** tab works during the recording as well.
+
+The live text is a draft, and the recording does not depend on it. It keeps the processor busy; if the computer is too slow for it, set `live` to `false` in `settings.json`. With Whisper models it needs an NVIDIA card.
 
 ## Minutes
 

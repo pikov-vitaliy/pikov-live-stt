@@ -5,7 +5,7 @@ Records what the computer plays and what the microphone hears, then creates a tr
 ## Use
 
 1. Start `pikov-live-stt.exe` and press **Record** before the call. It hears every program that plays through the default playback or communications device of Windows: desktop clients, browsers, players.
-2. Press **Stop**. Transcription starts by itself; the next meeting can be recorded meanwhile.
+2. The text appears while people speak. It is a draft: each line can be copied, and the recording does not depend on it. Press **Stop**, and the whole recording is transcribed again, more accurately; the next meeting can be recorded meanwhile.
 3. Read, listen from any line, name the speakers, correct a line, add notes. A corrected text never replaces the recognised one: it is under **Earlier texts**.
 
 4. Open **Minutes** and press **Create minutes** for a summary, decisions, action items and open questions. Check and correct them, then save them as Word, Markdown or text.
@@ -41,6 +41,8 @@ Set `model_folder` if the model is not in the Hugging Face cache. `nvidia/Nemotr
 
 The first start writes `%LOCALAPPDATA%\Pikov LiveSTT\settings.json`. Set `python` and `speakers_python` there. `vocabulary` takes names and terms for Whisper models to expect. Meetings are in the `meetings` folder next to it.
 
+`live` turns the text during the recording on and off.
+
 The minutes need a model server on this computer. `minutes_server` is Ollama's usual address by default; an address that ends in `/v1` is used as an OpenAI-compatible one, for example llama.cpp. `minutes_model` is `gemma4:12b-it-qat`. With `minutes_at_once` set to `true` the minutes of every meeting are created as soon as its text is ready.
 
 ## Develop
@@ -61,7 +63,7 @@ cargo build --release
 | `src/library.rs`, `src/export.rs` | search and sizes; Markdown, text, Word, subtitles, ZIP |
 | `src/app.rs` | recording, queue, recognition process |
 | `src/server.rs`, `ui/index.html` | the window |
-| `engine/` | recognition, speakers, merging of both sides; `minutes.py` asks the language model and checks its answer against the transcript |
+| `engine/` | recognition, speakers, merging of both sides; `live.py` does the same while the recording grows; `minutes.py` asks the language model and checks its answer against the transcript |
 
 ## Limits
 

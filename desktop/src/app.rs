@@ -9,8 +9,9 @@ use std::error::Error;
 use std::io::{BufRead, BufReader, Read};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{ChildStderr, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
+use std::thread::JoinHandle;
 
 pub type Res<T> = Result<T, Box<dyn Error>>;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -31,6 +32,8 @@ pub struct Settings {
     /// Names and terms to expect. Whisper models only.
     pub vocabulary: String,
     pub meetings: PathBuf,
+    /// Show the text while the meeting is being recorded.
+    pub live: bool,
     /// Language model server for the minutes: Ollama, or any other with the
     /// OpenAI API if the address ends in /v1.
     pub minutes_server: String,
@@ -50,6 +53,7 @@ impl Default for Settings {
             language: "ru".into(),
             vocabulary: String::new(),
             meetings: data_dir().join("meetings"),
+            live: true,
             minutes_server: "http://127.0.0.1:11434".into(),
             minutes_model: "gemma4:12b-it-qat".into(),
             minutes_at_once: false,
@@ -79,6 +83,23 @@ impl Settings {
     }
 }
 
+/// The text of the meeting being recorded, as far as it is known. It is only
+/// shown: the transcript is made from the whole sound afterwards.
+#[derive(Default)]
+struct Live {
+    id: String,
+    turns: Vec<Value>,
+    /// Words that may still change, for "them" and for "me".
+    soon: Value,
+    problem: Option<String>,
+    /// Grows with every change.
+    version: u64,
+    /// The recording goes on and the engine is wanted.
+    on: bool,
+    /// The engine ends when this is dropped: its standard input closes.
+    engine: Option<ChildStdin>,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Job {
     Text,
@@ -100,6 +121,19 @@ struct Work {
     no_minutes: BTreeMap<String, String>,
 }
 
+fn collect(mut errors: ChildStderr) -> JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = errors.read_to_end(&mut bytes);
+        String::from_utf8_lossy(&bytes).into_owned()
+    })
+}
+
+/// Where Python says what went wrong.
+fn last_line(errors: &str) -> &str {
+    errors.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("no message")
+}
+
 /// Names one run of the engine, so that only its own result is taken over.
 fn new_run() -> Res<String> {
     let mut bytes = [0u8; 8];
@@ -117,6 +151,7 @@ pub struct App {
     engine: PathBuf,
     work: Mutex<Work>,
     wake: Condvar,
+    live: Mutex<Live>,
 }
 
 impl App {
@@ -129,6 +164,7 @@ impl App {
             engine,
             work: Mutex::new(Work { queue, ..Work::default() }),
             wake: Condvar::new(),
+            live: Mutex::default(),
         });
         let worker = app.clone();
         std::thread::spawn(move || worker.work_through());
@@ -148,7 +184,9 @@ impl App {
         let current =
             work.current.as_ref().map(|(id, stage, progress)| json!({"id": id, "stage": stage, "progress": progress}));
         let waiting: Vec<_> = work.queue.iter().map(|(id, _)| id).collect();
-        Ok(json!({"recording": recording, "working": current, "waiting": waiting, "revision": self.store.revision()}))
+        Ok(
+            json!({"recording": recording, "working": current, "waiting": waiting, "live": self.live.lock().unwrap().version, "revision": self.store.revision()}),
+        )
     }
 
     /// Every meeting with its size. Reading the disk takes a while, so the lock
@@ -182,13 +220,71 @@ impl App {
         Ok(json!({"revision": revision, "meetings": meetings, "folder": self.store.root()}))
     }
 
+    /// The live text. The window asks for it when the version in the status changes.
+    pub fn live(&self) -> Value {
+        let live = self.live.lock().unwrap();
+        json!({"id": live.id, "on": live.on, "version": live.version, "turns": live.turns, "soon": live.soon, "problem": live.problem})
+    }
+
+    fn start_live(self: &Arc<Self>, id: &str) {
+        {
+            let mut live = self.live.lock().unwrap();
+            *live = Live { id: id.into(), version: live.version + 1, on: self.settings.live, ..Live::default() };
+        }
+        if !self.settings.live {
+            return;
+        }
+        let app = self.clone();
+        let id = id.to_string();
+        std::thread::spawn(move || {
+            let problem = app.follow_live(&id).err().map(|error| error.to_string());
+            let mut live = app.live.lock().unwrap();
+            // An engine that was told to end has nothing to report.
+            if live.id == id && live.on {
+                live.on = false;
+                live.engine = None;
+                live.problem = problem.or(Some("it ended before the recording".into()));
+                live.version += 1;
+            }
+        });
+    }
+
+    fn follow_live(&self, id: &str) -> Res<()> {
+        let mut command = self.engine("live.py", id)?;
+        self.add_models(&mut command).stdin(Stdio::piped());
+        let mut child = command.spawn()?;
+        {
+            let mut live = self.live.lock().unwrap();
+            // The recording may have been stopped in the meantime.
+            let input = child.stdin.take().filter(|_| live.id == id && live.on);
+            if input.is_some() {
+                live.engine = input;
+            }
+        }
+        let errors = collect(child.stderr.take().unwrap());
+        for line in BufReader::new(child.stdout.take().unwrap()).lines() {
+            let Ok(event) = serde_json::from_str::<Value>(&line?) else { continue };
+            let (Some(from), Some(turns)) = (event["from"].as_u64(), event["turns"].as_array()) else { continue };
+            let mut live = self.live.lock().unwrap();
+            if live.id != id || !live.on {
+                break;
+            }
+            live.turns.truncate(from as usize);
+            live.turns.extend(turns.iter().cloned());
+            live.soon = event["soon"].clone();
+            live.version += 1;
+        }
+        let status = child.wait()?;
+        if status.success() { Ok(()) } else { Err(last_line(&errors.join().unwrap_or_default()).into()) }
+    }
+
     /// Show the files of the meetings in Explorer.
     pub fn open_folder(&self) -> Res<()> {
         Command::new("explorer.exe").arg(self.store.root()).spawn()?;
         Ok(())
     }
 
-    pub fn start(&self, title: &str, microphone: bool) -> Res<Meeting> {
+    pub fn start(self: &Arc<Self>, title: &str, microphone: bool) -> Res<Meeting> {
         let mut work = self.work.lock().unwrap();
         if work.recording.is_some() {
             return Err("a recording is already running".into());
@@ -200,6 +296,7 @@ impl App {
             m.audio.extend(microphone.then(|| "microphone.wav".into()));
         })?;
         let recorder = Recorder::start(&self.store.dir(&id)?, microphone);
+        self.start_live(&id);
         work.recording = Some((id, recorder));
         Ok(meeting)
     }
@@ -211,6 +308,14 @@ impl App {
             work.held.insert(id.clone());
             (id, recorder)
         };
+        {
+            // The transcript needs the processor now. The draft stays until it is ready.
+            let mut live = self.live.lock().unwrap();
+            live.on = false;
+            live.engine = None;
+            live.soon = Value::Null;
+            live.version += 1;
+        }
         let result = recorder.finish();
         let mut work = self.work.lock().unwrap();
         work.held.remove(&id);
@@ -437,12 +542,16 @@ impl App {
     }
 
     fn transcriber(&self, id: &str, run: &str) -> Res<Command> {
-        let s = &self.settings;
         let mut command = self.engine("transcribe_meeting.py", id)?;
+        command.args(self.store.load(id)?.audio.iter().flat_map(|name| ["--audio", name])).args(["--run", run]);
+        self.add_models(&mut command);
+        Ok(command)
+    }
+
+    /// Everything the engine has to know about the models.
+    fn add_models<'a>(&self, command: &'a mut Command) -> &'a mut Command {
+        let s = &self.settings;
         command
-            .args(self.store.load(id)?.audio.iter().flat_map(|name| ["--audio", name]))
-            .arg("--run")
-            .arg(run)
             .arg("--model")
             .arg(&s.model)
             .arg("--model-folder")
@@ -457,20 +566,14 @@ impl App {
             .arg(&s.speakers_cache)
             // Models are read from disk only: recognition needs no network.
             .env("HF_HUB_OFFLINE", "1")
-            .env("HF_HUB_DISABLE_TELEMETRY", "1");
-        Ok(command)
+            .env("HF_HUB_DISABLE_TELEMETRY", "1")
     }
 
     /// The engine reports one JSON object per line; the last one is the result.
     fn run_engine(&self, id: &str, mut command: Command) -> Res<Value> {
         let mut child =
             command.spawn().map_err(|e| format!("cannot start {}: {e}", command.get_program().display()))?;
-        let mut errors = child.stderr.take().unwrap();
-        let errors = std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let _ = errors.read_to_end(&mut bytes);
-            String::from_utf8_lossy(&bytes).into_owned()
-        });
+        let errors = collect(child.stderr.take().unwrap());
         let mut done = None;
         for line in BufReader::new(child.stdout.take().unwrap()).lines() {
             let Ok(event) = serde_json::from_str::<Value>(&line?) else { continue };
@@ -485,10 +588,7 @@ impl App {
         let errors = errors.join().unwrap_or_default();
         match done {
             Some(done) if status.success() => Ok(done),
-            _ => {
-                let last = errors.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("no message");
-                Err(format!("It stopped ({status}): {last}").into())
-            }
+            _ => Err(format!("It stopped ({status}): {}", last_line(&errors)).into()),
         }
     }
 }

@@ -115,6 +115,7 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
             }
             None if path == "/api/status" => app.status(),
             None if path == "/api/library" => app.library(),
+            None if path == "/api/live" => Ok(app.live()),
             None => Err("unknown address".into()),
         };
     }
