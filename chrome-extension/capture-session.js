@@ -251,7 +251,7 @@ export class CaptureSession {
             await input.run(true);
             if (this.microphoneWanted !== this.microphoneActive && withMicrophone !== this.microphoneWanted) {
                 void this.setMicrophone(this.microphoneWanted, { at: this.microphoneAt });
-            } else {
+            } else if (!this.switching) {
                 this.microphoneClicked = false;
             }
             this.tick();

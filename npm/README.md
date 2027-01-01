@@ -10,7 +10,7 @@ Records a meeting on Windows, shows who says what while people speak, and then p
 npx pikov-live-stt
 ```
 
-The command installs the program for the current user, puts shortcuts on the desktop and in the Start menu, asks before it downloads the models, and starts the program. If you decline to download missing parts, setup ends there. Open the program from the Start menu: it can record but not transcribe.
+The command installs the program for the current user, puts shortcuts on the desktop and in the Start menu, asks before it downloads the models, and starts the program. If you decline to download missing parts, setup ends there. Open the program from the Start menu: it can record, but without the missing parts it may not transcribe or tell the speakers apart.
 
 [На русском](https://github.com/pikov-vitaliy/pikov-live-stt/blob/main/npm/README.ru.md)
 

@@ -19,7 +19,7 @@ If PowerShell answers that running scripts is disabled, type `npx.cmd` instead o
 The command
 
 1. puts the program into `%LOCALAPPDATA%\Programs\Pikov LiveSTT`, with shortcuts on the desktop and in the Start menu;
-2. says what transcription still needs and how much would be downloaded, and asks `Download the missing parts now? [Y/n]`. Press Enter to agree. If you answer `n`, only the program and the shortcuts are installed: setup ends there. Open the program from the Start menu: it can record but not transcribe. If Python or ffmpeg is missing, winget installs it;
+2. says what transcription still needs and how much would be downloaded, and asks `Download the missing parts now? [Y/n]`. Press Enter to agree. If you answer `n`, only the program and the shortcuts are installed: setup ends there. Open the program from the Start menu: it can record, but without the missing parts it may not transcribe or tell the speakers apart. If Python or ffmpeg is missing, winget installs it;
 3. starts the program.
 
 If the connection drops, run the same command again and it continues. `npx pikov-live-stt check` tells what is installed and what is missing. To build the program from the source, see its [README](../desktop/README.md#build-it-yourself).
@@ -181,7 +181,7 @@ To record a meeting, open its tab and click the icon. Pause and stop in the pane
 
 After **Finish** the program transcribes the whole recording again. The panel then shows the final text, which you can copy or save, and the meeting with its sound is in the library of the program. Clicking the icon in another tab finishes the current recording and starts a new one. Click **Finish** before you close the browser. If the browser stops answering, the program ends the recording after about 30 seconds and keeps the sound it has received.
 
-During the recording the extension saves a draft in the browser from time to time. If the recording breaks off, open the panel again to recover the last saved copy.
+During the recording the extension saves a draft in the browser from time to time. If the recording breaks off, open the panel again before you start a new one: it offers the last saved copy, if there is one.
 
 **Updating.** After you update the program, click the round arrow on the card of the extension. In a virtual machine first replace the `chrome-extension` folder with the new one.
 

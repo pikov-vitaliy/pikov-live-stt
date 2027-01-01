@@ -298,6 +298,30 @@ test("a microphone switched on there and off here at the same time stays off", a
   assert.deepEqual([program.now.on[1], session.diagnostics.microphoneActive], [false, false]);
 });
 
+test("a click that is undone while the recording starts is still told", async () => {
+  let open, run;
+  const program = new FakeProgram(), browser = fakeBrowser(), time = clock();
+  const session = new CaptureSession({
+    createCapturedStream: async () => browser.tab.stream,
+    createSoundInput: async (...given) => Object.assign(await browser.createSoundInput(...given), { run: () => new Promise((resolve) => { run = () => resolve(true); }) }),
+    createMicrophoneStream: () => new Promise((resolve) => { open = () => resolve(browser.microphone.stream); }),
+    createProgram: () => program,
+    publish: () => {},
+    ...time,
+  });
+  const begun = session.start({ streamId: "x", address: "http://127.0.0.1:47610", title: "T" });
+  await settle();
+  void session.setMicrophone(true);
+  void session.setMicrophone(false);
+  run();
+  await begun;
+  program.now.on[1] = true;
+  await time.beat();
+  open();
+  await settle();
+  assert.deepEqual([program.orders, session.diagnostics.microphoneActive], [[{ order: "microphone", on: false }], false]);
+});
+
 test("a stop in the program keeps the place of the section that waits for it", async () => {
   const { session, program, browser, beat } = await recording();
   program.error = OFFLINE;

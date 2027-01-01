@@ -40,9 +40,9 @@ node --test "chrome-extension/test/*.test.mjs"
 
 - During a recording the text is saved in `chrome.storage.local` at most once every 15 seconds.
   The panel offers it after a crash. Up to 10 sessions are kept, for 7 days.
-- **Write to file…** saves the text at once, then at most once every 15 seconds while it grows,
-  and again at the end. If Chrome does not let the background page write the file, the panel
-  does it while it is open. Choosing an existing file replaces its contents.
+- **Write to file…** saves the text at once, then in the background at most once every
+  15 seconds while it grows, and again at the end. If Chrome does not let the background page
+  write the file, the panel writes every change while it is open. Choosing an existing file replaces its contents.
 - **Clear screen** hides the text only on the screen.
 - The language can be switched between recordings, so that one meeting is written in one language.
 - The sound is not kept in the browser. It waits there for up to 30 seconds if the program is busy.
