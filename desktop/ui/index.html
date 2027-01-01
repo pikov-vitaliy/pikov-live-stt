@@ -58,7 +58,7 @@ nav .item input{position:absolute;left:21px;top:calc(50% - 8px);width:16px;heigh
 nav .place{display:block;font-size:13px;color:var(--soft);padding:4px 12px 4px 34px}mark{background:var(--pick);color:inherit;font-weight:600;border-radius:3px}
 #bulk{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;border:1px solid var(--accent);border-radius:8px;font-size:13px}#bulk button,#bulk select{padding:4px 9px;flex:0 0 auto}#bulk span{flex-basis:100%}
 #notes-box{margin:18px 0}#notes-box label{display:block;font-weight:600;margin-bottom:4px}#notes-state{color:var(--soft)}.turn{position:relative}.turn .tools{display:flex;gap:2px;opacity:0;position:absolute;right:0;bottom:-13px;z-index:1;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:1px 4px}.turn:hover .tools,.turn:focus-within .tools{opacity:1}.turn .tools button{border:0;background:none;padding:2px 6px;font-size:13px;color:var(--soft)}.turn .tools button:hover{color:var(--accent)}
-.turn.hit{background:var(--pick);border-radius:8px}.turn p{white-space:pre-wrap;overflow-wrap:anywhere}.row select{flex:0 1 auto}@media(hover:none){.turn .tools{opacity:1;position:static;border:0;background:none;padding:0;margin-top:2px}}
+.turn.hit{background:var(--pick);border-radius:8px;outline:2px solid var(--accent);outline-offset:-2px}.turn p{white-space:pre-wrap;overflow-wrap:anywhere}.row select{flex:0 1 auto}@media(hover:none){.turn .tools{opacity:1;position:static;border:0;background:none;padding:0;margin-top:2px}}
 @media(max-width:1000px){body{grid-template-columns:240px 1fr}header{gap:9px;padding:10px 12px}#brand svg{width:150px}#title{width:150px}.meter{width:110px}#import,#lang{padding-inline:8px}.turn{grid-template-columns:150px 1fr}.cassette{display:none}}
 /* A low window gives the room to the list. */
 aside{overflow:auto}aside nav{min-height:130px}@media(max-height:640px){:root{--art:min(15.91vw,18vh)}}
@@ -229,7 +229,7 @@ function by(speaker,...rest){const side=el('div',null,{className:'by'});side.app
 const tape=m=>art('tape-'+(status.recording?.id===m.id?'live':[...m.id].reduce((a,c)=>a*31+c.charCodeAt(0)>>>0,7)%8),'tape');
 // A cassette with the title on its label. The text is cut to the width of the paper.
 function cassette(title){const box=el('div',null,{className:'cassette'});box.append($('tape').content.cloneNode(true));const svg=box.firstElementChild,text=document.createElementNS(svg.namespaceURI,'text');svg.setAttribute('aria-hidden','true');text.setAttribute('x','110');text.setAttribute('y','33');text.setAttribute('text-anchor','middle');svg.append(text);
-  box.write=()=>{text.textContent=title;for(let n=title.length;n>1&&text.getComputedTextLength()>168;)text.textContent=title.slice(0,--n).trimEnd()+'…'};return box}
+  box.write=()=>{text.textContent=title;for(let n=Math.min(title.length,60);n>1&&text.getComputedTextLength()>168;)text.textContent=title.slice(0,--n).trimEnd()+'…'};return box}
 // Which audio is heard right now, and the lines of the open transcript: where each one starts and ends.
 let sounding=null,spoken=[],heard=null,unread=false;
 function room(){const r=status.recording,audio=$('card').querySelector('audio'),m=library.meetings.find(x=>x.id===open),now=status.working,level=k=>r?.[k]&&!r[k].problem?Math.sqrt(r[k].level):0,plays=!!audio&&sounding===audio&&!audio.paused&&audio.duration>0;
@@ -241,11 +241,12 @@ function room(){const r=status.recording,audio=$('card').querySelector('audio'),
   else if(m?.state==='done'&&m.has_text)Object.assign(s,{state:'ready',sign:t(plays?'playing':'ready'),paper:m.title});
   if(plays&&!r)s.paper=line?.text||'';
   studio($('room'),s);
-  if(heard!==line?.row){heard?.classList.remove('heard');heard=line?.row;if(heard){heard.classList.add('heard');$('text').querySelector('.hit')?.classList.remove('hit')}}
+  if(heard!==line?.row){heard?.classList.remove('heard');heard=line?.row;heard?.classList.add('heard')}
   // One side of a cassette is 45 minutes.
   const box=$('card').querySelector('.cassette'),runs=r?.id===open;if(box){box.classList.toggle('turning',plays||runs);const p=plays||audio?.currentTime>0?audio.currentTime/audio.duration||0:runs?r.seconds%2700/2700:0;
     for(const [side,w] of [['left',10-8*p],['right',2+8*p]]){const reel=box.querySelector('.st-reel-'+side);reel.setAttribute('stroke-width',w);reel.setAttribute('r',12+w/2)}}}
-addEventListener('resize',()=>$('card').querySelector('.cassette')?.write());
+// A cassette that was hidden in a narrow window could not be measured.
+matchMedia('(max-width:1000px)').addEventListener('change',()=>$('card').querySelector('.cassette')?.write());
 // The text of the recording in progress. Lines that did not change stay as they are, so a selection survives.
 let live={version:-1,turns:[]},liveLines=[],liveKey='',liveList='';
 async function drawLive(m){const box=$('live'),want=!!m&&!m.has_text;
@@ -307,7 +308,7 @@ function correct(m,x,transcript){const body=$('form-body'),parts={},field=(tag,v
 async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&working(m);if(jump)tab=['notes','minutes'].includes(jump.part)?jump.part:'text';drawTabs(m);await drawLive(m);if(m&&open!==m.id)return;
   if(!m){const k=lang+!!library.meetings.length;if(shown!==k){shown=k;loadNotes(null);$('text').replaceChildren();const box=el('div',null,{className:'blank'}),some=!!library.meetings.length;box.append($(some?'tape':'turntable').content.cloneNode(true),el('p',t(some?'pick':'empty')));box.firstElementChild.setAttribute('aria-hidden','true');$('card').replaceChildren(box)}return}
   const busy=['processing','queued','importing'].includes(m.state)||inWork(m),{notes,sound,text:_,...rest}=m,key=JSON.stringify([lang,busy,rest]);loadNotes(m);
-  if(shown!==key){const d=await api('meeting/'+m.id),{transcript,version,problem}=d,earlier=d.earlier.filter(e=>e.name.startsWith('text-'));if(open!==m.id)return;const names=transcript?.names||{},trash=!!m.deleted,fixed=busy||trash;
+  if(shown!==key){const d=await api('meeting/'+m.id).catch(e=>{if(open===m.id)unread=true;throw e}),{transcript,version,problem}=d,earlier=d.earlier.filter(e=>e.name.startsWith('text-'));if(open!==m.id)return;const names=transcript?.names||{},trash=!!m.deleted,fixed=busy||trash;
     const label=cassette(m.title),box=[label,el('h1',m.title),el('div',[new Date(m.started).toLocaleString(lang,{dateStyle:'long',timeStyle:'short'}),m.seconds?hms(m.seconds):'',m.folder,transcript?.edited?t('edited'):''].filter(Boolean).join(' · '),{className:'soft'})];
     for(const w of m.warnings||[])box.push(el('p',w,{className:'note'}));
     if(problem)box.push(el('p',problem,{className:'note'}));
@@ -324,7 +325,7 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&w
         if(m.has_audio)add('delAudio',async()=>{if(await ask(m.title+'\n\n'+t('askAudio'),t('delete')))await api('delete-audio',{id:m.id})},'danger');
         add('del',async()=>{await notesStored([m.id]);await many('trash',[m.id]);select(null)})}}
     box.push(row);let audio,playing=false;
-    if(m.has_listen&&transcript){audio=$('card').querySelector('audio');if(audio)playing=!audio.paused;else audio=el('audio',null,{controls:true,preload:'metadata',src:`/api/listen/${m.id}?secret=${secret}`,ontimeupdate:room,onplaying:e=>{sounding=e.target;room()}});for(const k of ['waiting','pause','ended','error'])audio.addEventListener(k,()=>{sounding=null;room()});box.push(audio)}else if(transcript&&!m.has_audio)box.push(el('p',t('gone'),{className:'soft'}));
+    if(m.has_listen&&transcript){audio=$('card').querySelector('audio');if(audio)playing=!audio.paused;else{audio=el('audio',null,{controls:true,preload:'metadata',src:`/api/listen/${m.id}?secret=${secret}`,ontimeupdate:room,onplaying:e=>{if(!e.target.isConnected)return;sounding=e.target;$('text').querySelector('.hit')?.classList.remove('hit');room()}});for(const k of ['waiting','pause','ended','error'])audio.addEventListener(k,e=>{if(sounding===e.target){sounding=null;room()}})};box.push(audio)}else if(transcript&&!m.has_audio)box.push(el('p',t('gone'),{className:'soft'}));
     const change=(index,what,value)=>api('edit',{id:m.id,version,index,change:what,value}),speakers=[...new Set(['me',...(transcript?.turns||[]).map(x=>x.speaker),'?'])];
     const lines=(turns,part,into)=>{for(const [index,turn] of turns.entries()){const line=el('div',null,{className:'turn'}),body=el('div');line.dataset.at=part+index;
       const who=el('button',name(names,turn.speaker),{type:'button',className:'who',title:t('askName'),disabled:fixed,onclick:act(async()=>{const v=await ask(t('askName'),t('ok'),names[turn.speaker]||'');if(v!==null)await api('speaker',{id:m.id,version,speaker:turn.speaker,name:v})})});
