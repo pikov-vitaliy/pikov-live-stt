@@ -19,6 +19,8 @@ function createFakeDocument() {
       children: [],
       className: "",
       textContent: "",
+      attributes: {},
+      setAttribute(name, value) { this.attributes[name] = value; },
       listeners: new Map(),
       parent: null,
       addEventListener(type, handler) { this.listeners.set(type, handler); },
@@ -36,7 +38,7 @@ function createFakeDocument() {
     };
     return node;
   };
-  return { documentObject: { createElement }, stats, createElement };
+  return { documentObject: { createElement, createElementNS: createElement }, stats, createElement };
 }
 
 function line(startSeconds, endSeconds, text, speaker = 1) {
@@ -118,9 +120,27 @@ test("a window that slides past the row cap does not rebuild the whole list", as
 
   const createdWhileSliding = stats.created - afterFilling;
   const perLine = createdWhileSliding / (all.length - CAP);
-  assert.ok(perLine < 8, `a slid window must cost a few nodes per line, not a rebuild (got ${perLine.toFixed(1)})`);
+  // A row is eight nodes: the article, the head and its three parts, the text, the portrait and its image.
+  assert.ok(perLine <= 8, `a slid window must cost a few nodes per line, not a rebuild (got ${perLine.toFixed(1)})`);
   assert.equal(container.children.length, CAP, "the visible window keeps its size");
   assert.equal(view.rendered.size, CAP);
+});
+
+test("everyone has the portrait they have in the program", async () => {
+  const { TranscriptView } = await load("transcript-view.js", "view");
+  const { documentObject, createElement } = createFakeDocument();
+  const container = createElement();
+  const view = new TranscriptView({ container, documentObject });
+  const shown = () => container.children.map(({ children }) => [children[2].children[0].attributes.href, children[2].attributes["data-voice"]]);
+  const said = (...speakers) => speakers.map((speaker, i) => line(i * 4, i * 4 + 4, "Реплика", speaker));
+
+  view.sync(said("me", "1", "12", "13", "?"), "");
+  assert.deepEqual(shown(), [
+    ["studio/portraits.svg#st-voice-me", "me"], ["studio/portraits.svg#st-voice-0", "1"], ["studio/portraits.svg#st-voice-11", "6"],
+    ["studio/portraits.svg#st-voice-0", "1"], ["", ""],
+  ]);
+  view.sync(said("me", "2", "12", "13", "?"), "");
+  assert.deepEqual(shown()[1], ["studio/portraits.svg#st-voice-1", "2"], "a corrected speaker gets the other portrait");
 });
 
 test("the buffer line stays last as committed lines arrive", async () => {

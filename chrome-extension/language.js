@@ -251,18 +251,20 @@ const RUSSIAN = {
         "Файл {0} сохранён в папку загрузок браузера.",
     "{0}, {1}. Lines: {2}.":
         "{0}, {1}. Реплик: {2}.",
-    "↓ New lines":
-        "↓ Новые реплики",
-    "⏺ Record":
-        "⏺ Начать запись",
-    "⏸ Pause":
-        "⏸ Пауза",
-    "⏹ Finish":
-        "⏹ Завершить",
-    "▶ Resume":
-        "▶ Продолжить",
-    "🧹 Clear screen":
-        "🧹 Очистить экран",
+    "New lines":
+        "Новые реплики",
+    "Record":
+        "Начать запись",
+    "Pause":
+        "Пауза",
+    "Finish":
+        "Завершить",
+    "Resume":
+        "Продолжить",
+    "Theme":
+        "Тема",
+    "Clear screen":
+        "Очистить экран",
     "Connecting to Pikov LiveSTT…":
         "Подключаюсь к Pikov LiveSTT…",
     "Recording the tab. Pikov LiveSTT writes the text.":
