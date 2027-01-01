@@ -383,7 +383,9 @@ body[data-state="stopping"] #status::before { border-radius: 1px }
 .recovery-title { font-weight: bold }
 
 /* Export and preferences */
+/* Before the transcript in the page, so Tab reaches it without going through every line. */
 footer {
+  order: 1;
   border-top: 1px solid var(--line);
   padding: 11px var(--gutter) 7px;
 }
@@ -440,7 +442,7 @@ summary::after {
 }
 .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px }
 .field span { font-weight: 600 }
-.field input, .field select { min-width: 0; width: 100%; font-size: 14px }
+.field input, .field select { min-width: 0; width: 100%; font-size: 14px; border-color: var(--soft) }
 .font-controls {
   display: flex;
   justify-content: space-between;
@@ -464,7 +466,7 @@ main:has(#transcript:empty) .drawer { max-height: none }
 main:has(.settings[open]) footer {
   display: flex;
   flex-direction: column;
-  min-height: 140px;
+  min-height: 340px;
   flex-shrink: 1;
   overflow: auto;
 }
@@ -501,11 +503,6 @@ button { overflow-wrap: normal }
   .font-controls { padding-bottom: 6px }
   .line { padding-block: 8px }
 }
-@media (forced-colors: active) {
-  .toggle input { appearance: auto }
-  .toggle input::before { display: none }
-  .line.selected { outline: 2px solid Highlight; outline-offset: -2px }
-}
 
 /* Glyphs stay attached when the extension replaces a button's text. */
 button:not(.font-buttons button)::before, summary::before, .toggle span::before {
@@ -533,3 +530,10 @@ summary { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http%3A//www.w3.org/20
 #followButton { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http%3A//www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M10 2v15m-6-6 6 6 6-6%22/%3E%3C/svg%3E") }
 #saveConnectionButton, #restoreButton { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http%3A//www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m3 10 5 5 9-10%22/%3E%3C/svg%3E") }
 #discardButton { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http%3A//www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M2 5h16M8 2h4M5 5l1 13h8l1-13M9 9v5m2-5v5%22/%3E%3C/svg%3E") }
+
+@media (forced-colors: active) {
+  .toggle input { appearance: auto }
+  .toggle input::before { display: none }
+  button::before, summary::before, .toggle span::before { forced-color-adjust: none; background-color: ButtonText }
+  .line.selected { outline: 2px solid Highlight; outline-offset: -2px }
+}

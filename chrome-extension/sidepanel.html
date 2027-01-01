@@ -52,11 +52,6 @@
         <button id="clearSelectionButton" type="button" class="secondary">Clear selection</button>
       </section>
       <p id="emptyHint" class="hint"></p>
-      <div class="transcript-wrap">
-        <section id="transcript" aria-live="off" aria-label="Live transcript" tabindex="0"></section>
-        <button id="followButton" type="button" class="follow" hidden>New lines</button>
-      </div>
-
       <footer>
         <section class="controls exports" aria-label="Export">
           <button id="copyMarkdownButton" type="button" class="secondary" disabled>Copy all</button>
@@ -107,6 +102,10 @@
           </details>
         </div>
       </footer>
+      <div class="transcript-wrap">
+        <section id="transcript" aria-live="off" aria-label="Live transcript" tabindex="0"></section>
+        <button id="followButton" type="button" class="follow" hidden>New lines</button>
+      </div>
     </main>
     <script type="module" src="sidepanel.js"></script>
   </body>

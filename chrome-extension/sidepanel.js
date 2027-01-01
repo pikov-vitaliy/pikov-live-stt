@@ -880,9 +880,7 @@ transcriptElement.addEventListener("scroll", () => {
     }
 });
 
-linkFileButton.addEventListener("click", () => {
-    void linkLiveFile();
-});
+linkFileButton.addEventListener("click", linkLiveFile);
 
 unlinkFileButton.addEventListener("click", () => {
     void unlinkLiveFile();
