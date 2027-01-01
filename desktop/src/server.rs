@@ -4,6 +4,7 @@
 
 use crate::app::{App, Res};
 use crate::meetings::{Edit, LISTEN, TRANSCRIPT, Transcript, version};
+use crate::minutes::{MINUTES, Minutes};
 use serde_json::{Value, json};
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
@@ -107,7 +108,10 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
                     Err(error) => (None, "unread".into(), Some(format!("{TRANSCRIPT}: {error}"))),
                 };
                 let earlier = app.store.earlier(id)?;
-                Ok(json!({"transcript": transcript, "version": version, "earlier": earlier, "problem": problem}))
+                let minutes = minutes(app, id, transcript.as_ref())?;
+                Ok(
+                    json!({"transcript": transcript, "version": version, "earlier": earlier, "problem": problem, "minutes": minutes}),
+                )
             }
             None if path == "/api/status" => app.status(),
             None if path == "/api/library" => app.library(),
@@ -129,6 +133,11 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
         "/api/start" => json!(app.start(&text("title"), body["microphone"] != false)?),
         "/api/stop" => json!(app.stop()?),
         "/api/transcribe" => json!(app.transcribe(id)?),
+        "/api/draw-up" => json!(app.draw_up(id)?),
+        "/api/minutes" => {
+            let minutes = serde_json::from_value(body["minutes"].clone()).map_err(|e| format!("minutes: {e}"))?;
+            json!(app.when_idle(id, |s| s.write_minutes(id, &text("version"), minutes))?)
+        }
         "/api/rename" => {
             let title = text("title");
             if title.is_empty() {
@@ -182,6 +191,28 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
         "/api/delete-audio" => json!(app.when_idle(id, |store| store.delete_audio(id))?),
         _ => return Err("unknown address".into()),
     })
+}
+
+/// The minutes with what the window needs to show them; null if there are none.
+fn minutes(app: &App, id: &str, transcript: Option<&Transcript>) -> Res<Value> {
+    let bytes = match std::fs::read(app.store.dir(id)?.join(MINUTES)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Value::Null),
+        // The transcript must stay reachable whatever happened to the minutes.
+        Err(error) => return Ok(json!({"problem": format!("{MINUTES}: {error}"), "version": "unread"})),
+        Ok(bytes) => bytes,
+    };
+    let seen = version(&bytes);
+    let found: Minutes = match serde_json::from_slice(&bytes) {
+        Err(error) => return Ok(json!({"problem": format!("{MINUTES}: {error}"), "version": seen})),
+        Ok(found) => found,
+    };
+    let owners =
+        |russian| -> Vec<String> { found.body.tasks.iter().map(|task| found.who(task, transcript, russian)).collect() };
+    let mut value = json!(found);
+    value["version"] = seen.into();
+    value["outdated"] = transcript.is_some_and(|transcript| found.outdated(transcript)).into();
+    value["owners"] = json!({"en": owners(false), "ru": owners(true)});
+    Ok(value)
 }
 
 fn ids(body: &Value) -> Res<Vec<String>> {

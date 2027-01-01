@@ -132,15 +132,42 @@ impl Page {
                 body += &paragraph("", &[(line, false)]);
             }
         }
-        let language = if self.russian { "ru-RU" } else { "en-US" };
-        zipped(vec![
-            ("[Content_Types].xml".into(), TYPES.into()),
-            ("_rels/.rels".into(), RELATIONS.into()),
-            ("word/_rels/document.xml.rels".into(), STYLE_RELATION.into()),
-            ("word/styles.xml".into(), STYLES.replace("LANGUAGE", language).into_bytes()),
-            ("word/document.xml".into(), format!("{DOCUMENT}{body}{DOCUMENT_END}").into_bytes()),
-        ])
+        word_file(&body, self.russian)
     }
+}
+
+/// A Word document around these paragraphs and tables.
+pub fn word_file(body: &str, russian: bool) -> Res<Vec<u8>> {
+    let language = if russian { "ru-RU" } else { "en-US" };
+    zipped(vec![
+        ("[Content_Types].xml".into(), TYPES.into()),
+        ("_rels/.rels".into(), RELATIONS.into()),
+        ("word/_rels/document.xml.rels".into(), STYLE_RELATION.into()),
+        ("word/styles.xml".into(), STYLES.replace("LANGUAGE", language).into_bytes()),
+        ("word/document.xml".into(), format!("{DOCUMENT}{body}{DOCUMENT_END}").into_bytes()),
+    ])
+}
+
+/// A table with a heading row that is repeated on every page.
+pub fn table(heading: &[&str; 3], rows: &[[String; 3]]) -> String {
+    const WIDTHS: [u32; 3] = [5638, 2000, 2000];
+    let row = |cells: [&str; 3], bold: bool| {
+        let mut text = String::from("<w:tr>");
+        text += if bold { "<w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>" } else { "<w:trPr><w:cantSplit/></w:trPr>" };
+        for (cell, width) in cells.into_iter().zip(WIDTHS) {
+            let inside = paragraph("", &[(cell, bold)]);
+            text += &format!(r#"<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{inside}</w:tc>"#);
+        }
+        text + "</w:tr>"
+    };
+    let line = |side: &str| format!(r#"<w:{side} w:val="single" w:sz="4" w:space="0" w:color="A0A0A0"/>"#);
+    let lines: String = ["top", "left", "bottom", "right", "insideH", "insideV"].map(line).concat();
+    let grid: String = WIDTHS.map(|width| format!(r#"<w:gridCol w:w="{width}"/>"#)).concat();
+    let rows: String = rows.iter().map(|cells| row(cells.each_ref().map(String::as_str), false)).collect();
+    format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="9638" w:type="dxa"/><w:tblBorders>{lines}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="20" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>{grid}</w:tblGrid>{}{rows}</w:tbl>"#,
+        row(*heading, true)
+    )
 }
 
 fn escape(text: &str) -> String {
@@ -159,7 +186,7 @@ fn escape(text: &str) -> String {
     out
 }
 
-fn paragraph(style: &str, runs: &[(&str, bool)]) -> String {
+pub fn paragraph(style: &str, runs: &[(&str, bool)]) -> String {
     let mut text = String::from("<w:p>");
     if !style.is_empty() {
         text += &format!(r#"<w:pPr><w:pStyle w:val="{style}"/></w:pPr>"#);
@@ -187,7 +214,11 @@ fn zipped(files: Vec<Exported>) -> Res<Vec<u8>> {
     Ok(zip.finish()?.into_inner())
 }
 
+/// `minutes.docx` and the like are the minutes, the other formats the transcript.
 fn one(store: &Store, id: &str, format: &str, russian: bool) -> Res<Exported> {
+    if let Some(format) = format.strip_prefix("minutes.") {
+        return crate::minutes::export(store, id, format, russian);
+    }
     let meeting = store.load(id)?;
     let name = safe_name(&meeting.title);
     if format == "ogg" {
@@ -214,15 +245,16 @@ pub fn export(store: &Store, ids: &[String], format: &str, russian: bool) -> Res
     }
     let mut files = Vec::new();
     let mut taken = BTreeSet::new();
+    let extension = format.rsplit('.').next().unwrap_or(format);
     for id in ids {
         let (name, bytes) = one(store, id, format, russian)
             .map_err(|e| format!("{}: {e}", store.load(id).map_or(id.clone(), |m| m.title)))?;
         let day = format!("{}-{}-{}", &id[..4], &id[4..6], &id[6..8]);
         let name = format!("{day} {name}");
-        let stem = name.strip_suffix(&format!(".{format}")).unwrap_or(&name).to_string();
+        let stem = name.strip_suffix(&format!(".{extension}")).unwrap_or(&name).to_string();
         // Windows does not tell apart names that differ only in case.
         let unique = std::iter::once(name.clone())
-            .chain((2..).map(|n| format!("{stem} ({n}).{format}")))
+            .chain((2..).map(|n| format!("{stem} ({n}).{extension}")))
             .find(|name| taken.insert(name.to_lowercase()))
             .unwrap();
         files.push((unique, bytes));

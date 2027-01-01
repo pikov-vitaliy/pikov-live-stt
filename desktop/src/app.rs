@@ -9,7 +9,7 @@ use std::error::Error;
 use std::io::{BufRead, BufReader, Read};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 
 pub type Res<T> = Result<T, Box<dyn Error>>;
@@ -31,6 +31,12 @@ pub struct Settings {
     /// Names and terms to expect. Whisper models only.
     pub vocabulary: String,
     pub meetings: PathBuf,
+    /// Language model server for the minutes: Ollama, or any other with the
+    /// OpenAI API if the address ends in /v1.
+    pub minutes_server: String,
+    pub minutes_model: String,
+    /// Draw up the minutes of every meeting as soon as its text is ready.
+    pub minutes_at_once: bool,
 }
 
 impl Default for Settings {
@@ -44,6 +50,9 @@ impl Default for Settings {
             language: "ru".into(),
             vocabulary: String::new(),
             meetings: data_dir().join("meetings"),
+            minutes_server: "http://127.0.0.1:11434".into(),
+            minutes_model: "gemma4:12b-it-qat".into(),
+            minutes_at_once: false,
         }
     }
 }
@@ -70,6 +79,12 @@ impl Settings {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Job {
+    Text,
+    Minutes,
+}
+
 #[derive(Default)]
 struct Work {
     recording: Option<(String, Recorder)>,
@@ -77,9 +92,19 @@ struct Work {
     held: BTreeSet<String>,
     /// Length and warnings of recordings, until they are stored.
     finished: BTreeMap<String, Recorded>,
-    queue: VecDeque<String>,
-    /// Meeting being transcribed, its stage and progress from 0 to 1.
+    queue: VecDeque<(String, Job)>,
+    /// Meeting in work, the stage and progress from 0 to 1.
     current: Option<(String, String, f64)>,
+    /// Why there are no new minutes. The meeting itself is fine, so this is not
+    /// its state; after a restart the user simply asks again.
+    no_minutes: BTreeMap<String, String>,
+}
+
+/// Names one run of the engine, so that only its own result is taken over.
+fn new_run() -> Res<String> {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(u64::from_le_bytes(bytes).to_string())
 }
 
 fn unfinished(meeting: &Meeting) -> bool {
@@ -97,7 +122,7 @@ pub struct App {
 impl App {
     pub fn new(settings: Settings, engine: PathBuf) -> Res<Arc<Self>> {
         let store = Store::open(settings.meetings.clone())?;
-        let queue = store.recover()?.into();
+        let queue = store.recover()?.into_iter().map(|id| (id, Job::Text)).collect();
         let app = Arc::new(Self {
             store,
             settings,
@@ -106,7 +131,7 @@ impl App {
             wake: Condvar::new(),
         });
         let worker = app.clone();
-        std::thread::spawn(move || worker.transcribe_queue());
+        std::thread::spawn(move || worker.work_through());
         Ok(app)
     }
 
@@ -122,7 +147,8 @@ impl App {
         });
         let current =
             work.current.as_ref().map(|(id, stage, progress)| json!({"id": id, "stage": stage, "progress": progress}));
-        Ok(json!({"recording": recording, "transcribing": current, "revision": self.store.revision()}))
+        let waiting: Vec<_> = work.queue.iter().map(|(id, _)| id).collect();
+        Ok(json!({"recording": recording, "working": current, "waiting": waiting, "revision": self.store.revision()}))
     }
 
     /// Every meeting with its size. Reading the disk takes a while, so the lock
@@ -150,6 +176,7 @@ impl App {
             value["text"] = text.into();
             value["counted"] = whole.into();
             value["stamp"] = self.store.stamp(&meeting.id).into();
+            value["no_minutes"] = json!(self.work.lock().unwrap().no_minutes.get(&meeting.id));
             meetings.push(value);
         }
         Ok(json!({"revision": revision, "meetings": meetings, "folder": self.store.root()}))
@@ -194,7 +221,7 @@ impl App {
 
     fn enqueue(&self, work: &mut Work, id: &str) -> Res<Meeting> {
         let meeting = self.settle(work, id, State::Queued)?;
-        work.queue.push_back(id.to_string());
+        work.queue.push_back((id.to_string(), Job::Text));
         self.wake.notify_one();
         Ok(meeting)
     }
@@ -235,6 +262,28 @@ impl App {
         self.enqueue(&mut work, id)
     }
 
+    /// Have the minutes of this text drawn up.
+    pub fn draw_up(&self, id: &str) -> Res<()> {
+        let mut work = self.work.lock().unwrap();
+        self.refuse_if_busy(&work, id)?;
+        let meeting = self.store.load(id)?;
+        if !meeting.deleted.is_empty() {
+            return Err("this meeting is in the trash".into());
+        }
+        if !meeting.has_text {
+            return Err("this meeting has no transcript yet".into());
+        }
+        self.queue_minutes(&mut work, id);
+        Ok(())
+    }
+
+    fn queue_minutes(&self, work: &mut Work, id: &str) {
+        work.no_minutes.remove(id);
+        work.queue.push_back((id.to_string(), Job::Minutes));
+        self.wake.notify_one();
+        self.store.announce();
+    }
+
     fn refuse_if_busy(&self, work: &Work, id: &str) -> Res<()> {
         if work.recording.as_ref().is_some_and(|(busy, _)| busy == id) {
             return Err("this meeting is still being recorded".into());
@@ -242,8 +291,10 @@ impl App {
         if work.held.contains(id) {
             return Err("the files of this meeting are still being written".into());
         }
-        if work.queue.iter().any(|queued| queued == id) || work.current.as_ref().is_some_and(|(busy, ..)| busy == id) {
-            return Err("this meeting is being transcribed".into());
+        if work.queue.iter().any(|(queued, _)| queued == id)
+            || work.current.as_ref().is_some_and(|(busy, ..)| busy == id)
+        {
+            return Err("this meeting is being worked on".into());
         }
         Ok(())
     }
@@ -301,17 +352,28 @@ impl App {
         Ok(std::fs::rename(&part, dir.join(name))?)
     }
 
-    fn transcribe_queue(&self) {
+    fn work_through(&self) {
         loop {
-            let id = {
+            let (id, job) = {
                 let mut work = self.work.lock().unwrap();
                 while work.queue.is_empty() {
                     work = self.wake.wait(work).unwrap();
                 }
-                let id = work.queue.pop_front().unwrap();
-                work.current = Some((id.clone(), "starting".into(), 0.0));
-                id
+                let (id, job) = work.queue.pop_front().unwrap();
+                let stage = if job == Job::Text { "starting" } else { "minutes" };
+                work.current = Some((id.clone(), stage.into(), 0.0));
+                (id, job)
             };
+            if job == Job::Minutes {
+                let result = self.draw_up_one(&id);
+                let mut work = self.work.lock().unwrap();
+                if let Err(error) = result {
+                    work.no_minutes.insert(id, error.to_string());
+                }
+                work.current = None;
+                self.store.announce();
+                continue;
+            }
             let result = self.transcribe_one(&id);
             let mut work = self.work.lock().unwrap();
             let saved = self.store.update(&id, |m| match &result {
@@ -329,30 +391,53 @@ impl App {
                 eprintln!("{id}: {error}");
             }
             work.current = None;
+            if result.is_ok() && self.settings.minutes_at_once {
+                self.queue_minutes(&mut work, &id);
+            }
             self.store.announce();
         }
+    }
+
+    fn draw_up_one(&self, id: &str) -> Res<()> {
+        let (s, run) = (&self.settings, new_run()?);
+        let mut command = self.engine("minutes.py", id)?;
+        command.args(["--run", &run, "--server", &s.minutes_server, "--model", &s.minutes_model]);
+        self.run_engine(id, command)?;
+        Ok(self.store.publish_minutes(id, &run)?)
     }
 
     /// Returns the engine's report.
     fn transcribe_one(&self, id: &str) -> Res<Value> {
         self.store.update(id, |m| m.state = State::Processing)?;
         self.store.check_tracks(id)?;
-        let mut bytes = [0u8; 8];
-        getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
-        let run = u64::from_le_bytes(bytes).to_string();
-        let done = self.run_engine(id, &run)?;
+        let run = new_run()?;
+        let done = self.run_engine(id, self.transcriber(id, &run)?)?;
         self.store.publish(id, &run)?;
         Ok(done)
     }
 
-    fn spawn_engine(&self, id: &str, run: &str) -> Res<Child> {
-        let s = &self.settings;
-        let mut command = Command::new(&s.python);
+    /// A script of the engine, to be given the folder of a meeting.
+    fn engine(&self, script: &str, id: &str) -> Res<Command> {
+        let mut command = Command::new(&self.settings.python);
         command
             .arg("-X")
             .arg("utf8")
-            .arg(self.engine.join("transcribe_meeting.py"))
+            .arg(self.engine.join(script))
             .arg(self.store.dir(id)?)
+            // Helper programs are looked up from here, never from a folder the
+            // program happened to be started in.
+            .current_dir(&self.engine)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW);
+        Ok(command)
+    }
+
+    fn transcriber(&self, id: &str, run: &str) -> Res<Command> {
+        let s = &self.settings;
+        let mut command = self.engine("transcribe_meeting.py", id)?;
+        command
             .args(self.store.load(id)?.audio.iter().flat_map(|name| ["--audio", name]))
             .arg("--run")
             .arg(run)
@@ -370,20 +455,14 @@ impl App {
             .arg(&s.speakers_cache)
             // Models are read from disk only: recognition needs no network.
             .env("HF_HUB_OFFLINE", "1")
-            .env("HF_HUB_DISABLE_TELEMETRY", "1")
-            // Helper programs are looked up from here, never from a folder the
-            // program happened to be started in.
-            .current_dir(&self.engine)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .creation_flags(CREATE_NO_WINDOW);
-        command.spawn().map_err(|e| format!("cannot start {}: {e}", s.python.display()).into())
+            .env("HF_HUB_DISABLE_TELEMETRY", "1");
+        Ok(command)
     }
 
     /// The engine reports one JSON object per line; the last one is the result.
-    fn run_engine(&self, id: &str, run: &str) -> Res<Value> {
-        let mut child = self.spawn_engine(id, run)?;
+    fn run_engine(&self, id: &str, mut command: Command) -> Res<Value> {
+        let mut child =
+            command.spawn().map_err(|e| format!("cannot start {}: {e}", command.get_program().display()))?;
         let mut errors = child.stderr.take().unwrap();
         let errors = std::thread::spawn(move || {
             let mut bytes = Vec::new();
@@ -406,7 +485,7 @@ impl App {
             Some(done) if status.success() => Ok(done),
             _ => {
                 let last = errors.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("no message");
-                Err(format!("recognition stopped ({status}): {last}").into())
+                Err(format!("It stopped ({status}): {last}").into())
             }
         }
     }

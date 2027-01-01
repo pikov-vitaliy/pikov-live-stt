@@ -1,6 +1,6 @@
 # Pikov LiveSTT for Windows
 
-Records what the computer plays and what the microphone hears, then creates a transcript with speaker labels. Everything happens on this computer. Audio stays until you delete it in the program.
+Records what the computer plays and what the microphone hears, then creates a transcript with speaker labels. If a language model is installed, it also drafts the minutes. Everything happens on this computer. Audio stays until you delete it in the program.
 
 ## Use
 
@@ -8,9 +8,11 @@ Records what the computer plays and what the microphone hears, then creates a tr
 2. Press **Stop**. Transcription starts by itself; the next meeting can be recorded meanwhile.
 3. Read, listen from any line, name the speakers, correct a line, add notes. A corrected text never replaces the recognised one: it is under **Earlier texts**.
 
+4. Open **Minutes** and press **Create minutes** for a summary, decisions, action items and open questions. Check and correct them, then save them as Word, Markdown or text.
+
 The list on the left is the library:
 
-- the search looks through titles, notes and everything that was said, and opens the meeting at the line it found;
+- the search looks through titles, notes, minutes and everything that was said, and opens the meeting at the line it found;
 - a meeting can lie in a folder; tick several to move, save or remove them together;
 - **Save as** writes Markdown, plain text or Word, and for a single meeting also subtitles or the sound; several meetings become one ZIP;
 - **Move to trash** hides a meeting. There it can be taken out again or deleted from the disk for good, alone or with everything else in the trash. **Delete the audio** keeps the text.
@@ -39,6 +41,8 @@ Set `model_folder` if the model is not in the Hugging Face cache. `nvidia/Nemotr
 
 The first start writes `%LOCALAPPDATA%\Pikov LiveSTT\settings.json`. Set `python` and `speakers_python` there. `vocabulary` takes names and terms for Whisper models to expect. Meetings are in the `meetings` folder next to it.
 
+The minutes need a model server on this computer. `minutes_server` is Ollama's usual address by default; an address that ends in `/v1` is used as an OpenAI-compatible one, for example llama.cpp. `minutes_model` is `gemma4:12b-it-qat`. With `minutes_at_once` set to `true` the minutes of every meeting are created as soon as its text is ready.
+
 ## Develop
 
 ```
@@ -53,13 +57,15 @@ cargo build --release
 |---|---|
 | `src/capture.rs`, `src/track.rs` | record devices on one timeline; silence and device changes included |
 | `src/meetings.rs` | meetings on the disk, corrections, earlier texts, recovery after a crash, deletion |
+| `src/minutes.rs` | minutes on the disk, corrections, the document made from them |
 | `src/library.rs`, `src/export.rs` | search and sizes; Markdown, text, Word, subtitles, ZIP |
 | `src/app.rs` | recording, queue, recognition process |
 | `src/server.rs`, `ui/index.html` | the window |
-| `engine/` | recognition, speakers, merging of both sides |
+| `engine/` | recognition, speakers, merging of both sides; `minutes.py` asks the language model and checks its answer against the transcript |
 
 ## Limits
 
+- The minutes are a draft. Owners and due dates that were not said near a task are left out, but a model can still miss a task or misunderstand it.
 - The folder of a meeting belongs to the program: files in it with the names of its tracks are repaired, transcribed and deleted with the meeting. Keep your own files elsewhere.
 - "Me" is whoever the microphone hears. If nothing was played by the computer, the voices in the room are told apart instead.
 - Sentences that the microphone picked up from loudspeakers are recognised by comparing the text and listed under the transcript instead of inside it. Headphones give a cleaner result.

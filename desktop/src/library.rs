@@ -1,7 +1,8 @@
 //! Finding meetings and counting their size. Nothing is indexed: the files are
 //! read for every search, so an answer is never older than the texts.
 
-use crate::meetings::{Meeting, Store, TRANSCRIPT, default_name};
+use crate::meetings::{Meeting, Store, TRANSCRIPT, default_name, read_json};
+use crate::minutes::{MINUTES, Minutes};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -34,7 +35,7 @@ struct Said<'a> {
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Place {
-    /// "title", "notes", "turns" or "echo".
+    /// "title", "notes", "minutes", "turns" or "echo".
     pub part: &'static str,
     pub index: usize,
     pub start: f64,
@@ -95,6 +96,15 @@ fn look(meeting: &Meeting, dir: &Path, words: &[String]) -> Result<Found, String
     };
     check("title", 0, 0.0, "", &meeting.title);
     check("notes", 0, 0.0, "", &meeting.notes);
+    if let Some(Minutes { body, .. }) = read_json(&dir.join(MINUTES)).map_err(|e| e.to_string())? {
+        check("minutes", 0, 0.0, "", &body.summary);
+        for task in &body.tasks {
+            check("minutes", 0, 0.0, &task.who, &format!("{} {}", task.text, task.due));
+        }
+        for point in body.decisions.iter().chain(&body.questions) {
+            check("minutes", 0, 0.0, "", &point.text);
+        }
+    }
     if meeting.has_text {
         let bytes = std::fs::read(dir.join(TRANSCRIPT)).map_err(|e| e.to_string())?;
         let text: Words = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;

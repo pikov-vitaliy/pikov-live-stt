@@ -1,14 +1,15 @@
 //! Meetings on disk: one folder each, with `meeting.json`, the tracks and the
 //! transcript. Nothing here is ever removed without the user's command.
 
+use crate::minutes::{MINUTES, Minutes, keep_names};
 use crate::track;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 /// This track exists only if Windows sends calls to a device of their own.
 pub const CALLS: &str = "calls.wav";
@@ -180,10 +181,17 @@ impl Store {
         self.revision.load(Ordering::SeqCst)
     }
 
-    /// Changes whenever the text does, and costs no reading of it.
+    /// Changes whenever the text or the minutes do, and costs no reading of them.
     pub fn stamp(&self, id: &str) -> String {
-        let found = self.dir(id).and_then(|dir| fs::metadata(dir.join(TRANSCRIPT)));
-        found.and_then(|m| Ok(format!("{:?} {}", m.modified()?, m.len()))).unwrap_or_default()
+        let of = |name| {
+            let found = self.dir(id).and_then(|dir| fs::metadata(dir.join(name)));
+            found.and_then(|m| Ok(format!("{:?} {}", m.modified()?, m.len()))).unwrap_or_default()
+        };
+        format!("{} {}", of(TRANSCRIPT), of(MINUTES))
+    }
+
+    pub(crate) fn alone(&self) -> MutexGuard<'_, ()> {
+        self.changing.lock().unwrap()
     }
 
     /// Something the list shows has changed without a change on disk.
@@ -191,7 +199,7 @@ impl Store {
         self.changed();
     }
 
-    fn changed(&self) {
+    pub(crate) fn changed(&self) {
         self.revision.fetch_add(1, Ordering::SeqCst);
     }
 
@@ -396,7 +404,7 @@ impl Store {
     }
 
     pub fn transcript(&self, id: &str) -> io::Result<Option<Transcript>> {
-        read_transcript(&self.dir(id)?.join(TRANSCRIPT))
+        read_json(&self.dir(id)?.join(TRANSCRIPT))
     }
 
     /// Take over the text of this run. Text and names change in one step.
@@ -404,13 +412,14 @@ impl Store {
         let _alone = self.changing.lock().unwrap();
         let dir = self.dir(id)?;
         let wrong = |reason: String| io::Error::new(io::ErrorKind::InvalidData, reason);
-        let mut new = read_transcript(&dir.join(NEW_TRANSCRIPT))?
-            .filter(|new| new.run == run)
+        let mut new = read_json(&dir.join(NEW_TRANSCRIPT))?
+            .filter(|new: &Transcript| new.run == run)
             .ok_or_else(|| wrong("recognition finished without a transcript".into()))?;
         new.check().map_err(wrong)?;
         let path = dir.join(TRANSCRIPT);
-        keep_earlier(&dir)?;
-        match read_transcript(&path) {
+        keep_earlier(&dir, TRANSCRIPT)?;
+        keep_names(&dir)?;
+        match read_json(&path) {
             Ok(Some(old)) => new.names = carry_names(&old, &new),
             Ok(None) => {}
             // A damaged older text must not prevent keeping the new one. One that
@@ -434,14 +443,14 @@ impl Store {
     ) -> io::Result<()> {
         let _alone = self.changing.lock().unwrap();
         let path = self.dir(id)?.join(TRANSCRIPT);
-        let mut transcript = read_transcript(&path)?.ok_or_else(no_transcript)?;
+        let mut transcript: Transcript = read_json(&path)?.ok_or_else(no_transcript)?;
         if version(&fs::read(&path)?) != version_seen {
             return Err(io::Error::other("the text has changed; look at it again"));
         }
         let edited = transcript.edited;
         change(&mut transcript).map_err(io::Error::other)?;
         if transcript.edited && !edited {
-            keep_earlier(&self.dir(id)?)?;
+            keep_earlier(&self.dir(id)?, TRANSCRIPT)?;
         }
         write_whole(&path, &serde_json::to_vec_pretty(&transcript)?)?;
         self.changed();
@@ -485,28 +494,36 @@ impl Store {
         })
     }
 
-    /// Texts that were replaced, newest first.
+    /// Texts and minutes that were replaced, newest first.
     pub fn earlier(&self, id: &str) -> io::Result<Vec<Earlier>> {
         let dir = self.dir(id)?;
         let mut found = Vec::new();
-        for name in earlier_names(&dir)? {
-            // A damaged one is left where it is; the others can still be used.
-            if let Ok(Some(text)) = read_transcript(&dir.join(&name)) {
-                found.push(Earlier { name, model: text.model, edited: text.edited });
+        // A damaged one is left where it is; the others can still be used.
+        for name in earlier_names(&dir, TRANSCRIPT)?.into_iter().rev() {
+            if let Ok(Some(Transcript { model, edited, .. })) = read_json(&dir.join(&name)) {
+                found.push(Earlier { name, model, edited });
             }
         }
-        found.reverse();
+        for name in earlier_names(&dir, MINUTES)?.into_iter().rev() {
+            if let Ok(Some(Minutes { model, edited, .. })) = read_json(&dir.join(&name)) {
+                found.push(Earlier { name, model, edited });
+            }
+        }
         Ok(found)
     }
 
-    /// Bring an earlier text back. The present one is kept as well.
+    /// Bring an earlier text or earlier minutes back. The present ones are kept as well.
     pub fn bring_back(&self, id: &str, version_seen: &str, name: &str) -> io::Result<()> {
         let _alone = self.changing.lock().unwrap();
         let dir = self.dir(id)?;
-        if !earlier_names(&dir)?.iter().any(|known| known == name) {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "there is no such text"));
+        let mut file = None;
+        for kind in [TRANSCRIPT, MINUTES] {
+            if earlier_names(&dir, kind)?.iter().any(|known| known == name) {
+                file = Some(kind);
+            }
         }
-        let path = dir.join(TRANSCRIPT);
+        let file = file.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "there is no such text"))?;
+        let path = dir.join(file);
         // The present text may be damaged or gone: that is when this is needed most.
         let present = match fs::read(&path) {
             Ok(bytes) => version(&bytes),
@@ -517,8 +534,13 @@ impl Store {
             return Err(io::Error::other("the text has changed; look at it again"));
         }
         let bytes = fs::read(dir.join(name))?;
-        serde_json::from_slice::<Transcript>(&bytes)?;
-        keep_earlier(&dir)?;
+        if file == MINUTES {
+            serde_json::from_slice::<Minutes>(&bytes)?;
+        } else {
+            serde_json::from_slice::<Transcript>(&bytes)?;
+            keep_names(&dir)?;
+        }
+        keep_earlier(&dir, file)?;
         write_whole(&path, &bytes)?;
         self.changed();
         Ok(())
@@ -540,12 +562,17 @@ impl Store {
     }
 }
 
-/// Names of the replaced texts, oldest first.
-fn earlier_names(dir: &Path) -> io::Result<Vec<String>> {
+/// How the names of replaced files begin.
+fn prefix(file: &str) -> &'static str {
+    if file == MINUTES { "minutes-" } else { "text-" }
+}
+
+/// Names of the replaced texts or minutes, oldest first.
+fn earlier_names(dir: &Path, file: &str) -> io::Result<Vec<String>> {
     let mut names = Vec::new();
     for entry in fs::read_dir(dir)? {
         let name = entry?.file_name().to_string_lossy().into_owned();
-        if name.starts_with("text-") && name.ends_with(".json") {
+        if name.starts_with(prefix(file)) && name.ends_with(".json") {
             names.push(name);
         }
     }
@@ -553,20 +580,21 @@ fn earlier_names(dir: &Path) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// Put the present text aside before something replaces it.
-fn keep_earlier(dir: &Path) -> io::Result<()> {
-    let bytes = match fs::read(dir.join(TRANSCRIPT)) {
+/// Put the present text or minutes aside before something replaces them.
+pub(crate) fn keep_earlier(dir: &Path, file: &str) -> io::Result<()> {
+    let bytes = match fs::read(dir.join(file)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         other => other?,
     };
-    let names = earlier_names(dir)?;
+    let names = earlier_names(dir, file)?;
     for name in &names {
         if fs::read(dir.join(name))? == bytes {
             return Ok(());
         }
     }
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let name = (0..).map(|n| format!("text-{stamp}-{n:03}.json")).find(|name| !names.contains(name)).unwrap();
+    let begin = prefix(file);
+    let name = (0..).map(|n| format!("{begin}{stamp}-{n:03}.json")).find(|name| !names.contains(name)).unwrap();
     write_whole(&dir.join(name), &bytes)
 }
 
@@ -574,7 +602,8 @@ fn no_transcript() -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, "this meeting has no transcript yet")
 }
 
-fn read_transcript(path: &Path) -> io::Result<Option<Transcript>> {
+/// None if there is no such file; one that cannot be read is an error.
+pub(crate) fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
     match fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .map(Some)

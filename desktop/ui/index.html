@@ -54,6 +54,10 @@ nav .place{display:block;font-size:13px;color:var(--soft);padding:4px 12px 4px 3
 .turn.hit{background:var(--pick);border-radius:8px}.turn p{white-space:pre-wrap;overflow-wrap:anywhere}.row select{flex:0 1 auto}@media(hover:none){.turn .tools{opacity:1}}
 @media(max-width:760px){body{grid-template:auto auto 1fr/1fr;height:auto;min-height:100vh}aside{border:0;border-bottom:1px solid var(--line);max-height:50vh}main{padding:18px 16px 60px}.turn{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:18px 0 14px}.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--soft);font-weight:600}.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--accent)}
+#minutes h2{font-size:17px;margin:22px 0 6px}#minutes p{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}#minutes ol{margin:0;padding-left:24px}#minutes li{margin:4px 0;overflow-wrap:anywhere}#minutes .at{margin-left:8px}
+#minutes .wide{overflow-x:auto}#minutes table{border-collapse:collapse;width:100%}#minutes th{text-align:left;color:var(--soft);font-size:13px;font-weight:600}#minutes th,#minutes td{border-bottom:1px solid var(--line);padding:7px 12px 7px 0;vertical-align:top;overflow-wrap:anywhere}#minutes td+td{overflow-wrap:break-word}
+#form{max-width:900px!important;width:94vw;max-height:92vh;overflow:auto}#form h2{font-size:16px;margin:18px 0 0}#form .line{display:flex;gap:8px;align-items:start}#form .line>*{margin-top:8px}#form .line .name{flex:0 0 170px}#form .line button{flex:none}#form .bar{position:sticky;bottom:-22px;background:var(--panel);margin:14px 0 -22px;padding:12px 0 22px;display:flex;justify-content:flex-end;gap:8px}@media(max-width:640px){#form .line{flex-wrap:wrap}#form .line .name{flex:1 1 40%}}
 </style>
 </head>
 <body>
@@ -77,8 +81,9 @@ nav .place{display:block;font-size:13px;color:var(--soft);padding:4px 12px 4px 3
 <nav id="list"></nav>
 <footer><span id="size"></span><button id="files" class="plain" type="button" data-t="files"></button></footer>
 </aside>
-<main id="main"><div id="card"></div><section id="notes-box" hidden><label for="notes" data-t="notes"></label><textarea id="notes" rows="3" maxlength="100000"></textarea><small id="notes-state" role="status"></small></section><div id="text"></div></main>
+<main id="main"><div id="card"></div><div id="tabs" class="tabs" role="tablist" hidden></div><section id="minutes" hidden></section><section id="notes-box" hidden><label for="notes" data-t="notes"></label><textarea id="notes" rows="3" maxlength="100000"></textarea><small id="notes-state" role="status"></small></section><div id="text"></div></main>
 <dialog id="ask"><form method="dialog"><div id="ask-text"></div><input id="ask-input" maxlength="200" list="folders"><textarea id="ask-text-input" rows="8" maxlength="100000"></textarea><datalist id="folders"></datalist><div class="row"><button value="no" data-t="cancel"></button><button value="yes" id="ask-yes"></button></div></form></dialog>
+<dialog id="form"><div id="form-body"></div><p id="form-why" class="note" role="alert" hidden></p><datalist id="people"></datalist><div class="bar"><button id="form-no" type="button" data-t="cancel"></button><button id="form-yes" type="button" data-t="ok"></button></div></dialog>
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
@@ -91,7 +96,10 @@ askName:'Who is this?',me:'Me',speaker:'Speaker',unknown:'Unknown speaker',copie
 files:'Open the files',sound:'sound',text:'text',today:'Today',yesterday:'Yesterday',notes:'Notes',saving:'Saving…',saved:'Saved',unsaved:'The notes are not saved yet.',stays:'The notes could not be saved. Copy them, then close the window again.',askAgain:'This text has corrections. Make a new one? The corrected text stays among the earlier ones.',selected:'Selected',clear:'Clear',restore:'Take out of the trash',purge:'Delete forever',emptyTrash:'Empty the trash',move:'Folder…',
 edit:'Edit',who:'Speaker',remove:'Delete',askEdit:'Correct the words',askRemove:'Delete this turn from the text?',newSpeaker:'New speaker',earlier:'Earlier texts…',edited:'corrected',original:'as recognised',bringBack:'Earlier text is back. The one you had is in the same list.',
 nothing:'Nothing found.',noneHere:'Nothing here.',more:'more',unread:'Could not read:',failedSome:'Not done for:',inTitle:'title',inNotes:'notes',inEcho:'repeated from the loudspeakers',
-md:'Markdown (.md)',txt:'Text (.txt)',docx:'Word (.docx)',srt:'Subtitles (.srt)',ogg:'Sound (.ogg)'},
+md:'Markdown (.md)',txt:'Text (.txt)',docx:'Word (.docx)',srt:'Subtitles (.srt)',ogg:'Sound (.ogg)','minutes.docx':'Word (.docx)','minutes.md':'Markdown (.md)','minutes.txt':'Text (.txt)',
+makingMinutes:'Creating the minutes',transcript:'Transcript',minutes:'Minutes',drawUp:'Create minutes',drawAgain:'Create again',aboutMinutes:'A summary, decisions, action items and open questions, drawn up from the transcript by a language model on this computer. Check them: a model can miss things or get them wrong.',
+noMinutes:'The minutes were not created.',outdated:'The transcript was changed after these minutes were created.',askMinutes:'These minutes have corrections. Create new ones? The corrected ones stay among the earlier ones.',earlierMinutes:'Earlier minutes…',backMinutes:'Earlier minutes are back. The ones you had are in the same list.',
+summary:'Summary',decisions:'Decisions',tasks:'Action items',questions:'Open questions',task:'Task',owner:'Owner',due:'Due',add:'Add',nothingDecided:'No decisions, action items or open questions were found.',formOpen:'Save or cancel your changes to the minutes first.',asMade:'as created'},
 ru:{record:'Записать',stop:'Остановить',title:'Название встречи',mic:'Мой микрофон',import:'Открыть запись',system:'Звук компьютера',microphone:'Микрофон',cancel:'Отмена',
 empty:'Встреч пока нет. Нажмите «Записать» перед разговором: звук компьютера и ваш микрофон сохранятся на этом компьютере, а после остановки превратятся в текст.',pick:'Выберите встречу слева.',
 importing:'Копируется',recording:'Идёт запись',recorded:'Без текста',queued:'В очереди',processing:'Распознаётся',done:'Готово',failed:'Не получилось',again:'Распознать заново',make:'Распознать',rename:'Переименовать',copy:'Скопировать текст',saveAs:'Сохранить как…',
@@ -101,10 +109,13 @@ askName:'Кто это?',me:'Я',speaker:'Говорящий',unknown:'Неиз�
 files:'Открыть файлы',sound:'звук',text:'текст',today:'Сегодня',yesterday:'Вчера',notes:'Заметки',saving:'Сохраняется…',saved:'Сохранено',unsaved:'Заметки ещё не сохранены.',stays:'Заметки не удалось сохранить. Скопируйте их и закройте окно ещё раз.',askAgain:'В этом тексте есть правки. Распознать заново? Правленый текст останется среди прежних.',selected:'Отмечено',clear:'Снять',restore:'Вернуть из корзины',purge:'Удалить навсегда',emptyTrash:'Очистить корзину',move:'Папка…',
 edit:'Исправить',who:'Кто говорит',remove:'Удалить',askEdit:'Исправьте слова',askRemove:'Удалить эту реплику из текста?',newSpeaker:'Новый говорящий',earlier:'Прежние тексты…',edited:'с правками',original:'как распознано',bringBack:'Прежний текст возвращён. Тот, что был, остался в этом же списке.',
 nothing:'Ничего не найдено.',noneHere:'Здесь пусто.',more:'ещё',unread:'Не удалось прочитать:',failedSome:'Не получилось для:',inTitle:'название',inNotes:'заметки',inEcho:'повтор из колонок',
-md:'Markdown (.md)',txt:'Текст (.txt)',docx:'Word (.docx)',srt:'Субтитры (.srt)',ogg:'Звук (.ogg)'}};
+md:'Markdown (.md)',txt:'Текст (.txt)',docx:'Word (.docx)',srt:'Субтитры (.srt)',ogg:'Звук (.ogg)','minutes.docx':'Word (.docx)','minutes.md':'Markdown (.md)','minutes.txt':'Текст (.txt)',
+makingMinutes:'Составляется протокол',transcript:'Текст',minutes:'Протокол',drawUp:'Составить протокол',drawAgain:'Составить заново',aboutMinutes:'Краткое содержание, решения, задачи и открытые вопросы. Их составляет по тексту языковая модель на этом компьютере. Проверьте результат: модель может что-то пропустить или понять неверно.',
+noMinutes:'Протокол не составлен.',outdated:'После составления протокола текст изменился.',askMinutes:'В протоколе есть правки. Составить заново? Правленый протокол останется среди прежних.',earlierMinutes:'Прежние протоколы…',backMinutes:'Прежний протокол возвращён. Тот, что был, остался в этом же списке.',
+summary:'Краткое содержание',decisions:'Решения',tasks:'Задачи',questions:'Открытые вопросы',task:'Что сделать',owner:'Кто',due:'Срок',add:'Добавить',nothingDecided:'Решений, задач и открытых вопросов не найдено.',formOpen:'Сначала сохраните или отмените правки протокола.',asMade:'как составлен'}};
 const $=id=>document.getElementById(id),secret=location.hash.slice(1);
 const keep=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch{return null}};
-let lang=keep('lang')==='ru'?'ru':'en',status={recording:null,transcribing:null,revision:0},library={revision:-1,meetings:[]},open=null,shown='',listed='',headed='';
+let lang=keep('lang')==='ru'?'ru':'en',status={recording:null,working:null,waiting:[],revision:0},library={revision:-1,meetings:[]},open=null,shown='',listed='',headed='';
 let folder='all',query='',answer=null,jump=null;const marked=new Set();
 const t=k=>T[lang][k]??k;
 const hms=s=>{s=Math.floor(s);return [s/3600|0,String((s%3600)/60|0).padStart(2,'0'),String(s%60).padStart(2,'0')].join(':')};
@@ -122,7 +133,9 @@ function question(text,yes,value,long){return new Promise(done=>{$('ask-text').t
   const d=$('ask');d.returnValue='no';d.onclose=()=>done(d.returnValue==='yes'?(plain?true:input.value.trim()):null);d.showModal();if(!plain)long?input.focus():input.select()})}
 $('ask-input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('ask').close('yes')}});
 function name(names,s){return names[s]||(s==='me'?t('me'):s==='?'?t('unknown'):t('speaker')+' '+s)}
-function stateText(m){const now=status.transcribing;return now&&now.id===m.id?t(now.stage)+' '+Math.round(now.progress*100)+' %':t(m.state)}
+const working=m=>status.working?.id===m.id?status.working:null,inWork=m=>!!working(m)||status.waiting.includes(m.id);
+function stageText(now){const stage=now.stage==='minutes'?'makingMinutes':now.stage;return t(stage)+(now.progress?' '+Math.round(now.progress*100)+' %':'')}
+function stateText(m){const now=working(m);return now?stageText(now):inWork(m)?t('queued'):t(m.state)}
 function drawHeader(){const r=status.recording;$('record').textContent=r?'■ '+t('stop'):'● '+t('record');$('record').classList.toggle('on',!!r);
   $('title').hidden=$('mic-label').hidden=!!r;$('clock').hidden=!r;if(r)$('clock').textContent=hms(r.seconds);
   for(const k of ['system','microphone']){const m=$('m-'+k),d=r&&r[k],off=k==='microphone'&&!$('mic').checked;m.hidden=!r||off;if(!d)continue;m.classList.toggle('bad',!!d.problem);m.firstChild.textContent=d.problem||t(k);m.title=d.problem||'';m.querySelector('b').style.width=Math.min(100,Math.sqrt(d.level)*100)+'%'}}
@@ -147,7 +160,7 @@ function drawList(){for(const id of marked)if(!library.meetings.some(m=>m.id===i
     const row=el('div',null,{className:'item'}),box=el('input',null,{type:'checkbox',checked:marked.has(m.id)}),b=el('button',null,{type:'button'});for(const e of [box,b])e.dataset.id=m.id;box.dataset.kind='box';b.dataset.kind='open';
     box.setAttribute('aria-label',m.title);box.onchange=()=>{box.checked?marked.add(m.id):marked.delete(m.id);draw()};b.setAttribute('aria-current',m.id===open);
     b.append(highlight(m.title,el('strong')),el('small',[new Date(m.started).toLocaleString(lang,{dateStyle:'medium',timeStyle:'short'}),m.seconds?hms(m.seconds):'',stateText(m),folder==='all'?m.folder:''].filter(Boolean).join(' · ')));b.onclick=()=>{select(m.id);draw()};row.append(box,b);rows.push(row);
-    const f=found.get(m.id);for(const p of f?.places||[]){if(p.part==='title')continue;const place=el('button',null,{type:'button',className:'place'});place.append((p.part==='notes'?t('inNotes'):hms(p.start)+(p.part==='echo'?' · '+t('inEcho'):''))+' ');highlight(p.text,place);place.onclick=()=>{select(m.id);jump=p;shown='';draw()};rows.push(place)}
+    const f=found.get(m.id);for(const p of f?.places||[]){if(p.part==='title')continue;const place=el('button',null,{type:'button',className:'place'});place.append((p.part==='notes'?t('inNotes'):p.part==='minutes'?t('minutes').toLowerCase():hms(p.start)+(p.part==='echo'?' · '+t('inEcho'):''))+' ');highlight(p.text,place);place.onclick=()=>{select(m.id);jump=p;shown='';draw()};rows.push(place)}
     if(f&&f.total>f.places.length)rows.push(el('span',t('more')+' '+(f.total-f.places.length),{className:'place'}))}
   if(!list.length&&library.meetings.length)rows.push(el('p',t(answer?'nothing':'noneHere'),{className:'soft'}));
   for(const u of answer?.unread||[])rows.push(el('p',t('unread')+' '+u,{className:'note'}));
@@ -168,7 +181,7 @@ function drawBulk(){const trash=folder==='trash',ids=[...marked],b=$('bulk'),her
 // `known` is what the program has on disk, `draft` what it has not confirmed yet.
 // `sent` went out without an answer, so it may be on disk or not.
 const known=new Map(),draft=new Map(),sent=new Map();let noted=null,timer=0,saving=Promise.resolve();
-function loadNotes(m){const box=$('notes');$('notes-box').hidden=!m||m.damaged||m.state==='importing'||(!!m.deleted&&!m.notes);if(!m)return;box.readOnly=!!m.deleted;
+function loadNotes(m){const box=$('notes');$('notes-box').hidden=!m||tab!=='notes';if(!m)return;box.readOnly=!!m.deleted;
   if(noted===m.id&&document.activeElement===box)return;if(noted!==m.id)$('notes-state').textContent=draft.has(m.id)?t('unsaved'):'';
   noted=m.id;if(!draft.has(m.id))known.set(m.id,m.notes);const text=draft.get(m.id)??m.notes;if(box.value!==text)box.value=text}
 async function store(id){const text=draft.get(id),say=x=>{if(noted===id)$('notes-state').textContent=x};if(text===undefined)return;
@@ -180,13 +193,49 @@ function flush(){clearTimeout(timer);timer=0;return saving=saving.then(async()=>
 async function notesStored(ids){await flush();if(ids.some(id=>draft.has(id)))throw new Error(t('unsaved'))}
 $('notes').oninput=()=>{draft.set(noted,$('notes').value);$('notes-state').textContent=t('saving');clearTimeout(timer);timer=setTimeout(flush,700)};$('notes').onblur=()=>{if(timer)flush()};
 // The window is being closed. It stays open if something typed could not be stored.
-async function closing(){await flush();if(!draft.size)window.ipc.postMessage('saved');else toast(t('stays'))}
+async function closing(){if($('form').open)return toast(t('formOpen'));await flush();if(!draft.size)window.ipc.postMessage('saved');else toast(t('stays'))}
 // The buttons of the previous meeting must not outlive the choice.
-function select(id){if(open===id)return;if(timer)flush();open=id;shown='';jump=null;$('card').replaceChildren();$('text').replaceChildren();$('notes-box').hidden=true}
-async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=status.transcribing;
+function select(id){if(open===id)return;if(timer)flush();open=id;shown='';jump=null;$('card').replaceChildren();$('text').replaceChildren();$('notes-box').hidden=$('minutes').hidden=$('tabs').hidden=true}
+// What the meeting has to show: one part at a time.
+let tab='text';
+function drawTabs(m){const list=!m||m.damaged||m.state==='importing'?[]:['text',...(m.has_text?['minutes']:[]),...(m.deleted&&!m.notes?[]:['notes'])];if(!list.includes(tab))tab='text';$('tabs').hidden=!list.length;$('text').hidden=tab!=='text';$('minutes').hidden=tab!=='minutes';
+  const key=JSON.stringify([lang,list,tab,!!m?.notes]);if($('tabs').dataset.key===key)return;$('tabs').dataset.key=key;const had=$('tabs').contains(document.activeElement);
+  $('tabs').replaceChildren(...list.map(k=>el('button',t(k==='text'?'transcript':k)+(k==='notes'&&m.notes?' •':''),{type:'button',role:'tab',ariaSelected:String(k===tab),tabIndex:k===tab?0:-1,onclick:()=>{tab=k;draw()},
+    onkeydown:e=>{const step={ArrowRight:1,ArrowLeft:-1}[e.key];if(step){tab=list[(list.indexOf(k)+step+list.length)%list.length];draw()}}})));if(had)$('tabs').querySelector('[aria-selected=true]')?.focus()}
+function earlierList(list,title,original,done,m,version){const s=el('select',null,{onchange:act(async()=>{const v=s.value;s.value='';await api('bring-back',{id:m.id,version,name:v});toast(t(done))})});s.setAttribute('aria-label',t(title));
+  s.append(el('option',t(title),{value:''}),...list.map(e=>el('option',e.name.replace(/^[a-z]+-(....)(..)(..)-(..)(..)(..)(-\d+)\.json$/,'$1-$2-$3 $4:$5:$6$7').replace(/-0*(\d+)$/,(_,n)=>+n?' ('+(+n+1)+')':'')+' · '+t(e.edited?'edited':original),{value:e.name})));return s}
+// The turn a point comes from, if the text still has exactly one that starts there.
+function place(start,turns){const found=turns.map((x,i)=>x.start===start?i:-1).filter(i=>i>=0);if(start==null||found.length!==1)return [];
+  return [el('button',hms(start),{type:'button',className:'at',onclick:()=>{jump={part:'turns',index:found[0]};draw()}})]}
+function drawMinutes(m,d,fixed){const x=d.minutes,turns=d.transcript?.turns||[],box=[],row=el('div',null,{className:'row'}),add=(k,f)=>row.append(el('button',t(k),{type:'button',onclick:act(f)}));
+  const old=d.earlier.filter(e=>e.name.startsWith('minutes-')),make=async()=>{if(!x?.edited||await ask(t('askMinutes'),t('drawAgain')))await api('draw-up',{id:m.id})};
+  if(m.no_minutes)box.push(el('p',t('noMinutes')+' '+m.no_minutes,{className:'note'}));if(x?.problem)box.push(el('p',x.problem,{className:'note'}));if(x?.outdated)box.push(el('p',t('outdated'),{className:'note'}));
+  if(!x||x.problem)box.push(el('p',t('aboutMinutes'),{className:'soft'}));
+  else{add('copy',async()=>{await navigator.clipboard.writeText(await (await exported([m.id],'minutes.txt')).text());toast(t('copied'))});row.append(formats(['minutes.docx','minutes.md','minutes.txt'],k=>download([m.id],k)));if(!fixed)add('edit',()=>correct(m,x,d.transcript))}
+  if(!fixed&&d.transcript)add(x?'drawAgain':'drawUp',make);if(!fixed&&old.length)row.append(earlierList(old,'earlierMinutes','asMade','backMinutes',m,x?.version??''));if(row.children.length)box.push(row);
+  if(x&&!x.problem){if(x.edited)box.push(el('p',t('edited'),{className:'soft'}));if(x.summary)box.push(el('h2',t('summary')),el('p',x.summary));
+    const points=k=>{if(!x[k].length)return;const list=el('ol');list.append(...x[k].map(p=>{const li=el('li',p.text);li.append(...place(p.start,turns));return li}));box.push(el('h2',t(k)),list)};points('decisions');
+    if(x.tasks.length){const table=el('table'),head=el('tr'),wide=el('div',null,{className:'wide'});head.append(...['task','owner','due'].map(k=>el('th',t(k),{scope:'col'})));table.append(head,...x.tasks.map((p,i)=>{const line=el('tr'),what=el('td',p.text);what.append(...place(p.start,turns));line.append(what,el('td',x.owners[lang][i]),el('td',p.due));return line}));wide.append(table);box.push(el('h2',t('tasks')),wide)}
+    points('questions');if(!x.decisions.length&&!x.tasks.length&&!x.questions.length)box.push(el('p',t('nothingDecided'),{className:'soft'}))}
+  $('minutes').replaceChildren(...box)}
+// Corrections are made in a window of their own, so nothing redraws under the hands.
+function correct(m,x,transcript){const body=$('form-body'),parts={},field=(tag,value,label,c='')=>{const e=el(tag,null,{value:value||'',className:c,maxLength:5000});e.setAttribute('aria-label',t(label));return e};
+  const summary=field('textarea',x.summary,'summary');summary.rows=5;summary.maxLength=50000;const all=[el('h2',t('summary')),summary];
+  $('people').replaceChildren(...new Set([...Object.values(transcript?.names||{}),...x.owners[lang].filter(Boolean)]).values().map(n=>el('option',null,{value:n})));
+  for(const k of ['decisions','tasks','questions']){const box=el('div'),rows=parts[k]=[];const line=(p={},owner='')=>{const row=el('div',null,{className:'line'}),what=field('textarea',p.text,k==='tasks'?'task':k),entry={p,owner,what};what.rows=k==='tasks'?2:1;row.append(what);
+      if(k==='tasks'){entry.who=field('input',owner,'owner','name');entry.who.setAttribute('list','people');entry.who.placeholder=t('owner');entry.due=field('input',p.due,'due','name');entry.due.placeholder=t('due');row.append(entry.who,entry.due)}
+      row.append(el('button','×',{type:'button',ariaLabel:t('remove'),onclick:()=>{rows.splice(rows.indexOf(entry),1);row.remove()}}));rows.push(entry);box.append(row);return what};
+    x[k].forEach((p,i)=>line(p,k==='tasks'?x.owners[lang][i]:''));all.push(el('h2',t(k)),box,el('button','+ '+t('add'),{type:'button',className:'plain',onclick:()=>line().focus()}))}
+  body.replaceChildren(...all);$('form-why').hidden=true;$('form-yes').disabled=false;const d=$('form');d.oncancel=e=>e.preventDefault();$('form-no').onclick=()=>d.close();
+  $('form-yes').onclick=async()=>{const point=e=>({text:e.what.value,start:e.p.start??null}),minutes={summary:summary.value,decisions:parts.decisions.map(point),questions:parts.questions.map(point),
+      // A name that was not touched stays tied to its speaker.
+      tasks:parts.tasks.map(e=>({...point(e),due:e.due.value,...(e.who.value===e.owner?{who:e.p.who||'',speaker:e.p.speaker||''}:{who:e.who.value,speaker:''})}))};
+    $('form-yes').disabled=true;try{await api('minutes',{id:m.id,version:x.version,minutes});d.close()}catch(e){$('form-why').textContent=e.message;$('form-why').hidden=false}$('form-yes').disabled=false;refresh()};
+  d.showModal();summary.focus()}
+async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&working(m);if(jump)tab=['notes','minutes'].includes(jump.part)?jump.part:'text';drawTabs(m);
   if(!m){const k=lang+!!library.meetings.length;if(shown!==k){shown=k;loadNotes(null);$('text').replaceChildren();$('card').replaceChildren(el('p',t(library.meetings.length?'pick':'empty')))}return}
-  const busy=['processing','queued','importing'].includes(m.state),{notes,sound,text:_,...rest}=m,key=JSON.stringify([lang,rest]);loadNotes(m);
-  if(shown!==key){const {transcript,version,earlier,problem}=await api('meeting/'+m.id);if(open!==m.id)return;const names=transcript?.names||{},trash=!!m.deleted,fixed=busy||trash;
+  const busy=['processing','queued','importing'].includes(m.state)||inWork(m),{notes,sound,text:_,...rest}=m,key=JSON.stringify([lang,busy,rest]);loadNotes(m);
+  if(shown!==key){const d=await api('meeting/'+m.id),{transcript,version,problem}=d,earlier=d.earlier.filter(e=>e.name.startsWith('text-'));if(open!==m.id)return;const names=transcript?.names||{},trash=!!m.deleted,fixed=busy||trash;
     const box=[el('h1',m.title),el('div',[new Date(m.started).toLocaleString(lang,{dateStyle:'long',timeStyle:'short'}),m.seconds?hms(m.seconds):'',m.folder,transcript?.edited?t('edited'):''].filter(Boolean).join(' · '),{className:'soft'})];
     for(const w of m.warnings||[])box.push(el('p',w,{className:'note'}));
     if(problem)box.push(el('p',problem,{className:'note'}));
@@ -200,8 +249,7 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=stat
       const list=[...(transcript?['docx','md','txt','srt']:[]),...(m.has_listen?['ogg']:[])];if(list.length)row.append(formats(list,k=>download([m.id],k)));
       if(!busy&&m.state!=='recording'){if(m.has_source)add(m.has_text?'again':'make',async()=>{if(version==='unread')throw new Error(problem);if(!transcript?.edited||await ask(t('askAgain'),t('again')))await api('transcribe',{id:m.id})});
         add('rename',async()=>{const v=await ask(t('title'),t('ok'),m.title);if(v)await api('rename',{id:m.id,title:v})});add('move',()=>move([m.id],m.folder));
-        if(earlier.length){const s=el('select',null,{onchange:act(async()=>{const v=s.value;s.value='';await api('bring-back',{id:m.id,version,name:v});toast(t('bringBack'))})});s.setAttribute('aria-label',t('earlier'));
-          s.append(el('option',t('earlier'),{value:''}),...earlier.map(e=>el('option',e.name.replace(/^text-(....)(..)(..)-(..)(..)(..)(-\d+)\.json$/,'$1-$2-$3 $4:$5:$6$7').replace(/-0*(\d+)$/,(_,n)=>+n?' ('+(+n+1)+')':'')+' · '+t(e.edited?'edited':'original'),{value:e.name})));row.append(s)}
+        if(earlier.length)row.append(earlierList(earlier,'earlier','original','bringBack',m,version));
         if(m.has_audio)add('delAudio',async()=>{if(await ask(m.title+'\n\n'+t('askAudio'),t('delete')))await api('delete-audio',{id:m.id})},'danger');
         add('del',async()=>{await notesStored([m.id]);await many('trash',[m.id]);select(null)})}}
     box.push(row);let audio,playing=false;
@@ -218,9 +266,9 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=stat
         tool('remove',async()=>{if(await ask(t('askRemove')+'\n\n'+turn.text,t('remove')))await change(index,'remove')});body.append(tools)}
       into(line)}};const said=[];lines(transcript?.turns||[],'turns',line=>said.push(line));
     if(transcript?.echo?.length){const more=el('details');more.append(el('summary',t('echo')+' '+transcript.echo.length));lines(transcript.echo,'echo',line=>more.append(line));said.push(more)}
-    const top=$('main').scrollTop;$('card').replaceChildren(...box);if(playing)audio.play().catch(()=>{});$('text').replaceChildren(...said);if($('main').dataset.id===m.id)$('main').scrollTop=top;else $('main').scrollTop=0;$('main').dataset.id=m.id;shown=version==='unread'?'':key}
-  if(jump){const p=jump;jump=null;if(p.part==='notes')$('notes').focus();else{const line=$('text').querySelector(`[data-at="${p.part+p.index}"]`);if(line){line.closest('details')?.setAttribute('open','');line.classList.add('hit');line.scrollIntoView({block:'center'})}}}
-  if(busy&&$('stage')){const mine=now&&now.id===m.id;$('stage').textContent=mine?t(now.stage):t(m.state);if(mine)$('bar').value=now.progress;else $('bar').removeAttribute('value')}}
+    const top=$('main').scrollTop;$('card').replaceChildren(...box);if(playing)audio.play().catch(()=>{});$('text').replaceChildren(...said);drawMinutes(m,d,fixed);if($('main').dataset.id===m.id)$('main').scrollTop=top;else $('main').scrollTop=0;$('main').dataset.id=m.id;shown=version==='unread'?'':key}
+  if(jump){const p=jump;jump=null;if(p.part==='notes')$('notes').focus();else if(p.part!=='minutes'){const line=$('text').querySelector(`[data-at="${p.part+p.index}"]`);if(line){line.closest('details')?.setAttribute('open','');line.classList.add('hit');line.scrollIntoView({block:'center'})}}}
+  if(busy&&$('stage')){$('stage').textContent=stateText(m);if(now?.progress)$('bar').value=now.progress;else $('bar').removeAttribute('value')}}
 function draw(){drawHeader();drawFolders();drawList();return drawMain()}
 // The state is asked often and is small. The list is read again only after a change.
 let refreshing=null,again=false;function refresh(){if(refreshing){again=true;return refreshing}return refreshing=(async()=>{try{do{again=false;try{status=await api('status');if(status.revision!==library.revision){library=await api('library');if(query)await search(false)}await draw()}catch(e){toast(e instanceof TypeError?t('lost'):e.message)}}while(again)}finally{refreshing=null}})()}
