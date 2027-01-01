@@ -79,7 +79,8 @@ test("the exported transcript follows the language of the panel", () => {
 });
 
 test("fixed words of a page are replaced and the spacing around tags is kept", () => {
-  const nodes = [{ data: "\n  Only a " }, { data: "ws://" }, { data: " address on localhost is allowed. A change applies to the next meeting.\n" }];
+  const speech = { data: "Microphone", parentElement: { closest: (selector) => selector === ".line-text" } };
+  const nodes = [speech, { data: "\n  Only a " }, { data: "ws://" }, { data: " address on localhost is allowed. A change applies to the next meeting.\n" }];
   const attributes = { "aria-label": "Microphone" };
   const button = { getAttribute: (key) => attributes[key], setAttribute: (key, value) => { attributes[key] = value; } };
   const page = {
@@ -88,11 +89,12 @@ test("fixed words of a page are replaced and the spacing around tags is kept", (
     querySelectorAll: (selector) => (selector === "[aria-label]" ? [button] : []),
   };
   translatePage(page);
-  assert.equal(nodes[0].data, "\n  Only a ");
+  assert.equal(nodes[1].data, "\n  Only a ");
   setLanguage("ru");
   translatePage(page);
   setLanguage("en");
-  assert.equal(nodes.map((node) => node.data).join(""), " Разрешён только адрес ws:// на localhost. Изменение применяется к следующей встрече. ");
+  assert.equal(nodes.slice(1).map((node) => node.data).join(""), " Разрешён только адрес ws:// на localhost. Изменение применяется к следующей встрече. ");
+  assert.equal(speech.data, "Microphone", "what was said is not translated");
   assert.equal(page.documentElement.lang, "ru");
   assert.equal(attributes["aria-label"], "Микрофон");
 });

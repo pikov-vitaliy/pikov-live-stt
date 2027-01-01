@@ -787,6 +787,12 @@ test("the panel speaks the saved language and its button switches it", async () 
     assert.equal(harness.elements.get("status").textContent, "Распознаю звук вкладки на этом компьютере.");
     const button = harness.elements.get("languageButton");
     assert.equal(button.textContent, "English");
+    assert.equal(button.disabled, true, "one meeting is written in one language");
+    harness.panelMessageHandler()({ target: "ui", type: "file-status", status: { attached: true, error: null } });
+    harness.panelMessageHandler()({ target: "ui", type: "session-state", snapshot: { state: "idle", status: "", lastData: null } });
+    assert.equal(button.disabled, true, "a reload would drop the linked file");
+    harness.panelMessageHandler()({ target: "ui", type: "file-released" });
+    assert.equal(button.disabled, false);
     await button.trigger("click");
     assert.equal(harness.localStorage.language, "en");
     setLanguage("en");

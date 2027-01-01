@@ -221,7 +221,7 @@ const RUSSIAN = {
         "Локальный сервер распознавания отключился.",
     "The local transcription server sent an invalid response.":
         "Локальный сервер распознавания прислал неверный ответ.",
-    "The meeting ended before it was stopped, for example because the browser closed. Open it to read it and save it as":
+    "The recording was interrupted, for example because the browser closed. Open the transcript to read it and save it as":
         "Встреча прервалась, не дойдя до штатной остановки – например, браузер закрылся. Откройте, чтобы прочитать и сохранить в",
     "The microphone is not recorded. Only the other participants will be in the transcript.":
         "Микрофон не записывается – в стенограмму попадут только участники.",
@@ -360,6 +360,9 @@ export function translatePage(page) {
     page.documentElement.lang = "ru";
     const walker = page.createTreeWalker(page.documentElement, 4 /* text */);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.parentElement?.closest(".line-text")) {
+            continue; // What was said stays as it was said.
+        }
         const words = node.data.replace(/\s+/g, " ").trim();
         if (words) {
             const [before, after] = [/^\s/.test(node.data) ? " " : "", /\s$/.test(node.data) ? " " : ""];

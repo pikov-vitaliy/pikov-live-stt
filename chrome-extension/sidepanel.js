@@ -175,6 +175,9 @@ function updateControls() {
     const live = isCapturing() || isPaused();
     stopButton.disabled = !live || sessionState === "stopping";
     websocketUrlInput.disabled = live;
+    // Switching reloads the panel, which would drop its link to the live file,
+    // and one meeting must be written in one language.
+    languageButton.disabled = live || Boolean(fileHandle) || offscreenWritesFile;
 
     // Pause and Resume share one place: exactly one of them is shown.
     pauseButton.hidden = isPaused();
