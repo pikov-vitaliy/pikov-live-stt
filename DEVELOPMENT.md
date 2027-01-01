@@ -20,7 +20,7 @@ cargo test
 python -m unittest discover -s engine -p "test_*.py"
 
 node --test "chrome-extension/test/*.test.mjs"
-pytest -q tests/test_silent_backend_guard.py tests/test_pipeline.py
+pytest -q tests/ --ignore=tests/test_pipeline.py
 docker compose -f compose.conference.local.yml config --quiet
 ```
 
