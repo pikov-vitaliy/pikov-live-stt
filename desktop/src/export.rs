@@ -186,6 +186,10 @@ fn escape(text: &str) -> String {
     out
 }
 
+fn lines(text: &str) -> String {
+    text.split('\n').map(escape).collect::<Vec<_>>().join(r#"</w:t><w:br/><w:t xml:space="preserve">"#)
+}
+
 pub fn paragraph(style: &str, runs: &[(&str, bool)]) -> String {
     let mut text = String::from("<w:p>");
     if !style.is_empty() {
@@ -193,7 +197,7 @@ pub fn paragraph(style: &str, runs: &[(&str, bool)]) -> String {
     }
     for (run, bold) in runs {
         let bold = if *bold { "<w:rPr><w:b/></w:rPr>" } else { "" };
-        text += &format!(r#"<w:r>{bold}<w:t xml:space="preserve">{}</w:t></w:r>"#, escape(run));
+        text += &format!(r#"<w:r>{bold}<w:t xml:space="preserve">{}</w:t></w:r>"#, lines(run));
     }
     text + "</w:p>"
 }

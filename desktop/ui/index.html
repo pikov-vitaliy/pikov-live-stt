@@ -195,7 +195,7 @@ $('notes').oninput=()=>{draft.set(noted,$('notes').value);$('notes-state').textC
 // The window is being closed. It stays open if something typed could not be stored.
 async function closing(){if($('form').open)return toast(t('formOpen'));await flush();if(!draft.size)window.ipc.postMessage('saved');else toast(t('stays'))}
 // The buttons of the previous meeting must not outlive the choice.
-function select(id){if(open===id)return;if(timer)flush();open=id;shown='';jump=null;$('card').replaceChildren();$('text').replaceChildren();$('notes-box').hidden=$('minutes').hidden=$('tabs').hidden=true}
+function select(id){if(open===id)return;if(timer)flush();open=id;shown='';jump=null;$('card').replaceChildren();$('text').replaceChildren();$('minutes').replaceChildren();$('notes-box').hidden=$('minutes').hidden=$('tabs').hidden=true}
 // What the meeting has to show: one part at a time.
 let tab='text';
 function drawTabs(m){const list=!m||m.damaged||m.state==='importing'?[]:['text',...(m.has_text?['minutes']:[]),...(m.deleted&&!m.notes?[]:['notes'])];if(!list.includes(tab))tab='text';$('tabs').hidden=!list.length;$('text').hidden=tab!=='text';$('minutes').hidden=tab!=='minutes';
@@ -230,7 +230,7 @@ function correct(m,x,transcript){const body=$('form-body'),parts={},field=(tag,v
   $('form-yes').onclick=async()=>{const point=e=>({text:e.what.value,start:e.p.start??null}),minutes={summary:summary.value,decisions:parts.decisions.map(point),questions:parts.questions.map(point),
       // A name that was not touched stays tied to its speaker.
       tasks:parts.tasks.map(e=>({...point(e),due:e.due.value,...(e.who.value===e.owner?{who:e.p.who||'',speaker:e.p.speaker||''}:{who:e.who.value,speaker:''})}))};
-    $('form-yes').disabled=true;try{await api('minutes',{id:m.id,version:x.version,minutes});d.close()}catch(e){$('form-why').textContent=e.message;$('form-why').hidden=false}$('form-yes').disabled=false;refresh()};
+    $('form-yes').disabled=body.inert=true;try{await api('minutes',{id:m.id,version:x.version,minutes});d.close()}catch(e){$('form-why').textContent=e.message;$('form-why').hidden=false}$('form-yes').disabled=body.inert=false;refresh()};
   d.showModal();summary.focus()}
 async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&working(m);if(jump)tab=['notes','minutes'].includes(jump.part)?jump.part:'text';drawTabs(m);
   if(!m){const k=lang+!!library.meetings.length;if(shown!==k){shown=k;loadNotes(null);$('text').replaceChildren();$('card').replaceChildren(el('p',t(library.meetings.length?'pick':'empty')))}return}

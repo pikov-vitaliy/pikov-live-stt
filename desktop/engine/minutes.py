@@ -108,6 +108,12 @@ def stems(text):
     return {word if word.isdigit() else word[: max(3, min(5, len(word) - 2))] for word in words if len(word) > 2 or word.isdigit()}
 
 
+def line(text):
+    """A point of a list has no full stop at the end, whatever the model prefers."""
+    text = " ".join(text.split())
+    return text[:-1] if text.endswith(".") and not text.endswith("..") else text
+
+
 def near(turns, number):
     return " ".join(turn["text"] for turn in turns[max(0, number - 1 - NEAR) : number + NEAR])
 
@@ -119,6 +125,17 @@ def check_due(due, said):
     return due if wanted and wanted <= stems(said) else ""
 
 
+def fits(value, schema):
+    """Whether an answer has the shape it was asked for."""
+    if schema["type"] == "object":
+        return isinstance(value, dict) and all(
+            key in value and fits(value[key], schema["properties"][key]) for key in schema["required"]
+        )
+    if schema["type"] == "array":
+        return isinstance(value, list) and all(fits(item, schema["items"]) for item in value)
+    return type(value) is {"string": str, "integer": int}[schema["type"]]
+
+
 def check_who(who, turns, names, said):
     """(speaker, name): a speaker of this meeting, or a name that was said there."""
     who = who.strip()
@@ -126,7 +143,8 @@ def check_who(who, turns, names, said):
     for speaker in speakers:
         if who.upper().split(" ")[0] == label(speaker) or who and who == names.get(speaker):
             return speaker, ""
-    return "", who if stems(who) and stems(who) <= stems(said) else ""
+    exactly = who and re.search(rf"(?<!\w){re.escape(who)}(?!\w)", said, re.IGNORECASE)
+    return "", who if exactly or stems(who) and stems(who) <= stems(said) else ""
 
 
 class Model:
@@ -134,14 +152,14 @@ class Model:
         self.server, self.name = server.rstrip("/"), name
         self.openai = self.server.endswith("/v1")
 
-    def send(self, path, body=None):
+    def send(self, path, body=None, timeout=900):
         request = urllib.request.Request(
             self.server + path, body and json.dumps(body).encode(), {"Content-Type": "application/json"}
         )
         # The server is on this computer: a proxy would only get in the way.
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
-            with opener.open(request, timeout=900) as answer:
+            with opener.open(request, timeout=timeout) as answer:
                 return json.load(answer)
         except urllib.error.HTTPError as error:
             said = error.read(2000).decode("utf-8", "replace").strip()
@@ -175,7 +193,7 @@ class Model:
                 content = answer["message"]["content"]
             try:
                 found = json.loads(content)
-                if isinstance(found, dict) and all(key in found for key in schema["required"]):
+                if fits(found, schema):
                     return found
             except (ValueError, TypeError):
                 pass
@@ -187,13 +205,9 @@ class Model:
             self.send("/api/generate", {"model": self.name, "keep_alive": 0})
 
 
-def unique(items):
-    """Without the ones that the repeated turns brought twice."""
-    kept = []
-    for item in items:
-        if not any(item["start"] == other["start"] and stems(item["text"]) & stems(other["text"]) for other in kept):
-            kept.append(item)
-    return kept
+def repeated(item, start, before):
+    """The turns both parts have may bring the same point twice."""
+    return any(other["start"] == start and stems(item["text"]) & stems(other["text"]) for other in before)
 
 
 def draw_up(transcript, model, progress):
@@ -219,23 +233,25 @@ def draw_up(transcript, model, progress):
         new = [item for item in found["tasks"] if item["turn"] in inside and item["text"].strip()]
         for key in [*found["dropped"], *(item["replaces"] for item in new)]:
             tasks.pop(key.strip().strip("[]"), None)
+        before = list(tasks.values())
         for item in new:
             start = turns[item["turn"] - 1]["start"]
-            # The turns both parts have may bring the same task twice.
-            if any(task["start"] == start and stems(task["text"]) & stems(item["text"]) for task in tasks.values()):
+            if repeated(item, start, before):
                 continue
             said = near(turns, item["turn"])
             speaker, who = check_who(item["who"], turns, names, said)
             count += 1
             tasks[f"T{count}"] = {
-                "text": item["text"].strip(), "speaker": speaker, "who": who, "due": check_due(item["due"], said),
+                "text": line(item["text"]), "speaker": speaker, "who": who, "due": check_due(item["due"], said),
                 "start": start, "said_who": item["who"],
             }
         for target, key in ((decisions, "decisions"), (questions, "questions")):
-            target += [
-                {"text": item["text"].strip(), "start": turns[item["turn"] - 1]["start"]}
+            points = [
+                {"text": line(item["text"]), "start": turns[item["turn"] - 1]["start"]}
                 for item in found[key] if item["turn"] in inside and item["text"].strip()
             ]
+            before = list(target)
+            target += [point for point in points if not repeated(point, point["start"], before)]
         summaries.append(found["summary"].strip())
     while len(summaries) > 1:
         # As many at a time as fit the model, until one is left.
@@ -244,15 +260,17 @@ def draw_up(transcript, model, progress):
         summaries[:last] = [model.ask(ask, "\n\n".join(summaries[:last]), SUMMARY)["summary"].strip()]
     for task in tasks.values():
         del task["said_who"]
-    return {"summary": summaries[0], "decisions": unique(decisions), "tasks": list(tasks.values()), "questions": unique(questions)}
+    return {"summary": summaries[0], "decisions": decisions, "tasks": list(tasks.values()), "questions": questions}
 
 
 def start_ollama(model):
     """Start the server if it is installed but not running. Returns what has to be stopped later."""
     try:
-        return model.send("/api/version") and None
+        return model.send("/api/version", timeout=5) and None
     except Problem:
         program = shutil.which("ollama")
+        # Windows looks in the current folder first; what lies there is not the installed one.
+        program = program if program and os.path.isabs(program) else None
         address = urllib.parse.urlsplit(model.server)
         if not program or address.hostname not in ("127.0.0.1", "localhost"):
             raise Problem(
@@ -263,10 +281,11 @@ def start_ollama(model):
         [program, "serve"], env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    for _ in range(60):
+    give_up = time.monotonic() + 30
+    while time.monotonic() < give_up:
         time.sleep(0.5)
         try:
-            model.send("/api/version")
+            model.send("/api/version", timeout=5)
             return started
         except Problem:
             if started.poll() is not None:
@@ -287,8 +306,10 @@ def main():
         report(stage="starting", progress=0)
         started = None if model.openai else start_ollama(model)
         if not options.folder:
-            if not model.openai:
-                model.send("/api/show", {"model": model.name})
+            if model.openai:
+                model.send("/models", timeout=5)
+            else:
+                model.send("/api/show", {"model": model.name}, timeout=30)
             return
         bytes_ = (options.folder / "transcript.json").read_bytes()
         found = draw_up(json.loads(bytes_), model, lambda share: report(stage="minutes", progress=share))

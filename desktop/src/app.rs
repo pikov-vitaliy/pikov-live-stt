@@ -391,7 +391,9 @@ impl App {
                 eprintln!("{id}: {error}");
             }
             work.current = None;
-            if result.is_ok() && self.settings.minutes_at_once {
+            // Minutes the user has corrected are replaced only when asked.
+            let free = || self.store.minutes(&id).is_ok_and(|minutes| minutes.is_none_or(|m| !m.edited));
+            if result.is_ok() && self.settings.minutes_at_once && free() {
                 self.queue_minutes(&mut work, &id);
             }
             self.store.announce();

@@ -17,6 +17,8 @@ const SHOWN: usize = 3;
 #[derive(Deserialize)]
 struct Words<'a> {
     #[serde(borrow, default)]
+    run: Cow<'a, str>,
+    #[serde(borrow, default)]
     names: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
     #[serde(borrow)]
     turns: Vec<Said<'a>>,
@@ -94,20 +96,24 @@ fn look(meeting: &Meeting, dir: &Path, words: &[String]) -> Result<Found, String
             }
         }
     };
+    let bytes = if meeting.has_text { std::fs::read(dir.join(TRANSCRIPT)).map_err(|e| e.to_string())? } else { vec![] };
+    let text: Option<Words> =
+        meeting.has_text.then(|| serde_json::from_slice(&bytes)).transpose().map_err(|e| e.to_string())?;
     check("title", 0, 0.0, "", &meeting.title);
     check("notes", 0, 0.0, "", &meeting.notes);
-    if let Some(Minutes { body, .. }) = read_json(&dir.join(MINUTES)).map_err(|e| e.to_string())? {
+    if let Some(Minutes { body, text_run, names, .. }) = read_json(&dir.join(MINUTES)).map_err(|e| e.to_string())? {
         check("minutes", 0, 0.0, "", &body.summary);
+        let same = text.as_ref().filter(|text| text.run == text_run);
         for task in &body.tasks {
-            check("minutes", 0, 0.0, &task.who, &format!("{} {}", task.text, task.due));
+            let now = same.and_then(|text| text.names.get(task.speaker.as_str())).map(|name| name.to_string());
+            let name = now.or_else(|| names.get(&task.speaker).cloned()).unwrap_or_default();
+            check("minutes", 0, 0.0, &format!("{} {name}", task.who), &format!("{} {}", task.text, task.due));
         }
         for point in body.decisions.iter().chain(&body.questions) {
             check("minutes", 0, 0.0, "", &point.text);
         }
     }
-    if meeting.has_text {
-        let bytes = std::fs::read(dir.join(TRANSCRIPT)).map_err(|e| e.to_string())?;
-        let text: Words = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    if let Some(text) = &text {
         for (part, turns) in [("turns", &text.turns), ("echo", &text.echo)] {
             for (index, turn) in turns.iter().enumerate() {
                 let name = text.names.get(&turn.speaker).map(|name| name.to_string());

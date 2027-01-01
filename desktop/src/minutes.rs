@@ -4,7 +4,7 @@
 use crate::export::{Exported, paragraph, safe_name, table, word_file};
 use crate::meetings::{Store, TRANSCRIPT, Transcript, default_name, keep_earlier, read_json, version, write_whole};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
 
@@ -80,13 +80,17 @@ impl Minutes {
         self.words != fingerprint(transcript)
     }
 
+    /// The names to use: those of the transcript, unless it is another one by now.
+    pub fn names<'a>(&'a self, transcript: Option<&'a Transcript>) -> &'a BTreeMap<String, String> {
+        let same = transcript.filter(|transcript| transcript.run == self.text_run);
+        same.map_or(&self.names, |transcript| &transcript.names)
+    }
+
     pub fn who(&self, task: &Task, transcript: Option<&Transcript>, russian: bool) -> String {
         if !task.who.is_empty() || task.speaker.is_empty() {
             return task.who.clone();
         }
-        let same = transcript.filter(|transcript| transcript.run == self.text_run);
-        let names = same.map_or(&self.names, |transcript| &transcript.names);
-        names.get(&task.speaker).cloned().unwrap_or_else(|| default_name(&task.speaker, russian))
+        self.names(transcript).get(&task.speaker).cloned().unwrap_or_else(|| default_name(&task.speaker, russian))
     }
 }
 
@@ -149,7 +153,7 @@ impl Store {
         body.summary = body.summary.trim().into();
         body.decisions.retain(|point| !point.text.is_empty());
         body.questions.retain(|point| !point.text.is_empty());
-        body.tasks.retain(|task| !task.text.is_empty());
+        body.tasks.retain(|task| [&task.text, &task.who, &task.due].iter().any(|field| !field.is_empty()));
         let mut minutes: Minutes = serde_json::from_slice(&bytes)?;
         if minutes.body == body {
             return Ok(());
@@ -206,9 +210,14 @@ pub fn export(store: &Store, id: &str, format: &str, russian: bool) -> crate::ap
         _ => day.to_string(),
     };
     let same = transcript.as_ref().filter(|transcript| transcript.run == minutes.text_run);
-    let names: Vec<&str> =
-        same.map_or(&minutes.names, |transcript| &transcript.names).values().map(String::as_str).collect();
-    let present = if names.is_empty() { String::new() } else { format!("{}: {}", words.present, names.join(", ")) };
+    // A list that leaves somebody out would be wrong, so it takes a name for everybody who spoke.
+    let names: Option<BTreeSet<&str>> = same.and_then(|transcript| {
+        transcript.turns.iter().map(|turn| transcript.names.get(&turn.speaker).map(String::as_str)).collect()
+    });
+    let present = match names {
+        Some(names) => format!("{}: {}", words.present, names.into_iter().collect::<Vec<_>>().join(", ")),
+        None => String::new(),
+    };
     let body = &minutes.body;
     let rows: Vec<[String; 3]> = body
         .tasks
@@ -355,6 +364,11 @@ mod tests {
         let text_seen = version(&fs::read(store.dir(&id).unwrap().join(TRANSCRIPT)).unwrap());
         store.name_speaker(&id, &text_seen, "2", "Boris").unwrap();
         assert_eq!(owners(&store, &id), ["Anna", "Boris", "Olga"]);
+        // Minutes that are put aside take the names along as well.
+        put(&store, &id, NEW_MINUTES, &made("2"));
+        store.publish_minutes(&id, "2").unwrap();
+        let aside = store.dir(&id).unwrap().join(&store.earlier(&id).unwrap()[0].name);
+        assert_eq!(read_json::<Minutes>(&aside).unwrap().unwrap().names["2"], "Boris");
         // The next text gives the numbers to other people.
         let mut other = text("8");
         other["names"] = json!({"1": "Boris", "2": "Anna"});
@@ -389,12 +403,13 @@ mod tests {
         assert_eq!(seen(&store, &id), first);
         body.tasks[0].due = "  by Monday ".into();
         body.tasks.push(Task::default());
+        body.tasks.push(Task { due: "May".into(), ..Task::default() });
         body.questions.clear();
         assert!(store.write_minutes(&id, "other", body.clone()).is_err());
         store.write_minutes(&id, &first, body).unwrap();
         let minutes = store.minutes(&id).unwrap().unwrap();
         assert!(minutes.edited && minutes.body.questions.is_empty());
-        assert_eq!((minutes.body.tasks.len(), minutes.body.tasks[0].due.as_str()), (3, "by Monday"));
+        assert_eq!((minutes.body.tasks.len(), minutes.body.tasks[0].due.as_str()), (4, "by Monday"));
         assert_eq!(store.earlier(&id).unwrap().len(), 1);
     }
 
@@ -409,14 +424,17 @@ mod tests {
         assert_eq!(name, "Plan - review - Minutes.md");
         assert_eq!(
             String::from_utf8(bytes).unwrap(),
-            "# Plan | review\n\n2027-01-02\n\nParticipants: Anna\n\n## Summary\n\nAll went well.\n\n## Decisions\n\n1. Ship it\n\n## Action items\n\n| Task | Owner | Due |\n|---|---|---|\n| Send a\\|b | Anna | by Friday |\n| Order | Speaker 2 |  |\n| Call <Olga> | Olga |  |\n\n## Open questions\n\n1. Who pays?\n"
+            "# Plan | review\n\n2027-01-02\n\n## Summary\n\nAll went well.\n\n## Decisions\n\n1. Ship it\n\n## Action items\n\n| Task | Owner | Due |\n|---|---|---|\n| Send a\\|b | Anna | by Friday |\n| Order | Speaker 2 |  |\n| Call <Olga> | Olga |  |\n\n## Open questions\n\n1. Who pays?\n"
         );
+        let text_seen = version(&fs::read(store.dir(&id).unwrap().join(TRANSCRIPT)).unwrap());
+        store.name_speaker(&id, &text_seen, "2", "Boris").unwrap();
+        let (_, bytes) = export(&store, &id, "md", false).unwrap();
+        assert!(String::from_utf8(bytes).unwrap().contains("\n\nParticipants: Anna, Boris\n\n## Summary"));
         let (name, bytes) = export(&store, &id, "txt", true).unwrap();
         assert_eq!(name, "Plan - review - Протокол.txt");
         let text = String::from_utf8(bytes).unwrap();
         assert!(
-            text.contains("02.01.2027\r\n")
-                && text.contains("1. Send a|b; Anna; by Friday\r\n2. Order; Говорящий 2\r\n")
+            text.contains("02.01.2027\r\n") && text.contains("1. Send a|b; Anna; by Friday\r\n2. Order; Boris\r\n")
         );
         let (_, bytes) = export(&store, &id, "docx", false).unwrap();
         let mut file = zip::ZipArchive::new(io::Cursor::new(bytes)).unwrap();

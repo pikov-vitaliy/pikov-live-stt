@@ -96,6 +96,23 @@ class MinutesTest(unittest.TestCase):
         with mock.patch.object(model, "send", return_value={"message": {"content": "no"}}), self.assertRaisesRegex(minutes.Problem, "did not return minutes"):
             model.ask("", "", minutes.SUMMARY)
 
+    def test_two_tasks_of_one_turn_are_two_tasks(self):
+        said = answer([{"text": "Prepare the budget", "turn": 1}, {"text": "Prepare the contract", "turn": 1}],
+                      questions=[{"text": "Who pays for it?", "turn": 1}, {"text": "Who pays them?", "turn": 1}])
+        found, _ = draw_up(meeting(("1", "I will prepare the budget and the contract.")), said)
+        self.assertEqual((len(found["tasks"]), len(found["questions"])), (2, 2))
+
+    def test_an_answer_of_another_shape_is_not_minutes(self):
+        good = answer([{"text": "a", "turn": 1}])
+        self.assertTrue(minutes.fits(good, minutes.ANSWER))
+        task = good["tasks"][0]
+        for wrong in ({"tasks": {}}, {"tasks": None}, {"summary": 1}, {"tasks": [{**task, "turn": "1"}]}, {"tasks": [{"text": "a"}]}):
+            self.assertFalse(minutes.fits({**good, **wrong}, minutes.ANSWER), wrong)
+
+    def test_a_short_name_counts_when_it_was_said(self):
+        self.assertEqual(minutes.check_who("Ли", [], {}, "Ли подготовит смету"), ("", "Ли"))
+        self.assertEqual(minutes.check_who("Ли", [], {}, "Если подготовит смету"), ("", ""))
+
     def test_a_server_that_is_not_there_is_named(self):
         with self.assertRaisesRegex(minutes.Problem, "http://127.0.0.1:1 does not answer"):
             minutes.Model("http://127.0.0.1:1/", "m").send("/api/version")

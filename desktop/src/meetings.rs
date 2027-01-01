@@ -582,6 +582,9 @@ fn earlier_names(dir: &Path, file: &str) -> io::Result<Vec<String>> {
 
 /// Put the present text or minutes aside before something replaces them.
 pub(crate) fn keep_earlier(dir: &Path, file: &str) -> io::Result<()> {
+    if file == MINUTES {
+        keep_names(dir)?;
+    }
     let bytes = match fs::read(dir.join(file)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         other => other?,

@@ -76,10 +76,15 @@ Set it up once:
 
    ```powershell
    winget install Ollama.Ollama
+   ```
+
+   Close the terminal and Pikov LiveSTT, then open a new terminal:
+
+   ```powershell
    ollama pull gemma4:12b-it-qat
    ```
 
-2. Open a meeting, go to **Minutes** and press **Create minutes**. The program starts Ollama if it is not running.
+2. Start Pikov LiveSTT again, open a meeting, go to **Minutes** and press **Create minutes**. The program starts Ollama if it is not running.
 
 Good to know:
 
