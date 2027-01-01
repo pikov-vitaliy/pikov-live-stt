@@ -1,0 +1,260 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { CaptureSession } from "../capture-session.js";
+import { Refused } from "../program.js";
+import { clock, FakeProgram, fakeBrowser, settle, turn } from "./fake-program.mjs";
+
+const OFFLINE = new Error("does not answer");
+
+async function recording({ start = {}, ...options } = {}) {
+  const program = new FakeProgram(), browser = fakeBrowser(), time = clock(), published = [], ended = [], states = [];
+  let now = 0;
+  const session = new CaptureSession({
+    createCapturedStream: async () => browser.tab.stream,
+    createSoundInput: browser.createSoundInput,
+    createMicrophoneStream: async () => browser.microphone.stream,
+    createProgram: () => program,
+    publish: (update) => published.push(update),
+    onState: (state) => states.push(state),
+    onEnded: async (transcript) => ended.push(transcript),
+    now: () => now,
+    ...time,
+    ...options,
+  });
+  await session.start({ streamId: "s", address: "a", sourceTabId: 7, title: "Plan", ...start });
+  await settle();
+  program.calls.splice(1); // The first sign of life and the first empty text.
+  return { session, program, browser, published, ended, states, ...time, later: (ms) => { now += ms; } };
+}
+
+test("the sound of the tab reaches the program in order, each piece with its place", async () => {
+  const { session, program, browser } = await recording();
+  assert.deepEqual(program.calls[0], ["start", { title: "Plan", microphone: false }]);
+  assert.equal(browser.input.on, true);
+  browser.input.play(4000);
+  browser.input.play(4000);
+  await settle();
+  assert.deepEqual(program.calls.slice(1), [["sound", 0, 4000, false], ["sound", 4000, 4000, false]]);
+  assert.equal(session.snapshot.state, "recording");
+  assert.equal(session.snapshot.diagnostics.tabHeard, true);
+});
+
+test("the text of the program is shown, corrected and marked final", async () => {
+  const { session, program, beat, ended } = await recording();
+  program.say([turn("Hello", 1, 2.5)], { them: "and", me: "yes" });
+  await beat(); // The answer brings the number of the new text.
+  await beat();
+  assert.deepEqual(session.snapshot.transcript.lines, [{ start: "0:00:01.000", end: "0:00:02.500", speaker: "1", text: "Hello" }]);
+  assert.equal(session.snapshot.transcript.bufferTranscription, "and yes");
+  const asked = () => program.calls.filter(([kind]) => kind === "text").length;
+  const before = asked();
+  await beat();
+  assert.equal(asked(), before, "a text that did not change is not asked for again");
+
+  await session.stop();
+  assert.equal(session.snapshot.state, "stopping");
+  assert.equal(session.snapshot.transcript.finalized, false);
+  program.ready([turn("Hello, world", 1, 2.5)]);
+  await beat();
+  assert.equal(session.snapshot.state, "idle");
+  assert.deepEqual([ended.length, ended[0].finalized, ended[0].lines[0].text, ended[0].bufferTranscription], [1, true, "Hello, world", ""]);
+});
+
+test("sound waits for a program that is busy and then goes in large portions", async () => {
+  const { session, program, browser, beat, later } = await recording();
+  program.error = OFFLINE;
+  for (let i = 0; i < 25; i += 1) browser.input.play(4000);
+  await settle();
+  assert.match(session.status, /does not answer/);
+  later(20_000);
+  program.error = null;
+  await beat();
+  assert.deepEqual(program.calls.slice(1), [["sound", 0, 80_000, false], ["sound", 80_000, 20_000, false]]);
+  assert.match(session.status, /^Recording/);
+  assert.equal(session.diagnostics.waitingSince, null);
+});
+
+test("a program that stays away ends the recording and leaves the text so far", async () => {
+  const { session, program, browser, beat, later, ended } = await recording();
+  program.say([turn("Hello")]);
+  await beat();
+  await beat();
+  program.error = new Error("Start the program.");
+  browser.input.play(4000);
+  await settle();
+  later(29_999);
+  await beat();
+  assert.equal(session.state, "recording");
+  later(1);
+  await beat();
+  assert.equal(session.state, "idle");
+  assert.equal(session.status, "Start the program.");
+  assert.deepEqual([ended.length, ended[0].finalized, ended[0].lines.length], [1, false, 1]);
+  assert.equal(browser.tab.stopped, 1);
+});
+
+test("a silent recording shows signs of life", async () => {
+  const { program, beat } = await recording();
+  await beat();
+  await beat();
+  assert.deepEqual(program.calls.slice(1), [["alive"], ["alive"]]);
+});
+
+test("a pause comes after the sound that was heard before it, and nothing follows", async () => {
+  const { session, program, browser, states } = await recording({ start: { withMicrophone: true } });
+  browser.input.rest = 1200;
+  assert.equal(await session.pause(), true);
+  await settle();
+  assert.deepEqual(program.calls.slice(1), [["sound", 0, 1200, true], ["order", { order: "pause", on: true }]]);
+  assert.equal(browser.microphone.enabled, false, "on a pause nothing of the user may be heard");
+  assert.equal(browser.tab.stopped, 0);
+  browser.input.play(4000);
+  await settle();
+  assert.equal(program.calls.length, 3);
+  assert.equal(await session.pause(), false);
+
+  program.now.seconds = 65;
+  session.seconds = 65;
+  assert.equal(await session.resume({ title: "Questions" }), true);
+  await settle();
+  assert.deepEqual(program.orders.at(-1), { order: "pause", on: false });
+  assert.equal(browser.microphone.enabled, true);
+  assert.equal(browser.input.on, true);
+  assert.deepEqual(session.segments.map(({ title, fromServerTime }) => [title, fromServerTime]), [["Plan", "0:00:00.000"], ["Questions", "0:01:05.000"]]);
+  assert.deepEqual(states, ["connecting", "recording", "paused", "recording"]);
+  assert.equal(await session.resume(), false);
+});
+
+test("what is clicked in the window of the program happens here too", async () => {
+  const { session, program, browser, beat } = await recording();
+  program.now.paused = true;
+  await beat();
+  assert.equal(session.state, "paused");
+  assert.equal(browser.input.on, false);
+  program.now.paused = false;
+  await beat();
+  assert.equal(session.state, "recording");
+  assert.deepEqual(program.orders, [], "the program knows what it did itself");
+
+  program.now.on = [false, true];
+  await beat();
+  assert.equal(session.diagnostics.microphoneActive, true);
+  await beat();
+  assert.equal(session.diagnostics.tabOn, false);
+
+  program.now = { phase: "ending" };
+  browser.input.rest = 800;
+  await beat();
+  assert.deepEqual(program.calls.slice(-2), [["sound", 0, 800, true], ["order", { order: "finish", lost: 0 }]]);
+  assert.equal(session.state, "stopping");
+});
+
+test("the microphone is switched during a recording and sound of both kinds is not mixed", async () => {
+  const { session, program, browser } = await recording();
+  let answer;
+  const { sound } = program;
+  program.sound = (pieces) => new Promise((resolve) => { answer = () => resolve(sound.call(program, pieces)); });
+  browser.input.play(4000);
+  browser.input.play(4000);
+  await session.setMicrophone(true);
+  browser.input.play(4000);
+  browser.input.play(4000);
+  for (let i = 0; i < 3; i += 1) { answer(); await settle(); }
+  assert.deepEqual(program.calls.slice(1), [
+    ["sound", 0, 4000, false],
+    ["sound", 4000, 4000, false],
+    ["order", { order: "microphone", on: true }],
+    ["sound", 8000, 8000, true],
+  ]);
+  await session.setMicrophone(false);
+  assert.equal(browser.microphone.stopped, 1, "its indicator goes out");
+  assert.equal(browser.input.microphone, null);
+});
+
+test("a microphone that is refused does not cost the meeting", async () => {
+  const { session, program, published } = await recording({
+    start: { withMicrophone: true },
+    createMicrophoneStream: async () => { throw new Error("NotAllowedError"); },
+  });
+  assert.equal(session.state, "recording");
+  assert.equal(program.calls[0][1].microphone, false);
+  assert.ok(published.some(({ type, what }) => type === "background-failure" && what === "microphone"));
+  await session.setMicrophone(true);
+  await settle();
+  assert.deepEqual(program.orders, [{ order: "microphone", on: false }], "the program shows what is really there");
+});
+
+test("Stop hands the rest of the sound over and lets the tab go at once", async () => {
+  const { session, program, browser } = await recording({ start: { withMicrophone: true } });
+  browser.input.rest = 1600;
+  await session.stop();
+  assert.deepEqual(program.calls.slice(1), [["sound", 0, 1600, true], ["order", { order: "finish", lost: 0 }]]);
+  assert.deepEqual([browser.tab.stopped, browser.microphone.stopped, browser.input.closed], [1, 1, 1]);
+  assert.equal(session.state, "stopping");
+});
+
+test("sound that the browser did not hand over is reported as lost", async () => {
+  const { session, program, browser } = await recording();
+  browser.input.complete = false;
+  await session.stop();
+  assert.deepEqual(program.orders, [{ order: "finish", lost: 0.25 }]);
+});
+
+test("a closed tab ends the recording", async () => {
+  const { session, program, browser } = await recording();
+  browser.tab.ended();
+  await settle();
+  assert.equal(session.state, "stopping");
+  assert.deepEqual(program.orders, [{ order: "finish", lost: 0 }]);
+});
+
+test("a program that was closed, restarted or failed says so", async () => {
+  for (const [state, pattern] of [[{ phase: "gone" }, /started again/], [{ phase: "failed", note: "no space" }, /no space/]]) {
+    const { session, program, beat, ended } = await recording();
+    program.now = state;
+    await beat();
+    assert.match(session.status, pattern);
+    assert.equal(ended[0].finalized, false);
+  }
+  const { session, program, beat, later } = await recording();
+  await session.stop();
+  program.error = OFFLINE;
+  await beat();
+  later(30_000);
+  await beat();
+  await beat();
+  assert.match(session.status, /after its next start/);
+});
+
+test("a refused start tells the reason and releases the tab", async () => {
+  const program = new FakeProgram(), browser = fakeBrowser();
+  program.error = new Refused("already recording");
+  const session = new CaptureSession({
+    createCapturedStream: async () => browser.tab.stream, createSoundInput: browser.createSoundInput, createProgram: () => program, publish: () => {},
+  });
+  await assert.rejects(session.start({ streamId: "s", sourceTabId: 1 }), /already recording/);
+  assert.equal(session.status, "already recording");
+  assert.deepEqual([browser.tab.stopped, browser.input.closed], [1, 1]);
+});
+
+test("a second start of the same session is refused", async () => {
+  const { session } = await recording();
+  await assert.rejects(session.start({ streamId: "t", sourceTabId: 2 }), /already recording/);
+  assert.equal(session.state, "recording");
+});
+
+test("a failing autosave is reported and does not stop the recording", async () => {
+  const { session, program, published, beat } = await recording({ autosaveIntervalMs: 0, onAutosave: async () => { throw new TypeError("quota"); } });
+  program.say([turn("Hello")]);
+  await beat();
+  await beat();
+  assert.deepEqual(published.filter(({ type }) => type === "background-failure"), [{ type: "background-failure", what: "autosave", error: "quota" }]);
+  assert.equal(session.state, "recording");
+});
+
+test("timers are not called with the session as their receiver", () => {
+  const session = new CaptureSession({ publish: () => {} });
+  assert.notEqual(session.schedule, setTimeout);
+  assert.notEqual(session.cancelSchedule, clearTimeout);
+});

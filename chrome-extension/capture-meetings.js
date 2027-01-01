@@ -19,8 +19,6 @@ export class CaptureMeetings {
         this.finishing = new Set();
         /** Messages whose transcript could not be stored, by session: the last copies. */
         this.unsaved = new Map();
-        /** One start after another: the program makes one recording at a time. */
-        this.turn = Promise.resolve();
         this.current = this.open();
     }
 
@@ -47,13 +45,7 @@ export class CaptureMeetings {
         return meeting;
     }
 
-    start(request) {
-        const started = this.turn.then(() => this.begin(request));
-        this.turn = started.catch(() => {});
-        return started;
-    }
-
-    async begin(request) {
+    async start(request) {
         const previous = this.current;
         if (previous.used) {
             this.current = this.open();
@@ -68,9 +60,10 @@ export class CaptureMeetings {
             }
         }
         Object.assign(this.current, { used: true, title: request.title || "", tabId: request.sourceTabId });
-        // The program is free again once it has all the sound of the previous meeting.
-        await previous.session.stop();
-        await this.current.session.start(request);
+        // The program makes one recording at a time: the next begins when it has
+        // all the sound of the previous one.
+        const free = previous.session.stop();
+        await this.current.session.start({ ...request, free });
     }
 
     async ended(meeting, transcript) {

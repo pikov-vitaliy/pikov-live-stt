@@ -12,6 +12,7 @@ const RECORDING = "Recording the tab. Pikov LiveSTT writes the text.";
 const PAUSED = "Paused. The microphone is off. Click Resume to continue.";
 const COMPLETE = "The recording is complete. Pikov LiveSTT is making the final text…";
 const NO_ANSWER = "Pikov LiveSTT does not answer. The sound waits here for up to 30 seconds.";
+const HANDING_OVER = "Handing the last of the sound over…";
 const CLOSED_WHILE_WAITING = "The program was closed. It makes the final text after its next start.";
 
 /**
@@ -87,12 +88,15 @@ export class CaptureSession {
         this.shownText = null;
         this.readingText = false;
         this.microphoneActive = false;
+        this.switching = false;
         // Without these an empty transcript looks the same for a silent tab, a
         // closed program and a recogniser that did not start.
         this.tabHeard = false;
         this.tabOn = true;
         this.live = true;
         this.problem = "";
+        this.free = null;
+        this.opening = null;
         this.accepted = new Promise((resolve) => { this.accept = resolve; });
     }
 
@@ -166,7 +170,8 @@ export class CaptureSession {
         }
     }
 
-    async start({ streamId, address, sourceTabId, title = "", sessionId = null, withMicrophone = false }) {
+    /** `free` resolves when the program has finished with the previous meeting. */
+    async start({ streamId, address, sourceTabId, title = "", sessionId = null, withMicrophone = false, free = null }) {
         if (this.state !== "idle") {
             throw new Error("This session is already recording.");
         }
@@ -177,6 +182,7 @@ export class CaptureSession {
 
         this.reset({ sourceTabId, title, sessionId: sessionId || `session-${this.now()}` });
         this.startedAt = new Date().toISOString();
+        this.free = free;
         this.setState("connecting", "Connecting to Pikov LiveSTT…");
 
         try {
@@ -202,19 +208,17 @@ export class CaptureSession {
                 }
             }
 
-            const state = await program.start({ title: this.title, microphone: this.microphoneActive });
-            if (!wanted()) {
-                // The program must not wait for the sound of a tab that was let go.
-                await program.order({ order: "finish", lost: 0 }).catch(() => {});
+            // The browser gives a tab out at once or not at all, so the wait comes here.
+            this.opening = this.open(program, wanted);
+            const state = await this.opening;
+            if (!state) {
                 return;
             }
             this.program = program;
             this.openSegment(this.title);
-            await input.run(true);
-            if (!wanted()) {
-                return;
-            }
+            // From here on Stop has something to tell the program.
             this.setState("recording", RECORDING);
+            await input.run(true);
             this.follow(state);
             this.tick();
         } catch (error) {
@@ -224,6 +228,20 @@ export class CaptureSession {
             await this.finish(error instanceof Error ? error.message : "Could not capture conference tab audio.");
             throw error;
         }
+    }
+
+    async open(program, wanted) {
+        await this.free;
+        if (!wanted()) {
+            return null;
+        }
+        const state = await program.start({ title: this.title, microphone: this.microphoneActive });
+        if (!wanted()) {
+            // The program must not wait for the sound of a tab that was let go.
+            await program.order({ order: "finish", lost: 0 }).catch(() => {});
+            return null;
+        }
+        return state;
     }
 
     watchCapturedTracks(stream) {
@@ -269,12 +287,17 @@ export class CaptureSession {
 
     /** Switch the microphone of the running recording. */
     async setMicrophone(on) {
-        if (this.state !== "recording" && this.state !== "paused") {
+        if ((this.state !== "recording" && this.state !== "paused") || this.switching) {
             return;
         }
         if (on !== this.microphoneActive) {
             if (on) {
+                this.switching = true;
                 await this.openMicrophone();
+                this.switching = false;
+                if (this.state !== "recording" && this.state !== "paused") {
+                    return;
+                }
                 this.silenceMicrophone(this.state === "paused");
             } else {
                 this.closeMicrophone();
@@ -330,7 +353,7 @@ export class CaptureSession {
                 return;
             }
             queue.splice(0, order ? 1 : pieces.length);
-            this.failingSince = null;
+            this.answered();
             if (order?.order === "finish") {
                 this.accept();
             }
@@ -356,6 +379,15 @@ export class CaptureSession {
         return this.queue === queue;
     }
 
+    /** The program took something. If it had not for a while, say that all is well again. */
+    answered() {
+        if (this.failingSince !== null) {
+            this.failingSince = null;
+            this.status = { recording: RECORDING, paused: PAUSED, stopping: HANDING_OVER }[this.state] ?? this.status;
+            this.publishState();
+        }
+    }
+
     /** Do what the answer of the program says: the user may have clicked there. */
     follow(state) {
         const ours = this.queue.some((item) => item.order);
@@ -374,9 +406,8 @@ export class CaptureSession {
                 }
             } else if (state.on[1] !== this.microphoneActive) {
                 void this.setMicrophone(state.on[1]);
-            } else if (state.on[0] !== this.tabOn || this.status === NO_ANSWER) {
+            } else if (state.on[0] !== this.tabOn) {
                 this.tabOn = state.on[0];
-                this.status = this.state === "paused" ? PAUSED : RECORDING;
                 this.publishState();
             }
             break;
@@ -433,7 +464,7 @@ export class CaptureSession {
         }
         this.sending = false;
         if (state) {
-            this.failingSince = null;
+            this.answered();
             this.follow(state);
         }
         void this.send();
@@ -542,20 +573,22 @@ export class CaptureSession {
         });
     }
 
-    /** Resolves when the program has all the sound. The final text comes later. */
+    /** Resolves when the program is free for the next recording. The final text comes later. */
     async stop() {
         if (this.state === "idle") {
             return;
         }
         if (this.state === "connecting") {
+            const { free, opening } = this;
             await this.finish("Transcription stopped.");
+            await Promise.allSettled([free, opening]);
             return;
         }
         if (this.state !== "stopping") {
             const { input, queue } = this;
             const running = this.state === "recording";
             this.endedAt = new Date().toISOString();
-            this.setState("stopping", "Handing the last of the sound over…");
+            this.setState("stopping", HANDING_OVER);
             const complete = !running || await input.run(false);
             if (this.queue !== queue || this.state !== "stopping") {
                 return;
