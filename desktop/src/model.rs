@@ -2,7 +2,7 @@
 
 use crate::app::{App, Job, Res, collect, data_dir, last_line, spawn};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -94,8 +94,8 @@ pub struct Model {
     run: u64,
     progress: f64,
     problem: Option<String>,
-    /// Meetings whose minutes wait for the model.
-    then: BTreeSet<String>,
+    /// Meetings whose minutes wait for the model, with the minutes they had then.
+    then: BTreeMap<String, Option<Vec<u8>>>,
 }
 
 impl App {
@@ -103,23 +103,32 @@ impl App {
     /// their own has nothing to download.
     pub fn model_state(&self) -> Value {
         let model = self.model.lock().unwrap();
-        let here = downloaded(&dir());
         let state = match &model.running {
             Some(_) => "loading",
-            None if !self.own_model() || here || in_ollama() => "ready",
+            None if self.model_found() => "ready",
             None => "absent",
         };
-        json!({"state": state, "progress": model.progress, "problem": model.problem, "here": here, "own": self.own_model()})
+        json!({"state": state, "progress": model.progress, "problem": model.problem,
+            "here": downloaded(&dir()), "own": self.own_model()})
     }
 
-    /// True if the minutes of this meeting are created when the download in progress is done.
-    pub fn waits_for_model(&self, id: &str) -> bool {
+    fn model_found(&self) -> bool {
+        !self.own_model() || downloaded(&dir()) || in_ollama()
+    }
+
+    /// The minutes as they are now: what the user corrects later is not replaced.
+    fn minutes_now(&self, id: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.store.dir(id).ok()?.join("minutes.json")).ok()
+    }
+
+    /// True if the minutes can be created now. During the download the meeting waits for its end.
+    pub fn minutes_now_or_later(&self, id: &str) -> bool {
         let mut model = self.model.lock().unwrap();
-        let waits = model.running.is_some();
-        if waits {
-            model.then.insert(id.into());
+        if model.running.is_some() {
+            model.then.insert(id.into(), self.minutes_now(id));
+            return false;
         }
-        waits
+        self.model_found()
     }
 
     /// The user turns the minutes on, perhaps in a meeting that has none yet, or off.
@@ -138,12 +147,13 @@ impl App {
     pub fn get_model(self: &Arc<Self>, then: Option<&str>) -> Res<()> {
         let mut model = self.model.lock().unwrap();
         // The model of Ollama will do, unless it has just failed in a meeting or the download has begun.
-        let enough = then.is_none() && in_ollama() && !dir().join(format!("{MODEL}.part")).is_file();
+        let enough =
+            then.is_none() && model.problem.is_none() && in_ollama() && !dir().join(format!("{MODEL}.part")).is_file();
         if model.running.is_none() && (!self.own_model() || downloaded(&dir()) || enough) {
             drop(model);
             return then.map_or(Ok(()), |id| self.draw_up(id));
         }
-        model.then.extend(then.map(str::to_string));
+        model.then.extend(then.map(|id| (id.to_string(), self.minutes_now(id))));
         if model.running.is_some() {
             return Ok(());
         }
@@ -179,7 +189,10 @@ impl App {
                 }
                 std::mem::take(&mut model.then)
             };
-            for id in then {
+            for (id, minutes) in then {
+                if app.minutes_now(&id) != minutes {
+                    continue;
+                }
                 // It may have been moved to the trash or be in work again.
                 if let Err(error) = app.draw_up(&id) {
                     eprintln!("{id}: {error}");
@@ -228,8 +241,8 @@ mod tests {
     #[test]
     fn the_engine_downloads_what_is_looked_for() {
         let engine = include_str!("../engine/local_model.py");
-        assert!(engine.contains(&format!("ENGINE = \"{ENGINE}\"\n")));
-        assert!(engine.contains(&format!("MODEL = \"{MODEL}\"\n")));
+        assert!(engine.contains(&format!("ENGINE = \"{ENGINE}\"")));
+        assert!(engine.contains(&format!("MODEL = \"{MODEL}\"")));
     }
 
     #[test]

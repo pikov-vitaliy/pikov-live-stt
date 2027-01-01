@@ -84,7 +84,7 @@ When you minimize the window, it goes to the notification area. If you do not se
 ![A finished transcript: playing a line, naming a speaker, correcting words](help/en/transcript.webp)
 
 - **Listen to any line:** click its time. The line that is playing is highlighted.
-- **Name the speakers:** click a name or a number, and the new name appears throughout the transcript and next to the action items. Names in the summary and the decisions are ordinary text: check them yourself. Your own lines are marked **Me**.
+- **Name the speakers:** click a name or a number, and the new name appears throughout the transcript and next to the action items of that speaker. Names in the summary, in the decisions and those you typed yourself are ordinary text. In a call your own lines are marked **Me**; when only the microphone hears speech, all speakers get numbers.
 - **Correct a line:** point at it and choose **Edit**. Product names in English are often misspelled by the model for Russian. **Speaker** assigns the line to somebody else.
 - **Go back:** the text before your first correction and the texts replaced by a new transcription are under **Earlier texts…**.
 - **Wear headphones.** Otherwise your microphone hears the other side as well. The program moves the repeats it finds below the transcript, but short ones may remain.
@@ -97,7 +97,7 @@ A language model on your computer drafts the minutes from the transcript. Open *
 
 ![Settings: the model for the minutes is being downloaded](help/en/settings.webp)
 
-When the model is ready, open a meeting with a finished transcript, go to **Minutes** and press **Create minutes**. You can also begin there: without the model the tab has the button **Turn on minutes**, and the minutes of this meeting follow the download. If something went wrong, the reason is shown with the button **Try again**. With a graphics card this is quick; without one the processor does the work, and an hour-long meeting can take many minutes.
+When the model is ready, open a meeting with a finished transcript, go to **Minutes** and press **Create minutes**. You can also begin there: without the model the tab has the button **Turn on minutes**, and the minutes of this meeting follow the download if the program stays open. If the download stops with an error, the reason is shown with the button **Try again**. With a graphics card this is quick; without one the processor does the work, and an hour-long meeting can take many minutes.
 
 Name the speakers first: the names appear in the action items at once.
 

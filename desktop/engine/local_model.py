@@ -9,6 +9,7 @@ import contextlib
 import hashlib
 import http.client
 import json
+import math
 import msvcrt
 import os
 import secrets
@@ -160,7 +161,7 @@ def download(folder):
         parts = [(ENGINE_FILE, folder / "engine.zip.part"), (MODEL_FILE, folder / (MODEL + ".part"))]
         loaded = sum(part.stat().st_size for _, part in parts if part.exists())
         if not (folder / MODEL).exists() and shutil.disk_usage(folder).free < whole - loaded + SPARE:
-            raise Problem(f"Not enough room on the disk: {(whole - loaded + SPARE) / 1e9:.0f} GB are needed in {folder}.")
+            raise Problem(f"Not enough room on the disk: {math.ceil((whole - loaded + SPARE) / 1e8) / 10} GB are needed in {folder}.")
 
         def tell(before):
             def told_of(done):

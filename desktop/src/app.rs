@@ -624,12 +624,7 @@ impl App {
             work.current = None;
             // Minutes the user has corrected are replaced only when asked.
             let free = || self.store.minutes(&id).is_ok_and(|minutes| minutes.is_none_or(|m| !m.edited));
-            if result.is_ok()
-                && self.choices().minutes_at_once
-                && free()
-                && !self.waits_for_model(&id)
-                && self.model_state()["state"] == "ready"
-            {
+            if result.is_ok() && self.choices().minutes_at_once && free() && self.minutes_now_or_later(&id) {
                 self.queue_minutes(&mut work, &id);
             }
             self.store.announce();
