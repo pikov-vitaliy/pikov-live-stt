@@ -264,7 +264,7 @@ class Conversation:
                 elif turn["start"] >= ended:
                     second = number
             ended = max(ended, turn["end"])
-        if not cut and newest - turns[0]["start"] > OLD * 4:
+        if not cut and turns and newest - turns[0]["start"] > OLD * 4:
             cut = second
         if not cut:
             return turns

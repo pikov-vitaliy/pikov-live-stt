@@ -257,6 +257,14 @@ class LiveTest(unittest.TestCase):
             shown.update(both, mine, Known([(0, 700, 0)], 700))
         self.assertEqual(shown.shown, first)
 
+    def test_before_anybody_has_spoken(self):
+        both, mine, shown = live.Side(), live.Side(), live.Conversation()
+        with redirect_stdout(io.StringIO()):
+            shown.update(both, mine, Nobody())
+            mine.soon = [word("hm", 1, 2)]
+            shown.update(both, mine, Nobody())
+        self.assertEqual((shown.shown, shown.soon["me"]), ([], "hm"))
+
     def test_a_full_window_is_always_recognised(self):
         # A pause near the beginning takes away little, and then speech goes on without a pause.
         side = live.Side(self.path)
