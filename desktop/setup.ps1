@@ -16,7 +16,7 @@ Settings that already work are left as they are.
 [CmdletBinding()]
 param(
     [switch] $Download,
-    # Environments and models go here: about 6 GB with an NVIDIA card, 2.5 GB without.
+    # Environments and models go here: about 5.5 GB with an NVIDIA card, 2 GB without.
     [string] $Folder = (Join-Path $env:LOCALAPPDATA 'Pikov LiveSTT\engine-data')
 )
 $ErrorActionPreference = 'Stop'

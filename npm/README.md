@@ -17,8 +17,9 @@ The command installs the program for the current user, puts shortcuts on the des
 ## What it does
 
 - Records calls in Zoom, Teams, a browser or any other app that uses the default Windows audio devices. Your microphone is a separate track.
+- Records only what you choose: switch the computer sound or the microphone off and on, even during a recording, or pause it.
 - Shows a live transcript with speaker labels. Copy any line as you go.
-- Starts a recording from the icon near the clock: right-click, **Start recording**. A red dot on the icon means that a recording is running.
+- Starts a recording from the icon near the clock: right-click, **Start recording**. During a recording the icon shows whether both sides are heard.
 - After **Stop** it transcribes the whole recording again, more accurately. Name a speaker once, and the name appears throughout the transcript.
 - Drafts the minutes with a language model on your computer, if you turn them on: summary, decisions, action items with owners and due dates, open questions.
 - Keeps a library: search through everything that was said, folders, notes, corrections with the earlier text kept, trash.
@@ -32,8 +33,8 @@ Choose English or Russian, a light or a dark theme.
 ## What you need
 
 - Windows 11 on an x64 computer, and Node.js 20 or later for x64 to install the program.
-- 2.5 GB of disk space, 6 GB with an NVIDIA card. The card is optional.
-- Speech in Russian works out of the box. For [other languages](https://github.com/pikov-vitaliy/pikov-live-stt/blob/main/docs/windows-program.md#another-language) use a Whisper model.
+- 2 GB of disk space, 5.5 GB with an NVIDIA card. The card is optional.
+- Speech in Russian and English works out of the box. For [other languages](https://github.com/pikov-vitaliy/pikov-live-stt/blob/main/docs/windows-program.md#another-language) use a Whisper model.
 - For the minutes: a language model of about 7 GB; the download needs 9.2 GB of free space. Turn the minutes on in **Settings**, and the program downloads the model itself.
 
 ## Commands

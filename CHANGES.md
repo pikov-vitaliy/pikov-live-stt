@@ -2,7 +2,15 @@
 
 Release notes for Pikov LiveSTT for Windows. The WhisperLiveKit server and the browser extension in this repository have their own versions; see [Changes from upstream](docs/changes-from-upstream.md).
 
-## 1.2.0
+## 1.3.0
+
+- Switch the computer sound and the microphone off or on with their level meters, before a recording and during it. Record a video without your own voice, and switch the microphone on when you need it.
+- Pause and resume. The pause is left out of the recording.
+- During a recording the icon near the clock shows whether both sides are heard, and its menu has the pause and both switches.
+- A new recognition model, GigaAM-v4, for Russian and English. On the test computer it was three times as fast as the former one and took about half the memory. The installer offers it, 250 MB; until you agree, the former model keeps working.
+- Words before a long silence end where they were spoken, not where the silence ends.
+
+## 1.2.0 (2027-01-01)
 
 - Minutes without extra installations: turn them on in **Settings** or in the **Minutes** tab, and the program downloads the language model itself, in the background. Ollama is no longer needed. If you use Ollama or another model server already, it keeps working.
 - **Settings** window: minutes on this computer, minutes after every meeting, live text.

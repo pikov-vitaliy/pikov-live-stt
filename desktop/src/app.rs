@@ -158,6 +158,19 @@ pub struct Work {
     no_minutes: BTreeMap<String, String>,
 }
 
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetDiskFreeSpaceExW(folder: *const u16, free: *mut u64, total: *mut u64, all: *mut u64) -> i32;
+}
+
+/// Free bytes on the disk of this folder, nothing if Windows does not tell.
+fn free_space(folder: &Path) -> Option<u64> {
+    let mut free = 0;
+    let none = std::ptr::null_mut();
+    let folder = windows_core::HSTRING::from(folder);
+    (unsafe { GetDiskFreeSpaceExW(folder.as_ptr(), &mut free, none, none) } != 0).then_some(free)
+}
+
 /// What the icon near the clock shows of a recording. Pairs: the computer, the microphone.
 #[derive(Clone)]
 pub struct Capturing {
@@ -298,6 +311,7 @@ impl App {
         let waiting: Vec<_> = work.queue.iter().map(|(id, _)| id).collect();
         Ok(
             json!({"recording": recording, "working": current, "waiting": waiting, "live": self.live.lock().unwrap().version, "revision": self.store.revision(),
+                "free": free_space(self.store.root()),
                 "settings": self.choices(), "model": self.model_state()}),
         )
     }
@@ -784,6 +798,12 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_free_space_is_known_only_for_a_folder_that_exists() {
+        assert!(free_space(&std::env::temp_dir()).unwrap() > 0);
+        assert_eq!(free_space(&std::env::temp_dir().join("live-stt-no-such-folder")), None);
+    }
 
     #[test]
     fn settings_without_a_model_are_from_the_time_of_v3() {
