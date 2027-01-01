@@ -23,7 +23,11 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $Home_ = if ($env:LIVE_STT_HOME) { $env:LIVE_STT_HOME } else { Join-Path $env:LOCALAPPDATA 'Pikov LiveSTT' }
+# The program starts its engine from another folder, so the places it is given must be complete.
+$Folder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Folder)
+$Home_ = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Home_)
 $SettingsFile = Join-Path $Home_ 'settings.json'
+$Engine = Join-Path $PSScriptRoot 'engine'
 
 # The versions the program was tested with.
 $Recognition = 'onnx-asr==0.14.0', 'onnxruntime==1.32.0', 'numpy==2.4.6'
@@ -50,9 +54,20 @@ function Invoke-Program([string] $Program, [string[]] $Arguments, [switch] $Show
     $LASTEXITCODE
 }
 
-function Test-Python([string] $Python, [string] $Modules) {
-    if (-not $Python -or -not (Get-Command $Python -ErrorAction Ignore)) { return $false }
-    (Invoke-Program $Python @('-c', "import $Modules")) -eq 0
+# Runs a few lines of Python and returns '' or the last line of the error.
+function Test-Python([string] $Python, [string] $Code, [string[]] $Arguments, [string] $Cache) {
+    if (-not $Python -or -not (Get-Command $Python -ErrorAction Ignore)) { return "$Python was not found" }
+    $ErrorActionPreference = 'Continue'
+    $before = $env:HF_HOME, $env:HF_HUB_OFFLINE
+    # The program works without the network, so the check does too.
+    $env:HF_HUB_OFFLINE = '1'
+    if ($Cache) { $env:HF_HOME = $Cache }
+    try {
+        $said = @(& $Python -X utf8 -c $Code @Arguments 2>&1 | ForEach-Object { "$_" } | Where-Object { $_.Trim() })
+        if ($LASTEXITCODE -eq 0) { return '' }
+        if ($said) { $said[-1] } else { "exit code $LASTEXITCODE" }
+    }
+    finally { $env:HF_HOME, $env:HF_HUB_OFFLINE = $before }
 }
 
 function Find-Python {
@@ -67,13 +82,14 @@ function Find-Python {
     }
 }
 
-# A new environment; one that was left half made is completed.
+# A new environment, or the one from an earlier start with the missing packages added.
 function Install-Environment([string] $Path, [object[]] $Steps) {
     $python = Join-Path $Path 'Scripts\python.exe'
-    if (-not (Test-Path $python)) {
+    # Without pip it was cut off while being made, and nothing in it can be used.
+    if (-not (Test-Path -LiteralPath $python) -or (Invoke-Program $python @('-m', 'pip', '--version')) -ne 0) {
         $base = @(Find-Python)
         if (-not $base) { throw 'Python 3.11 to 3.14 was not found. Install it from https://www.python.org/downloads/windows/ and start this script again.' }
-        $arguments = @($base | Select-Object -Skip 1) + @('-m', 'venv', $Path)
+        $arguments = @($base | Select-Object -Skip 1) + @('-m', 'venv', '--clear', $Path)
         if ((Invoke-Program $base[0] $arguments -Show) -ne 0) { throw "The environment $Path could not be created." }
     }
     foreach ($step in $Steps) {
@@ -92,70 +108,67 @@ function Get-Sha256([string] $Path) {
 
 # Continues a file that was cut off, and keeps it only when it is the right one.
 function Save-Verified([string] $Url, [string] $Target, [string] $Sha256) {
-    if ((Test-Path $Target) -and (Get-Sha256 $Target) -eq $Sha256) { return }
+    if ((Test-Path -LiteralPath $Target) -and (Get-Sha256 $Target) -eq $Sha256) { return }
     $part = "$Target.part"
     Write-Host "    $(Split-Path $Target -Leaf)"
-    $code = Invoke-Program 'curl.exe' @('--silent', '--show-error', '--fail', '--location', '--retry', '3', '--continue-at', '-', '--output', $part, $Url) -Show
-    # A finished file cannot be continued, and the server says so; the checksum decides.
-    if (-not (Test-Path $part)) { throw "$Url was not downloaded (curl: $code). Start the script again." }
-    $hash = Get-Sha256 $part
-    if ($hash -ne $Sha256) {
-        if ($code -eq 0) { Remove-Item -LiteralPath $part }
-        throw "$Target is incomplete or not the expected file (curl: $code, SHA-256 $hash). Start the script again."
+    foreach ($attempt in 1, 2) {
+        $code = Invoke-Program 'curl.exe' @('--silent', '--show-error', '--fail', '--location', '--retry', '3', '--continue-at', '-', '--output', $part, $Url) -Show
+        $hash = if (Test-Path -LiteralPath $part) { Get-Sha256 $part } else { 'none' }
+        if ($hash -eq $Sha256) { break }
+        # 0: complete but wrong. 33 and 36: the server cannot continue. Once more from the beginning.
+        if ($code -in 0, 33, 36 -and $hash -ne 'none') { Remove-Item -LiteralPath $part } else { break }
     }
+    if ($hash -ne $Sha256) { throw "$Url was not downloaded (curl: $code, SHA-256: $hash). Start the script again to continue." }
     Move-Item -LiteralPath $part -Destination $Target -Force
 }
 
-function Test-GigaAM([string] $Path) {
-    if (-not $Path) { return $false }
-    -not ($GigaAMFiles.Keys | Where-Object { $_ -ne 'LICENSE.txt' -and -not (Test-Path (Join-Path $Path $_)) })
+function Read-Settings {
+    if (Test-Path -LiteralPath $SettingsFile) { Get-Content -LiteralPath $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json } else { [pscustomobject]@{} }
 }
-
-# The snapshot of a model in a Hugging Face cache, where the program looks for it.
-function Find-Cached([string] $Cache, [string] $Model, [string] $File) {
-    if (-not $Cache) { $Cache = if ($env:HF_HOME) { $env:HF_HOME } else { Join-Path $env:USERPROFILE '.cache\huggingface' } }
-    $pattern = Join-Path $Cache "hub\models--$($Model -replace '/', '--')\snapshots\*\$File"
-    [bool](Get-ChildItem $pattern -ErrorAction Ignore)
-}
-
-$settings = if (Test-Path $SettingsFile) { Get-Content $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json } else { [pscustomobject]@{} }
+$settings = Read-Settings
 function Get-Setting([string] $Name, [string] $Default) {
     if ($settings.PSObject.Properties[$Name]) { [string] $settings.$Name } else { $Default }
 }
 # Every finished part is written at once, so a stop later loses nothing.
 function Set-Setting([string] $Name, [string] $Value) {
+    # Read again: the file may have been edited during a long download.
+    $script:settings = Read-Settings
     $settings | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force
     # Through a file next to it: a cut-off write must not damage the settings. No byte order mark, the program does not expect one.
     [IO.File]::WriteAllText("$SettingsFile.new", ($settings | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
     Move-Item -LiteralPath "$SettingsFile.new" -Destination $SettingsFile -Force
 }
 $missing = 0
-# Says how one part is, and with -Download puts it right.
-function Resolve-Part([string] $Name, [bool] $Ready, [string] $Need, [scriptblock] $Install) {
-    if ($Ready) { Write-Host "[ok]      $Name"; return }
+# Says how one part is, and with -Download puts it right. $Test returns '' or what is wrong.
+function Resolve-Part([string] $Name, [scriptblock] $Test, [string] $Need, [scriptblock] $Install) {
+    $problem = . $Test
+    if (-not $problem) { Write-Host "[ok]      $Name"; return }
     if (-not $Download -or -not $Install) {
-        Write-Host "[missing] $Name - $Need"
+        Write-Host "[missing] $Name - $Need`n          ($problem)"
         $script:missing++
         return
     }
     Write-Host "[install] $Name - $Need"
     . $Install
+    $problem = . $Test
+    if ($problem) { throw "$Name was installed but does not work: $problem" }
     Write-Host "[ok]      $Name"
 }
 
 $nvidia = [bool](Get-Command nvidia-smi -ErrorAction Ignore)
 if ($Download) { New-Item -ItemType Directory -Force $Folder, $Home_ | Out-Null }
 
-Resolve-Part 'ffmpeg' ([bool](Get-Command ffmpeg -ErrorAction Ignore)) 'run: winget install Gyan.FFmpeg, then open a new window'
+Resolve-Part 'ffmpeg' { if (-not (Get-Command ffmpeg -ErrorAction Ignore)) { 'ffmpeg was not found in PATH' } } 'run: winget install Gyan.FFmpeg, then open a new window'
 
 $model = Get-Setting 'model' 'gigaam-v3'
-if ($model -like 'gigaam*') {
-    Resolve-Part 'Recognition libraries' (Test-Python (Get-Setting 'python' 'python') 'onnx_asr, onnxruntime, numpy') 'about 40 MB' {
+$modelFolder = { @(Get-Setting 'model_folder' '') | Where-Object { $_ } }
+# The engine compares the name the same way: small letters.
+if ($model -clike 'gigaam*') {
+    Resolve-Part 'Recognition libraries' { Test-Python (Get-Setting 'python' 'python') 'import onnx_asr, onnxruntime, numpy' } 'about 40 MB' {
         Set-Setting 'python' (Install-Environment (Join-Path $Folder 'recognition') (, $Recognition))
     }
-    $ready = (Test-GigaAM (Get-Setting 'model_folder' '')) -or
-        (-not (Get-Setting 'model_folder' '') -and (Find-Cached '' 'istupakov/gigaam-v3-onnx' 'v3_e2e_rnnt_encoder.onnx'))
-    Resolve-Part 'Recognition model GigaAM-v3' $ready '890 MB' {
+    $load = "import sys; sys.path.insert(0, sys.argv[1]); import gigaam; gigaam.load(''.join(sys.argv[2:]))"
+    Resolve-Part 'Recognition model GigaAM-v3' { Test-Python (Get-Setting 'python' 'python') $load (@($Engine) + @(& $modelFolder)) } '890 MB' {
         $target = Join-Path $Folder 'gigaam-v3'
         New-Item -ItemType Directory -Force $target | Out-Null
         foreach ($file in $GigaAMFiles.Keys) { Save-Verified "$GigaAM/$file" (Join-Path $target $file) $GigaAMFiles[$file] }
@@ -163,22 +176,26 @@ if ($model -like 'gigaam*') {
     }
 }
 else {
-    Resolve-Part "Recognition libraries for $model" (Test-Python (Get-Setting 'python' 'python') 'faster_whisper, numpy') 'this script installs only GigaAM-v3; see desktop\README.md'
+    $see = 'this script installs only GigaAM-v3; see docs\windows-program.md, "Another language"'
+    Resolve-Part 'Recognition libraries for Whisper' { Test-Python (Get-Setting 'python' 'python') 'import faster_whisper, numpy' } $see
+    $find = "import os, sys; from faster_whisper import download_model as find; name = sys.argv[1]; os.path.isfile(os.path.join(name, 'model.bin')) or find(name, local_files_only=True)"
+    Resolve-Part "Recognition model $model" { Test-Python (Get-Setting 'python' 'python') $find @(@(& $modelFolder) + $model)[0] } $see
 }
 
 $index = if ($nvidia) { 'https://download.pytorch.org/whl/cu128' } else { 'https://download.pytorch.org/whl/cpu' }
 $size = if ($nvidia) { 'about 3 GB, for the NVIDIA card' } else { 'about 200 MB, for the processor' }
-Resolve-Part 'Speaker libraries' (Test-Python (Get-Setting 'speakers_python' 'python') 'torch, transformers, numpy') $size {
+$classes = 'from transformers import AutoModelForAudioFrameClassification as Model, AutoProcessor as Processor'
+Resolve-Part 'Speaker libraries' { Test-Python (Get-Setting 'speakers_python' 'python') "import torch, numpy; $classes" } $size {
     Set-Setting 'speakers_python' (Install-Environment (Join-Path $Folder 'speakers') @(@($Torch, '--index-url', $index), $Speakers))
 }
-Resolve-Part 'Speaker model' (Find-Cached (Get-Setting 'speakers_cache' '') $SpeakerModel 'model.safetensors') '400 MB' {
-    $python = Get-Setting 'speakers_python' 'python'
+$load = "$classes; [kind.from_pretrained('$SpeakerModel') for kind in (Processor, Model)]"
+Resolve-Part 'Speaker model' { Test-Python (Get-Setting 'speakers_python' 'python') $load @() (Get-Setting 'speakers_cache' '') } '400 MB' {
     $cache = Join-Path $Folder 'models'
     $before = $env:HF_HOME
     $env:HF_HOME = $cache
     try {
         $code = "from huggingface_hub import snapshot_download as get; get('$SpeakerModel', allow_patterns=['config.json', 'processor_config.json', 'model.safetensors'])"
-        if ((Invoke-Program $python @('-c', $code) -Show) -ne 0) { throw 'The speaker model was not downloaded. Start the script again to continue.' }
+        if ((Invoke-Program (Get-Setting 'speakers_python' 'python') @('-c', $code) -Show) -ne 0) { throw 'The speaker model was not downloaded. Start the script again to continue.' }
     }
     finally { $env:HF_HOME = $before }
     Set-Setting 'speakers_cache' $cache
@@ -191,4 +208,4 @@ if ($missing) {
     exit 1
 }
 Write-Host ''
-Write-Host 'Everything is in place. Start pikov-live-stt.exe.'
+Write-Host 'Everything is in place. Start pikov-live-stt.exe, or restart it if it is open.'
