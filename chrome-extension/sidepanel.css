@@ -534,6 +534,6 @@ summary { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http%3A//www.w3.org/20
 @media (forced-colors: active) {
   .toggle input { appearance: auto }
   .toggle input::before { display: none }
-  button::before, summary::before, .toggle span::before { forced-color-adjust: none; background-color: ButtonText }
+  button:not(.font-buttons button)::before, summary::before, .toggle span::before { forced-color-adjust: none; background-color: ButtonText }
   .line.selected { outline: 2px solid Highlight; outline-offset: -2px }
 }
