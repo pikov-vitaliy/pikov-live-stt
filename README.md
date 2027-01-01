@@ -63,7 +63,7 @@ separate copies. Moving a meeting to the trash won’t remove those copies.
 
 ## Transcribe a single browser tab
 
-The optional [Chromium extension](chrome-extension/README.md) sends one tab’s
+The optional Chromium extension ([how to install it](docs/windows-program.md#the-chrome-extension)) sends one tab’s
 audio and, if enabled, your microphone to a local WhisperLiveKit server.
 The [Docker setup](docs/browser-transcription.md) uses an NVIDIA GPU and
 binds to `127.0.0.1:8001`. The extension saves text without keeping audio for playback.
