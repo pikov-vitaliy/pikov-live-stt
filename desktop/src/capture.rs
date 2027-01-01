@@ -1199,6 +1199,11 @@ mod tests {
         tape.close(SECOND);
         let heard = samples(&path);
         assert!(!heard.contains(&8) && heard[..1600].iter().all(|s| *s == 9));
+        // Begun a moment before: only the rest of it, in its place.
+        let (mut tape, path) = self::tape("just-before", Source::System);
+        take(&mut tape, SECOND, 0, &[(Some(-4 * SECOND / 100), 8)]);
+        tape.close(SECOND);
+        assert_eq!(samples(&path).iter().filter(|s| **s == 8).count(), 960);
     }
 
     #[test]
