@@ -255,9 +255,14 @@ fn run() -> Res<()> {
                 "en" | "ru" => tray.russian(text == "ru"),
                 text => {
                     if let Some(about) = text.strip_prefix("next ") {
-                        if let Ok(about) = serde_json::from_str(about) {
-                            *next.lock().unwrap() = about;
+                        if let Ok(about) = serde_json::from_str::<(String, String)>(about) {
+                            let mut next = next.lock().unwrap();
+                            (next.0, next.3) = about;
                         }
+                    } else if let Some(sides) = text.strip_prefix("sides ") {
+                        // Only what was clicked in the page, never what it has heard from here.
+                        let mut next = next.lock().unwrap();
+                        (next.1, next.2) = (!sides.starts_with('0'), !sides.ends_with('0'));
                     } else if let Some(choices) = text.strip_prefix("keep ") {
                         // The language and the theme. Losing them is not worth a message.
                         let _ = meetings::write_whole(&kept, choices.as_bytes());

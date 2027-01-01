@@ -156,13 +156,15 @@ function Get-Setting([string] $Name, [string] $Default) {
 function Set-Setting([Collections.IDictionary] $Values) {
     # Read again: the file may have been edited during a long download.
     $script:settings = Read-Settings
+    # Without the file the program means the newer model, with one that names none the older.
+    if (-not (Test-Path -LiteralPath $SettingsFile) -and -not $Values.Contains('model')) { $Values['model'] = $model }
     foreach ($name in $Values.Keys) { $settings | Add-Member -NotePropertyName $name -NotePropertyValue ([string] $Values[$name]) -Force }
     # Through a file next to it: a cut-off write must not damage the settings. No byte order mark, the program does not expect one.
     [IO.File]::WriteAllText("$SettingsFile.new", ($settings | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
     Move-Item -LiteralPath "$SettingsFile.new" -Destination $SettingsFile -Force
 }
 $missing = 0
-$update = $false
+$better = $false
 # Says how one part is, and with -Download puts it right. $Test returns '' or what is wrong.
 function Resolve-Part([string] $Name, [scriptblock] $Test, [string] $Need, [scriptblock] $Install) {
     $problem = . $Test
@@ -203,9 +205,10 @@ if ($model -clike 'gigaam*') {
         # The former model stays in use until the new one is known to work here.
         $python = Get-Setting 'python' 'python'
         $problem = Test-Python $python $load @($Engine, 'gigaam-v4', $target)
-        if ($problem) {
+        $own = Join-Path $Folder 'recognition'
+        if ($problem -and -not $python.StartsWith($own, 'OrdinalIgnoreCase')) {
             # Libraries of the user's own may be too old for it.
-            $python = Install-Environment (Join-Path $Folder 'recognition') (, $Recognition)
+            $python = Install-Environment $own (, $Recognition)
             $problem = Test-Python $python $load @($Engine, 'gigaam-v4', $target)
         }
         if ($problem) { throw "GigaAM-v4 was downloaded but does not work: $problem. The settings are as before." }
@@ -225,7 +228,7 @@ if ($model -clike 'gigaam*') {
         }
         else {
             Write-Host '[update]  Recognition model GigaAM-v4 - 250 MB, faster and also for English'
-            $update = $true
+            $better = $true
         }
     }
     else {
@@ -266,7 +269,7 @@ if ($missing) {
     if (-not $Download) { Write-Host "To install them into $Folder start: .\setup.ps1 -Download" }
     exit 2
 }
-if ($update) {
+if ($better) {
     Write-Host ''
     Write-Host 'Everything works. To get the better model too start: .\setup.ps1 -Download -Update'
     exit 3

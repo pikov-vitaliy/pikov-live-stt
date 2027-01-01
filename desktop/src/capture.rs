@@ -317,12 +317,11 @@ struct Tape {
     meter: Arc<Meter>,
     /// An output that answers and sends nothing is silent, not lost.
     answered: i64,
-    /// End of the newest packet with a time, stored or not.
+    /// End of the newest packet with a time, stored or not. Nothing without a time
+    /// that follows it is older.
     seen: i64,
     /// Up to which moment there is sound.
     stored: i64,
-    /// When the device was opened: nothing that it sends is older.
-    opened: i64,
     /// When everything that the device had was taken. What comes later is not
     /// much older.
     emptied: i64,
@@ -346,7 +345,6 @@ impl Tape {
             answered: begin,
             seen: begin,
             stored: begin,
-            opened: begin,
             emptied: begin,
             ahead: Vec::new(),
             untimed: 0,
@@ -363,9 +361,7 @@ impl Tape {
     fn take(&mut self, input: &mut dyn Input, now: i64, clock: &dyn Fn() -> i64) -> Res<bool> {
         let mut untimed = Vec::new();
         let mut some = false;
-        for (time, samples) in std::mem::take(&mut self.ahead) {
-            self.store_up_to(now, time, samples)?;
-        }
+        self.store_ahead(now)?;
         let result = loop {
             match input.read() {
                 Ok(Some(Packet { time: Some(time), samples })) => {
@@ -393,6 +389,17 @@ impl Tape {
         result
     }
 
+    /// Store what was dated later than the clock and is not any more.
+    fn store_ahead(&mut self, now: i64) -> Res<()> {
+        for (time, samples) in std::mem::take(&mut self.ahead) {
+            self.store_up_to(now, time, samples)?;
+        }
+        if let Some((from, _)) = &mut self.lost {
+            *from = (*from).max(self.track.heard());
+        }
+        Ok(())
+    }
+
     fn store_up_to(&mut self, now: i64, time: i64, mut samples: Vec<i16>) -> Res<()> {
         let past = ((now - time).max(0) + SAMPLE - 1) / SAMPLE;
         if past < samples.len() as i64 {
@@ -412,12 +419,10 @@ impl Tape {
             // A sample belongs to the moment at which it begins.
             let [first, last] = [from, to].map(|moment| ((moment - time + SAMPLE - 1) / SAMPLE) as usize);
             let position = self.position(time + first as i64 * SAMPLE);
-            let stored = self.track.write_at(position, &samples[first..last], tolerance)?;
+            // Differences that are left alone must not reach into the silence after it.
+            let limit = if self.whole(to, to + SAMPLE) { i64::MAX } else { self.position(to) };
+            let stored = self.track.write_at(position, &samples[first..last], tolerance, limit)?;
             self.meter.hear(stored, to);
-            if to < end {
-                // Left alone differences must not reach into the silence after it.
-                self.track.cut_to(self.position(to))?;
-            }
             self.stored = self.stored.max(to);
         }
         Ok(())
@@ -432,8 +437,10 @@ impl Tape {
     /// any of that time does not belong to the recording, the sound may not either.
     /// With `goes_on` it is placed not before the sound that is there already.
     fn store_untimed(&mut self, end: i64, samples: Vec<i16>, goes_on: bool) -> Res<()> {
+        // What came before it goes first.
+        self.store_ahead(end)?;
         let begin = end - samples.len() as i64 * SAMPLE;
-        let oldest = self.seen.max(self.opened).max(self.emptied - DRAIN);
+        let oldest = self.seen.max(self.emptied - DRAIN);
         if !self.whole(begin.min(oldest), end) {
             return Ok(());
         }
@@ -475,24 +482,22 @@ impl Tape {
     }
 
     /// The source was switched off. What it does from then on does not matter.
-    fn rest(&mut self, since: i64) {
+    fn rest(&mut self, since: i64) -> Res<()> {
+        let stored = self.store_ahead(since);
         let from = self.position(since) - TOLERANCE;
         self.lost.take_if(|(lost, _)| *lost >= from);
         *self.meter.heard.lock().unwrap() = None;
         self.works_again(since);
+        stored
     }
 
     /// Complete the track at `end`.
     fn close(mut self, end: i64) -> Closed {
-        if let Some(since) = self.times.off_since(self.source) {
-            self.rest(since);
-        }
         let position = self.position(end);
+        let rested = self.times.off_since(self.source).map_or(Ok(()), |since| self.rest(since));
         // What was dated later than the last look at the clock may still belong to it.
-        let waiting = std::mem::take(&mut self.ahead);
-        let result = waiting
-            .into_iter()
-            .try_for_each(|(time, samples)| self.store(time, &samples))
+        let result = rested
+            .and_then(|()| self.store_ahead(end))
             .and_then(|()| Ok(self.track.cut_to(position)?))
             .and_then(|()| self.fill(end));
         if let Err(error) = result.and_then(|()| Ok(self.track.save()?)) {
@@ -583,9 +588,9 @@ fn record(mut tape: Tape) -> Closed {
             if let Some(mut old) = previous.take() {
                 let _ = tape.take(&mut old, clock(), &clock);
             }
-            tape.rest(since);
+            let rested = tape.rest(since);
             let now = clock();
-            let mut kept = tape.fill(now - SECOND / 2);
+            let mut kept = rested.and_then(|()| tape.fill(now - SECOND / 2));
             if now - saved > SAVE {
                 saved = now;
                 kept = kept.and_then(|()| Ok(tape.track.save()?));
@@ -612,7 +617,8 @@ fn record(mut tape: Tape) -> Closed {
         }
         let ended = match opened {
             Ok(Some(mut device)) => {
-                tape.opened = opening;
+                // Nothing that this device sends is older, whatever the former one has sent.
+                (tape.seen, tape.emptied) = (opening, opening);
                 tape.works_again(clock());
                 let ended = pump(&mut device, &mut tape, &clock);
                 // Kept only to be replaced. Switched off, it is closed here.
@@ -1077,13 +1083,13 @@ mod tests {
         // Lost at 1 s, switched off at 3 s: two seconds are missing, not more.
         tape.fail(2 * SECOND, "unplugged".into());
         tape.times.switch(Side::Microphone, false, || 3 * SECOND);
-        tape.rest(3 * SECOND);
+        tape.rest(3 * SECOND).unwrap();
         assert_eq!(tape.meter.problem(), None);
         // It fails once more on its way out, and when it is on again.
         tape.fail(4 * SECOND, "unplugged".into());
         tape.warnings.truncate(1);
         tape.lost = Some((3 * 16_000, "late".into()));
-        tape.rest(3 * SECOND);
+        tape.rest(3 * SECOND).unwrap();
         tape.times.switch(Side::Microphone, true, || 10 * SECOND);
         tape.fail(11 * SECOND, "busy".into());
         assert_eq!(
@@ -1154,7 +1160,7 @@ mod tests {
         let (mut tape, path) = tape("untimed", Source::Microphone);
         tape.times = Arc::new(Times::new(0, [true, false]));
         tape.times.switch(Side::Microphone, true, || 10 * SECOND);
-        tape.opened = 10 * SECOND;
+        (tape.seen, tape.emptied) = (10 * SECOND, 10 * SECOND);
         take(&mut tape, 102 * SECOND / 10, 0, &[(None, 3)]);
         take(&mut tape, 103 * SECOND / 10, 0, &[(None, 4)]);
         tape.close(11 * SECOND);
@@ -1204,6 +1210,52 @@ mod tests {
         take(&mut tape, 2 * SECOND, 0, &[(Some(98 * SECOND / 100), 2), (Some(108 * SECOND / 100), 3)]);
         tape.close(2 * SECOND);
         assert!(samples(&path)[16_160..16_480].iter().all(|s| *s == 0));
+    }
+
+    #[test]
+    fn the_sound_right_before_the_switch_does_not_reach_into_the_silence() {
+        let (mut tape, path) = tape("drift-end", Source::Microphone);
+        take(&mut tape, SECOND, 0, &[(Some(9 * SECOND / 10), 1)]);
+        tape.times.switch(Side::Microphone, false, || 108 * SECOND / 100);
+        tape.times.switch(Side::Microphone, true, || 11 * SECOND / 10);
+        take(&mut tape, 2 * SECOND, 0, &[(Some(98 * SECOND / 100), 2)]);
+        tape.close(2 * SECOND);
+        assert!(samples(&path)[17_280..17_600].iter().all(|s| *s == 0));
+    }
+
+    #[test]
+    fn a_late_packet_does_not_cut_what_is_there() {
+        let (mut tape, path) = tape("late", Source::System);
+        tape.times.switch(Side::Computer, false, || 105 * SECOND / 100);
+        tape.times.switch(Side::Computer, true, || 108 * SECOND / 100);
+        take(&mut tape, 2 * SECOND, 0, &[(Some(95 * SECOND / 100), 1), (Some(11 * SECOND / 10), 2)]);
+        take(&mut tape, 2 * SECOND, 0, &[(Some(SECOND), 3)]);
+        tape.close(2 * SECOND);
+        assert_eq!(samples(&path).iter().filter(|s| **s == 2).count(), 1600);
+    }
+
+    #[test]
+    fn packets_dated_ahead_go_before_a_later_one_without_a_time() {
+        let (mut tape, path) = tape("order", Source::Microphone);
+        let now = Cell::new(SECOND);
+        let times = [(Some(SECOND), 5), (None, 6)];
+        let packets = times.map(|(time, value)| (0, Packet { time, samples: vec![value; 1600] })).into();
+        let mut script = Script { now: &now, packets, fail_at: i64::MAX, replaced_at: i64::MAX };
+        assert!(tape.take(&mut script, SECOND, &|| 12 * SECOND / 10).unwrap());
+        tape.close(2 * SECOND);
+        let heard = samples(&path);
+        assert_eq!([5, 6].map(|v| heard.iter().filter(|s| **s == v).count()), [1600, 1600]);
+    }
+
+    #[test]
+    fn what_arrived_before_the_failure_is_not_reported_as_missing() {
+        let (mut tape, path) = tape("arrived", Source::Microphone);
+        take(&mut tape, SECOND, 0, &[(Some(SECOND), 5)]);
+        tape.fail(SECOND, "gone".into());
+        tape.times.switch(Side::Microphone, false, || 108 * SECOND / 100);
+        tape.times.finish(|| 12 * SECOND / 10);
+        assert_eq!(tape.close(12 * SECOND / 10), (true, vec![]));
+        assert_eq!(samples(&path).iter().filter(|s| **s == 5).count(), 1280);
     }
 
     #[test]
