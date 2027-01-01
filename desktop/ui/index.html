@@ -131,7 +131,7 @@ aside{overflow:auto}aside nav{min-height:130px}@media(max-height:640px){:root{--
 'use strict';
 const T={en:{record:'Record',stop:'Stop',title:'Meeting title',pause:'Pause',resume:'Resume',switchOff:'Recorded: click to switch off',switchOn:'Not recorded: click to switch on',import:'Open a recording',system:'Computer',microphone:'Microphone',cancel:'Cancel',
 empty:'No meetings yet. Press Record before a call: computer sound and your microphone are saved on this computer and turned into text when you stop.',pick:'Choose a meeting on the left.',
-importing:'Copying',recording:'Recording',recorded:'Not transcribed',queued:'Waiting',processing:'Transcribing',done:'Ready',failed:'Failed',again:'Transcribe again',make:'Transcribe',rename:'Rename',copy:'Copy text',saveAs:'Save as…',
+importing:'Copying',recording:'Recording',onPause:'Paused',noSound:'No sound',recorded:'Not transcribed',queued:'Waiting',processing:'Transcribing',done:'Ready',failed:'Failed',again:'Transcribe again',make:'Transcribe',rename:'Rename',copy:'Copy text',saveAs:'Save as…',
 delAudio:'Delete the audio',del:'Move to trash',askAudio:'Delete the audio of this meeting? The text stays. This cannot be undone.',askOnlyAudio:'There is no final transcript to read. Delete the audio of this meeting anyway? This cannot be undone.',askAll:'Delete forever, with the audio and the text? This cannot be undone.',
 askName:'Who is this?',me:'Me',speaker:'Speaker',unknown:'Unknown speaker',copied:'Copied',delete:'Delete',ok:'Save',echo:'Repeated from the loudspeakers:',gone:'The audio was deleted.',live:'Sound is being saved. The text appears after you press Stop.',
 'starting':'Starting','preparing':'Preparing the audio','loading the model':'Loading the model','recognising the meeting':'Transcribing the meeting','recognising the microphone':'Transcribing the microphone','telling speakers apart':'Telling speakers apart',lost:'The program does not answer. Start it again.',theme:'Change theme',find:'Search meetings',all:'All meetings',none:'Without a folder',trash:'Trash',folder:'Folder',renameFolder:'Rename',askFolder:'Folder. Leave it empty to take the meeting out.',askRename:'New name of the folder. Leave it empty to remove the folder; its meetings stay.',
@@ -144,7 +144,7 @@ noMinutes:'The minutes were not created.',noServer:'The model server named in se
 summary:'Summary',decisions:'Decisions',tasks:'Action items',questions:'Open questions',task:'Task',owner:'Owner',due:'Due',add:'Add',nothingDecided:'No decisions, action items or open questions were found.',formOpen:'Save or cancel your changes to the minutes first.',editOpen:'Save or cancel your correction first.',asMade:'as created',standby:'STANDBY',paused:'PAUSED',nothingOn:'ALL OFF',warmUp:'STARTING',onAir:'RECORDING',typing:'TRANSCRIBING',typingMinutes:'MINUTES',ready:'READY',playing:'PLAYING',broken:'FAILED',computerLabel:'COMPUTER',micLabel:'MIC'},
 ru:{record:'Записать',stop:'Стоп',title:'Название встречи',pause:'Пауза',resume:'Продолжить',switchOff:'Записывается. Щелчок выключает',switchOn:'Не записывается. Щелчок включает',import:'Открыть запись',system:'Компьютер',microphone:'Микрофон',cancel:'Отмена',
 empty:'Встреч пока нет. Нажмите «Записать» перед разговором: звук компьютера и ваш микрофон сохранятся на этом компьютере, а после остановки превратятся в текст.',pick:'Выберите встречу слева.',
-importing:'Копируется',recording:'Идёт запись',recorded:'Без текста',queued:'В очереди',processing:'Распознаётся',done:'Готово',failed:'Не получилось',again:'Распознать заново',make:'Распознать',rename:'Переименовать',copy:'Скопировать текст',saveAs:'Сохранить как…',
+importing:'Копируется',recording:'Идёт запись',onPause:'На паузе',noSound:'Нет звука',recorded:'Без текста',queued:'В очереди',processing:'Распознаётся',done:'Готово',failed:'Не получилось',again:'Распознать заново',make:'Распознать',rename:'Переименовать',copy:'Скопировать текст',saveAs:'Сохранить как…',
 delAudio:'Удалить звук',del:'В корзину',askAudio:'Удалить звук этой встречи? Текст останется. Вернуть звук будет нельзя.',askOnlyAudio:'Чистового текста, который можно прочитать, нет. Всё равно удалить звук этой встречи? Вернуть его будет нельзя.',askAll:'Удалить навсегда вместе со звуком и текстом? Вернуть будет нельзя.',
 askName:'Кто это?',me:'Я',speaker:'Говорящий',unknown:'Неизвестный',copied:'Скопировано',delete:'Удалить',ok:'Сохранить',echo:'Повтор из колонок:',gone:'Звук удалён.',live:'Звук сохраняется. Текст появится после остановки.',
 'starting':'Запуск','preparing':'Подготовка звука','loading the model':'Загрузка модели','recognising the meeting':'Распознавание встречи','recognising the microphone':'Распознавание микрофона','telling speakers apart':'Разделение говорящих',lost:'Программа не отвечает. Запустите её снова.',theme:'Сменить тему',find:'Поиск по встречам',all:'Все встречи',none:'Без папки',trash:'Корзина',folder:'Папка',renameFolder:'Переименовать',askFolder:'Папка. Оставьте поле пустым, чтобы убрать встречу из папки.',askRename:'Новое название папки. Если оставить поле пустым, папка исчезнет, а встречи останутся.',
@@ -164,10 +164,12 @@ let folder='all',query='',answer=null,jump=null;const marked=new Set();
 const t=k=>T[lang][k]??k;
 const hms=s=>{s=Math.floor(s);return [s/3600|0,String((s%3600)/60|0).padStart(2,'0'),String(s%60).padStart(2,'0')].join(':')};
 function el(tag,text,props={}){const e=document.createElement(tag);if(text!=null)e.textContent=text;Object.assign(e,props);return e}
+// The last notes still go out when the page is being reloaded.
+let parting=false;
 async function api(path,body,headers={}){
-  const r=await fetch('/api/'+path,body===undefined?{headers:{'X-Secret':secret}}:{method:'POST',headers:{'X-Secret':secret,...headers},body:body instanceof Blob?body:JSON.stringify(body)});
+  const r=await fetch('/api/'+path,body===undefined?{headers:{'X-Secret':secret}}:{method:'POST',headers:{'X-Secret':secret,...headers},keepalive:parting,body:body instanceof Blob?body:JSON.stringify(body)});
   const d=await r.json();if(!r.ok)throw new Error(d.error);return d}
-let hide;function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(hide);hide=setTimeout(()=>$('toast').hidden=true,5000)}
+let hide;function toast(text){$('toast').textContent=why(text);$('toast').hidden=false;clearTimeout(hide);hide=setTimeout(()=>$('toast').hidden=true,5000)}
 const act=f=>async(...a)=>{try{await f(...a)}catch(e){toast(e.message)}await refresh()};
 // One question: yes or no, a short answer, or a long one.
 // One question at a time: a late one waits until the open one is answered.
@@ -179,10 +181,10 @@ $('ask-input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing
 function name(names,s){return names[s]||(s==='me'?t('me'):s==='?'?t('unknown'):t('speaker')+' '+s)}
 const working=m=>status.working?.id===m.id?status.working:null,inWork=m=>!!working(m)||status.waiting.includes(m.id);
 function stageText(now){const stage=now.stage==='minutes'?'makingMinutes':now.stage;return t(stage)+(now.progress?' '+Math.round(now.progress*100)+' %':'')}
-function stateText(m){const now=working(m);return now?stageText(now):inWork(m)?t('queued'):t(m.state)}
+function stateText(m){const now=working(m);return now?stageText(now):inWork(m)?t('queued'):t(m.state==='recording'&&status.recording?.id===m.id&&status.recording.paused?'onPause':m.state)}
 function drawHeader(){const r=status.recording;if(r)ofTab=!!r.tab;const little=status.free!=null&&status.free<1e9;$('space').hidden=!little;if(little)$('space').textContent=t('little')+' '+size(status.free);$('record').textContent=r?'■ '+t('stop'):'● '+t('record');$('record').classList.toggle('on',!!r);
   $('title').hidden=!!r;$('clock').hidden=$('pause').hidden=!r;if(r){$('clock').textContent=hms(r.seconds);const word=t(r.paused?'resume':'pause');$('pause').firstChild.textContent=r.paused?'▶':'❚❚';$('pause').lastChild.textContent=word;$('pause').title=word;$('pause').setAttribute('aria-label',word);SIDES.forEach((k,n)=>take(n,r[k].on))}else if(!r&&ofTab){ofTab=false;usual().forEach((on,n)=>sides[n]=on)}
-  SIDES.forEach((k,n)=>{const m=$('m-'+k),d=r?.[k],problem=sides[n]&&d?.problem||'';m.setAttribute('aria-checked',sides[n]);m.classList.toggle('bad',!!problem);m.firstChild.textContent=problem||t(k);m.title=problem||t(sides[n]?'switchOff':'switchOn');m.querySelector('b').style.width=(d&&sides[n]&&!r.paused?Math.min(100,Math.sqrt(d.level)*100):0)+'%'})}
+  SIDES.forEach((k,n)=>{const m=$('m-'+k),d=r?.[k],problem=sides[n]&&d?.problem||'';m.setAttribute('aria-checked',sides[n]);m.classList.toggle('bad',!!problem);m.firstChild.textContent=t(problem?'noSound':k);m.title=why(problem)||t(sides[n]?'switchOff':'switchOn');m.querySelector('b').style.width=(d&&sides[n]&&!r.paused?Math.min(100,Math.sqrt(d.level)*100):0)+'%'})}
 // What is recorded: the computer and the microphone. The choice stays for the next recording.
 // A browser tab is recorded with a choice of its own.
 const SIDES=['system','microphone'],usual=()=>[...(keep('sides')||'11')].map(x=>x!=='0'),sides=usual();let ofTab=false;
@@ -250,6 +252,7 @@ function flush(){clearTimeout(timer);timer=0;return saving=saving.then(async()=>
 // Before anything that uses the notes from the disk.
 async function notesStored(ids){await flush();if(ids.some(id=>draft.has(id)))throw new Error(t('unsaved'))}
 $('notes').oninput=()=>{draft.set(noted,$('notes').value);$('notes-state').textContent=t('saving');clearTimeout(timer);timer=setTimeout(flush,700)};$('notes').onblur=()=>{if(timer)flush()};
+addEventListener('pagehide',()=>{parting=true;if(timer)flush()});addEventListener('pageshow',()=>parting=false);
 // The window is being closed. It stays open if something typed could not be stored.
 let editing=0,refused='',refusedAt=0;
 const unfinished=()=>$('form').open||editing;
@@ -321,7 +324,7 @@ function place(start,turns){const found=turns.map((x,i)=>x.start===start?i:-1).f
   return [el('button',hms(start),{type:'button',className:'at',onclick:()=>{jump={part:'turns',index:found[0]};draw()}})]}
 const percent=x=>Math.floor((x||0)*100)+' %';
 // The engine says what went wrong in English.
-const WHY=[[/^Not enough room on the disk: ([\d.]+) GB .* in (.*)\.$/,(_,n,at)=>`Не хватает места: на диске с папкой ${at} должно быть свободно ${n.replace('.',',')} ГБ. Освободите место и повторите.`],[/^The download stopped: the disk/,()=>'Загрузка остановлена: диск почти заполнен. Освободите место и повторите.'],[/^The download does not go on: (.*)\. Check/,(_,x)=>`Загрузка не идёт (${x}). Проверьте интернет и повторите, скачанное сохранилось.`],[/^(The downloaded file is damaged|The server sent another part)/,()=>'Файл скачался с ошибкой. Повторите загрузку.'],[/^The model is already being downloaded/,()=>'Модель уже загружает другая копия программы.'],[/^The Microsoft Visual C\+\+ runtime is missing.*(https:\S+)/,(_,x)=>`Не хватает библиотеки Microsoft Visual C++. Установите её: ${x}`],[/^The model did not start in time/,()=>'Модель не успела запуститься.'],[/^The model did not start[^:]*: (.*)/,(_,x)=>`Модель не запустилась: ${x}`],[/^The model server .* does not answer/,()=>'Модель перестала отвечать. Попробуйте ещё раз.'],[/^There is no speech/,()=>'В записи нет речи для протокола.']];
+const WHY=[[/^Not enough room on the disk: ([\d.]+) GB .* in (.*)\.$/,(_,n,at)=>`Не хватает места: на диске с папкой ${at} должно быть свободно ${n.replace('.',',')} ГБ. Освободите место и повторите.`],[/^The download stopped: the disk/,()=>'Загрузка остановлена: диск почти заполнен. Освободите место и повторите.'],[/^The download does not go on: (.*)\. Check/,(_,x)=>`Загрузка не идёт (${x}). Проверьте интернет и повторите, скачанное сохранилось.`],[/^(The downloaded file is damaged|The server sent another part)/,()=>'Файл скачался с ошибкой. Повторите загрузку.'],[/^The model is already being downloaded/,()=>'Модель уже загружает другая копия программы.'],[/^The Microsoft Visual C\+\+ runtime is missing.*(https:\S+)/,(_,x)=>`Не хватает библиотеки Microsoft Visual C++. Установите её: ${x}`],[/^The model did not start in time/,()=>'Модель не успела запуститься.'],[/^The model did not start[^:]*: (.*)/,(_,x)=>`Модель не запустилась: ${x}`],[/^The model server .* does not answer/,()=>'Модель перестала отвечать. Попробуйте ещё раз.'],[/^There is no speech/,()=>'В записи нет речи для протокола.'],[/^The file has no sound/,()=>'В файле нет звука, который программа может прочитать.'],[/^unsupported file type: (.*)/,(_,x)=>`Файлы такого типа программа не открывает: ${x}`],[/^(.*: )?this meeting has no transcript yet$/,(_,x='')=>x+'у этой встречи ещё нет текста'],[/^The browser sends no sound/,()=>'Браузер не передаёт звук.'],[/^The browser stopped sending sound at ([\d:]+)/,(_,x)=>`Браузер перестал передавать звук в ${x}. На этом запись закончилась.`],[/^The recording was interrupted/,()=>'Запись прервалась. Всё, что было до этого момента, сохранено.']];
 const why=text=>{text=text.replace(/^It stopped \(.*?\): (?=\S)/,'');for(const [what,said] of lang==='ru'?WHY:[]){const found=text.match(what);if(found)return said(...found)}return text};
 // Why there are no minutes yet, and the button that changes it.
 function modelNote(model,id,edited){const box=el('div',null,{className:'model'}),on=async()=>(!edited||await ask(t('askMinutes'),t('ok')))&&api('settings',{name:'minutes_download',on:true,id});
@@ -380,9 +383,9 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&w
   const busy=['processing','queued','importing'].includes(m.state)||inWork(m),{notes,sound,text:_,...rest}=m,key=JSON.stringify([lang,busy,rest,status.model?.state,status.model?.problem]);loadNotes(m);
   if(shown!==key){const d=await api('meeting/'+m.id).catch(e=>{if(open===m.id){unread=true;shown=''}throw e}),{transcript,version,problem}=d,earlier=d.earlier.filter(e=>e.name.startsWith('text-'));if(open!==m.id)return;const names=transcript?.names||{},trash=!!m.deleted,fixed=busy||trash;
     const label=cassette(m.title),box=[label,el('h1',m.title),el('div',[new Date(m.started).toLocaleString(lang,{dateStyle:'long',timeStyle:'short'}),m.seconds?hms(m.seconds):'',m.folder,transcript?.edited?t('edited'):''].filter(Boolean).join(' · '),{className:'soft'})];
-    for(const w of m.warnings||[])box.push(el('p',w,{className:'note'}));
+    for(const w of m.warnings||[])box.push(el('p',why(w),{className:'note'}));
     if(problem)box.push(el('p',problem,{className:'note'}));
-    if(m.note)box.push(el('p',m.note,{className:'note'}));
+    if(m.note)box.push(el('p',why(m.note),{className:'note'}));
     if(busy)box.push(el('p','',{id:'stage'}),el('progress',null,{id:'bar',max:1}));
     const row=el('div',null,{className:'row'}),add=(k,f,c='')=>{const b=el('button',t(k),{type:'button',className:c,onclick:act(f)});row.append(b)};
     if(m.damaged)add('purge',()=>purge([m.id]),'danger');
@@ -423,7 +426,7 @@ function words(){document.documentElement.lang=lang;document.querySelectorAll('[
 function theme(v){document.documentElement.dataset.theme=v;$('theme').textContent=v==='dark'?'☀':'☾'}
 function autoTheme(){const h=new Date().getHours();let s=null;try{s=JSON.parse(keep('theme'))}catch{}return s&&s.until>Date.now()?s.value:h>=20||h<7?'dark':'light'}
 $('theme').onclick=()=>{const v=document.documentElement.dataset.theme==='dark'?'light':'dark',d=new Date(),h=d.getHours();d.setHours(h<7?7:h<20?20:31,0,0,0);keep('theme',JSON.stringify({value:v,until:+d}));theme(v)};
-$('lang').onclick=()=>{lang=lang==='en'?'ru':'en';keep('lang',lang);words();draw()};
+$('lang').onclick=()=>{lang=lang==='en'?'ru':'en';keep('lang',lang);if(!draft.size)$('notes-state').textContent='';words();draw()};
 // What is made while a folder is open belongs to it.
 async function added(m,into){clearTimeout(typing);asked++;$('find').value=query='';answer=null;if(into[0]==='/')await many('folder',[m.id],{folder:into.slice(1)});if(folder!==into||into[0]!=='/')folder='all';headed='';select(m.id)}
 async function record(){$('record').disabled=true;try{const r=status.recording;if(r)select(await order(async()=>{const m=await api('stop',{id:r.id});current=null;return m.id}));else{const into=folder,title=$('title').value;halted=false;await added(await order(async()=>{const m=await api('start',{title,system:sides[0],microphone:sides[1]});current=m.id;return m}),into);$('title').value=''}}finally{$('record').disabled=false}}

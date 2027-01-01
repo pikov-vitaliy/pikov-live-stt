@@ -17,6 +17,7 @@ cd desktop
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+python -m pip install numpy
 python -m unittest discover -s engine -p "test_*.py"
 cd ..
 
@@ -25,11 +26,11 @@ pytest -q tests/ --ignore=tests/test_pipeline.py
 docker compose -f compose.conference.local.yml config --quiet
 ```
 
-`pikov-live-stt.exe --no-window 8941` serves the window as a page for browser tests. Set `LIVE_STT_HOME` to a scratch folder first, or the tests use real meetings.
+`desktop\target\release\pikov-live-stt.exe --no-window 8941` serves the window as a page for browser tests. Set `LIVE_STT_HOME` to a scratch folder first, or the tests use real meetings.
 
 ## Rules
 
-- English everywhere. Russian only as the second interface language and in tests of Russian speech.
+- English everywhere. Russian only as the second interface language, in its guide (`docs/windows-program.ru.md`, `npm/README.ru.md`) and in tests of Russian speech.
 - Recordings, transcripts and names of people never enter the repository, not even as test data.
 - Nothing leaves the computer: no telemetry, no downloads at run time without the consent of the user, servers listen on 127.0.0.1. The one exception is the extension from another computer: off by default, with a key.
 - The program, the npm package and the extension have one version. `EXTENSION` in `tab.rs` is the ID that Chrome makes from the `key` in the manifest.

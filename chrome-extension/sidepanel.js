@@ -143,6 +143,9 @@ function applyTranscriptFontSize(value) {
     transcriptFontSizeLabel.textContent = t("Text size: {0} px", transcriptFontSize);
     decreaseFontButton.disabled = transcriptFontSize <= MIN_TRANSCRIPT_FONT_SIZE;
     increaseFontButton.disabled = transcriptFontSize >= MAX_TRANSCRIPT_FONT_SIZE;
+    if (followTail) {
+        transcriptElement.scrollTop = transcriptElement.scrollHeight;
+    }
 }
 
 async function saveTranscriptFontSize(value) {

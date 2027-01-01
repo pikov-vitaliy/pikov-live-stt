@@ -58,7 +58,7 @@ The numbers are those in the first picture.
 Click **Computer** or **Microphone** at the top to switch that side on or off, before a recording or at any moment during it.
 
 - A talk or a video: switch the microphone off, and only what the computer plays is recorded. Switch it on when you want to take part.
-- A conversation in the room: switch the computer off.
+- A conversation in the room: turn **Computer** off and leave **Microphone** on.
 - What is switched off is silent in the recording, and the other side goes on. The program keeps your choice for the next recording.
 - If both are off while a recording runs, the sign in the studio says **ALL OFF**.
 
@@ -98,7 +98,7 @@ When you minimize the window, it goes to the notification area. If you do not se
 ![A finished transcript: playing a line, naming a speaker, correcting words](help/en/transcript.webp)
 
 - **Listen to any line:** click its time. The line that is playing is highlighted.
-- **Name the speakers:** click a name or a number, and the new name appears throughout the transcript and next to the action items of that speaker. Names in the summary, in the decisions and those you typed yourself are ordinary text. In a call your own lines are marked **Me**; when only the microphone hears speech, all speakers get numbers.
+- **Name the speakers:** click a name or a number, and the new name appears throughout the transcript and next to the action items of that speaker. Minutes made before you transcribed the meeting again keep the earlier names. Names in the summary, in the decisions and those you typed yourself are ordinary text. In a call your own lines are marked **Me**; when only the microphone hears speech, all speakers get numbers.
 - **Correct a line:** point at it and choose **Edit**. Product names are often misspelled. **Speaker** assigns the line to somebody else.
 - **Go back:** the text before your first correction and the texts replaced by a new transcription are under **Earlier texts…**.
 - **Wear headphones.** Otherwise your microphone hears the other side as well. The program moves the repeats it finds below the transcript, but short ones may remain.
@@ -155,7 +155,7 @@ Everything is in `%LOCALAPPDATA%\Pikov LiveSTT`. **Open the files** in the windo
 
 - **Backup:** stop the recording, choose **Exit** and copy `meetings`. To restore it or to move to another computer, install the program there, close it and put the folder in the same place.
 - **Who can read it:** the files are not encrypted. Anyone who can sign in as you, or who takes the disk, can read them. BitLocker protects the whole disk.
-- **What leaves the computer:** nothing. The program has no servers of its own; it only downloads the models and the libraries they need, and only when you agree. If you enter the address of another computer for the minutes in `settings.json`, the transcript is sent there.
+- **What leaves the computer:** nothing. The program has no servers of its own; it only downloads the models and the libraries they need, and only when you agree. If you enter the address of another computer for the minutes in `settings.json`, the transcript is sent there. If you let the extension in from another computer, that computer sends its sound to the program and gets the text back.
 
 ## The Chrome extension
 
@@ -163,7 +163,7 @@ The program records a meeting in any browser, so you rarely need the extension. 
 
 ![The panel of the extension next to the page: pause, finish, the microphone, saving, and the text](help/en/extension.webp)
 
-The extension sends the sound of the tab to the program on your computer. The program stores it, shows the live text in the panel, and after the recording makes the final transcript, as with any other meeting. Keep the program running; its window may be closed. You need Google Chrome or Microsoft Edge 116 or later, or Brave based on Chromium 116 or later.
+The extension sends the sound of the tab to the program on your computer. The program stores it, shows the live text in the panel, and after the recording makes the final transcript, as with any other meeting. Keep the program running. You can minimize its window; before a recording, closing it ends the program. You need Google Chrome or Microsoft Edge 116 or later, or Brave based on Chromium 116 or later.
 
 **1. Find the folder.** Its files come with the program. Open **Settings** and click **Show the folder** under **Chrome extension**. The folder is called `chrome-extension`; after a normal installation it is `%LOCALAPPDATA%\Programs\Pikov LiveSTT\chrome-extension`.
 
@@ -175,17 +175,17 @@ The extension sends the sound of the tab to the program on your computer. The pr
 
 **3. Pin the icon.** Click the puzzle piece next to the address bar and then the pin next to **Pikov LiveSTT**.
 
-**4. Try it once.** Play a video with speech and click the icon: the panel opens. Click **Record**. After a few sentences click **Finish** and wait for the final text. If you skipped the download of the models, there is no text yet: check that the recording plays in the library of the program.
+**4. Try it once.** Play a video with speech and click the icon: the panel opens. Click **Record**. After a few sentences click **Finish** and wait for the final text. If you skipped the download of the models, there is no text yet: click **Open the files** and play `system.wav` in the folder of the recording.
 
-To record a meeting, open its tab, click the icon and then **Record**. Opening the panel alone records nothing. Pause and stop in the panel or in the program: both show the same recording. Check **Record my microphone** to record your own words; the first time, allow access on the page that opens. You can switch the microphone at any moment. Muting yourself in the meeting does not mute the recording.
+To record a meeting, open its tab, click the icon and then **Record**. Opening the panel alone records nothing. Pause and stop in the panel or in the program: both show the same recording. If the network or the browser is slow, use **Finish** in the panel: it sends the rest of the sound first, while the program waits only two seconds for it. Check **Record my microphone** to record your own words; the first time, allow access on the page that opens. You can switch the microphone at any moment. Muting yourself in the meeting does not mute the recording.
 
 After **Finish** the program transcribes the whole recording again. The panel then shows the final text, which you can copy or save, and the meeting with its sound is in the library of the program. To record once more, click **Record** again. To record another tab, finish the current recording, go to that tab, click the icon there and then **Record**: Chrome hands over the sound of a tab only after a click on the icon. Click **Finish** before you close the browser. If the browser stops answering, the program ends the recording after about 30 seconds and keeps the sound it has received.
 
 The format of the text, its size and **Write to file…** are under **Settings and help** at the bottom of the panel. The moon or the sun next to it switches between the light and the dark look, and the button to the left of it changes the language between recordings.
 
-If the panel says that some of the sound is missing, the browser could not keep up. Close the programs you do not need; the library tells how many seconds were lost.
+If the panel says that some of the sound is missing, the browser could not keep up. Close the programs you do not need; the library tells about how many seconds were lost.
 
-During the recording the extension saves a draft in the browser from time to time. If the recording breaks off, open the panel again before you start a new one: it offers the last saved copy, if there is one.
+During the recording the extension saves a draft in the browser from time to time. If the recording breaks off, open the panel again before you start a new one: it offers the last saved copy, if there is one. These copies, finished texts included, stay in the profile of the browser for about a week.
 
 **Updating.** After you update the program, click the round arrow on the card of the extension (**Reload** in Edge). In a virtual machine first replace the `chrome-extension` folder with the new one.
 
