@@ -21,6 +21,8 @@ You need [Node.js](https://nodejs.org/) 20 or later. Open **Terminal** from the 
 npx pikov-live-stt
 ```
 
+If PowerShell answers that running scripts is disabled, type `npx.cmd` instead of `npx`.
+
 The command
 
 1. puts the program into `%LOCALAPPDATA%\Programs\Pikov LiveSTT`, with shortcuts on the desktop and in the Start menu;

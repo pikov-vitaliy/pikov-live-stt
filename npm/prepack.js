@@ -27,12 +27,17 @@ for (const name of fs.readdirSync(engine)) {
 for (const [from, to] of [
   ['desktop/setup.ps1', 'setup.ps1'],
   ['desktop/icon.ico', 'icon.ico'],
-  ['docs/windows-program.md', 'docs/windows-program.md'],
   ['LICENSE', 'LICENSE.txt'],
 ]) {
   fs.mkdirSync(path.dirname(path.join(app, to)), { recursive: true });
   fs.copyFileSync(path.join(root, from), path.join(app, to));
 }
+// The other documents are not in the package, so their links lead to the repository.
+const guide = fs.readFileSync(path.join(root, 'docs', 'windows-program.md'), 'utf8')
+  .replace(/\]\((?!https?:|#)([^)]+)\)/g, (_, link) =>
+    `](https://github.com/pikov-vitaliy/pikov-live-stt/blob/main/${path.posix.join('docs', link)})`);
+fs.mkdirSync(path.join(app, 'docs'));
+fs.writeFileSync(path.join(app, 'docs', 'windows-program.md'), guide);
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(__dirname, 'LICENSE'));
 fs.writeFileSync(path.join(app, 'version.txt'), version);
 console.error(`app/: version ${version}, ${fs.readdirSync(path.join(app, 'engine')).length} engine files`);

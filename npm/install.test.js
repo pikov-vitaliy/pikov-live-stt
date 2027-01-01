@@ -6,15 +6,21 @@ const os = require('node:os');
 const path = require('node:path');
 const { after, test } = require('node:test');
 
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'live stt '));
+const home = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'live stt '));
 after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
 const folder = path.join(home, 'Programs', 'Проба & co');
 const links = path.join(home, 'links');
 fs.mkdirSync(links);
 
-execFileSync(process.execPath, [path.join(__dirname, 'prepack.js')], { stdio: 'ignore' });
+// The package as npm makes and installs it, not the folder it is made from.
+const quiet = { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', shell: true };
+// A list in npm up to 11, an object by the name of the package in npm 12.
+const [packed] = Object.values(JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', `"${home}"`], { ...quiet, cwd: __dirname })));
+const place = path.join(home, 'package');
+fs.mkdirSync(place);
+execFileSync('npm', ['install', '--offline', '--no-audit', '--no-fund', '--prefix', `"${place}"`, `"${path.join(home, packed.filename)}"`], { ...quiet, cwd: place });
 const run = (...args) => {
-  const done = spawnSync(process.execPath, [path.join(__dirname, 'cli.js'), ...args, '--folder', folder], {
+  const done = spawnSync(process.execPath, [path.join(place, 'node_modules', 'pikov-live-stt', 'cli.js'), ...args, '--folder', folder], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, LOCALAPPDATA: home, LIVE_STT_HOME: path.join(home, 'data'), LIVE_STT_SHORTCUTS: links },
   });
@@ -24,6 +30,12 @@ const program = path.join(folder, 'pikov-live-stt.exe');
 const link = path.join(links, 'Pikov LiveSTT.lnk');
 // The shortcut keeps its target as UTF-16 as well.
 const pointsTo = (file) => fs.readFileSync(link).includes(Buffer.from(file, 'utf16le'));
+
+test('the package has its command and nothing extra', () => {
+  assert.ok(fs.existsSync(path.join(place, 'node_modules', '.bin', 'pikov-live-stt.cmd')));
+  const top = new Set(packed.files.map((file) => file.path.split('/')[0]));
+  assert.deepEqual([...top].sort(), ['LICENSE', 'README.md', 'README.ru.md', 'app', 'cli.js', 'package.json', 'shortcuts.ps1', 'window.png']);
+});
 
 test('nothing is installed yet', () => {
   for (const command of ['start', 'check']) assert.match(run(command).text, /not installed/);
@@ -40,11 +52,17 @@ test('installs the program with a shortcut to it', () => {
   assert.ok(pointsTo(program));
 });
 
-test('an update replaces everything and keeps nothing of the old version', () => {
+test('an update replaces the program and leaves what is not its own', () => {
   fs.writeFileSync(path.join(folder, 'engine', 'gone.py'), '');
+  fs.mkdirSync(path.join(folder, 'meetings'));
+  fs.writeFileSync(path.join(folder, 'meetings', 'sound.wav'), 'x');
+  fs.writeFileSync(path.join(folder, 'setup.ps1'), 'old');
+  fs.mkdirSync(path.join(folder, '.pikov-live-stt-update-cut'));
   assert.equal(run('--no-parts').code, 0);
   assert.ok(!fs.existsSync(path.join(folder, 'engine', 'gone.py')));
-  assert.deepEqual(fs.readdirSync(path.dirname(folder)), [path.basename(folder)]);
+  assert.ok(fs.statSync(path.join(folder, 'setup.ps1')).size > 1000);
+  assert.deepEqual(fs.readdirSync(folder).sort(),
+    ['LICENSE.txt', 'docs', 'engine', 'icon.ico', 'meetings', 'pikov-live-stt.exe', 'setup.ps1', 'version.txt']);
 });
 
 test('a program that is open is not touched', async () => {
@@ -64,20 +82,37 @@ test('a program that is open is not touched', async () => {
 
 test('without an answer nothing is downloaded', () => {
   const done = run();
-  // On a computer that has everything there is nothing to ask, and the program would start.
   assert.equal(done.code, 0, done.text);
   assert.match(done.text, /\[missing\]/);
-  assert.match(done.text, /can record already/);
-  assert.ok(!fs.existsSync(path.join(home, 'data', 'engine-data')));
+  assert.match(done.text, /can record already.*--folder ".*Проба & co"/);
+  for (const data of [path.join(home, 'data'), path.join(home, 'Pikov LiveSTT')]) assert.ok(!fs.existsSync(path.join(data, 'engine-data')));
+  assert.equal(run('check').code, 2);
 });
 
-test('uninstall leaves the meetings', () => {
+test('settings that cannot be read are an error, not a missing part', () => {
+  const settings = path.join(home, 'data', 'settings.json');
+  const before = fs.existsSync(settings) && fs.readFileSync(settings);
+  fs.writeFileSync(settings, '{ broken');
+  const done = run();
+  if (before) fs.writeFileSync(settings, before);
+  else fs.rmSync(settings);
+  assert.equal(done.code, 1, done.text);
+  assert.match(done.text, /check did not finish/);
+});
+
+test('uninstall leaves the meetings and the shortcuts of another copy', () => {
+  const other = spawnSync(process.execPath, [path.join(place, 'node_modules', 'pikov-live-stt', 'cli.js'), 'uninstall', '--folder', path.join(home, 'nowhere')],
+    { encoding: 'utf8', env: { ...process.env, LOCALAPPDATA: home, LIVE_STT_SHORTCUTS: links } });
+  assert.match(other.stdout, /not installed/);
+  assert.ok(fs.existsSync(link));
   const done = run('uninstall');
   assert.equal(done.code, 0, done.text);
-  assert.ok(!fs.existsSync(folder) && !fs.existsSync(link));
+  assert.ok(!fs.existsSync(link));
+  assert.deepEqual(fs.readdirSync(folder), ['meetings']);
+  assert.match(done.text, /does not belong to the program: meetings/);
   assert.ok(fs.existsSync(path.join(home, 'data')));
   assert.match(done.text, /meetings and settings stay/);
-  assert.match(run('uninstall').text, /not installed/);
+  fs.rmSync(folder, { recursive: true });
 });
 
 test('a folder with other files is refused', () => {

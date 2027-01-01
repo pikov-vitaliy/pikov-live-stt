@@ -8,8 +8,7 @@ $places = if ($env:LIVE_STT_SHORTCUTS) { , $env:LIVE_STT_SHORTCUTS } else {
 }
 # WScript.Shell refuses names outside the code page of Windows, for example a Russian
 # user name in an English Windows. The interface below takes any.
-if (-not $Remove) {
-    Add-Type -TypeDefinition @'
+Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -60,11 +59,11 @@ public static class Shortcut
     }
 }
 '@
-}
 foreach ($place in $places) {
     $file = Join-Path $place 'Pikov LiveSTT.lnk'
     if ($Remove) {
-        if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force; Write-Output $file }
+        # Only the shortcuts of this copy of the program.
+        if ((Test-Path -LiteralPath $file) -and [Shortcut]::Target($file) -eq $Program) { Remove-Item -LiteralPath $file -Force; Write-Output $file }
         continue
     }
     [Shortcut]::Write($file, $Program, (Split-Path $Program), 'Record a meeting and get its text')

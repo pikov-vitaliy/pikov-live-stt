@@ -20,8 +20,10 @@ const HELP = `Pikov LiveSTT ${version}: record meetings and transcribe them on t
 class Problem extends Error {}
 
 function powershell(script, args, options = {}) {
-  const found = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, ...args],
-    { encoding: 'utf8', windowsHide: true, ...options });
+  // By its full path: a file of the same name in the current folder must not start instead.
+  const shell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const found = spawnSync(shell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, ...args],
+    { encoding: 'utf8', windowsHide: true, cwd: path.dirname(script), ...options });
   if (found.error) throw new Problem(`Windows PowerShell did not start: ${found.error.message}`);
   return found;
 }
@@ -39,40 +41,60 @@ function mustBeClosed(folder) {
   try {
     fs.closeSync(fs.openSync(program, 'r+'));
   } catch (error) {
-    if (!busy(error)) throw error;
+    if (error.code !== 'EBUSY') throw new Problem(`The program cannot be replaced: ${error.message}`);
     throw new Problem('Pikov LiveSTT is open. Close it and run the command again; nothing was changed.');
   }
 }
 
-// The new version is complete before the old one is touched.
-function copyProgram(from, folder) {
-  const next = `${folder}.new`;
-  const old = `${folder}.old`;
-  if (fs.existsSync(folder) && !fs.existsSync(path.join(folder, 'pikov-live-stt.exe')) && fs.readdirSync(folder).length) {
+// Node before 24 copies nothing, without an error, when a path has letters like these: Проба.
+function copyAll(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const [source, target] = [path.join(from, entry.name), path.join(to, entry.name)];
+    if (entry.isDirectory()) copyAll(source, target);
+    else fs.copyFileSync(source, target);
+  }
+}
+
+const APP = path.join(__dirname, 'app');
+// The program goes last: while it is there, the folder is known as ours.
+const ours = () => fs.readdirSync(APP).sort((a, b) => a.endsWith('.exe') - b.endsWith('.exe'));
+const UPDATE = '.pikov-live-stt-update-';
+
+// The new version is complete before the old one is touched, and only files that
+// belong to the program are replaced: the folder may hold something else as well.
+function copyProgram(folder) {
+  const there = fs.existsSync(folder) ? fs.readdirSync(folder) : [];
+  if (there.length && !there.includes('pikov-live-stt.exe') && !there.some((name) => name.startsWith(UPDATE))) {
     throw new Problem(`${folder} holds other files. Choose another place with --folder.`);
   }
   mustBeClosed(folder);
-  for (const rest of [next, old]) {
-    // Left over from an installation that was cut off.
-    if (fs.existsSync(path.join(rest, 'pikov-live-stt.exe'))) remove(rest);
-  }
-  fs.mkdirSync(path.dirname(folder), { recursive: true });
-  fs.cpSync(from, next, { recursive: true });
-  const before = fs.existsSync(folder);
-  if (before) fs.renameSync(folder, old);
+  fs.mkdirSync(folder, { recursive: true });
+  const update = fs.mkdtempSync(path.join(folder, UPDATE));
+  const [next, old] = [path.join(update, 'new'), path.join(update, 'old')];
+  copyAll(APP, next);
+  fs.mkdirSync(old);
+  const undo = [];
   try {
-    fs.renameSync(next, folder);
+    for (const name of ours()) {
+      const place = path.join(folder, name);
+      if (fs.existsSync(place)) {
+        fs.renameSync(place, path.join(old, name));
+        undo.unshift([path.join(old, name), place]);
+      }
+      fs.renameSync(path.join(next, name), place);
+      undo.unshift([place, path.join(next, name)]);
+    }
   } catch (error) {
-    if (before) fs.renameSync(old, folder);
+    for (const [from, to] of undo) fs.renameSync(from, to);
     throw error;
   }
-  if (before) remove(old);
+  // Also what an interrupted update left.
+  for (const name of fs.readdirSync(folder)) if (name.startsWith(UPDATE)) remove(path.join(folder, name));
 }
 
-const busy = (error) => ['EBUSY', 'EPERM', 'EACCES', 'ETXTBSY'].includes(error.code);
-
-function remove(folder) {
-  fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+function remove(target) {
+  fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
 async function agreed(question, options) {
@@ -84,27 +106,31 @@ async function agreed(question, options) {
   return ['', 'y', 'yes', 'д', 'да'].includes(answer);
 }
 
+// What setup.ps1 returns when something is missing; 1 is an error.
+const MISSING = 2;
 const parts = (folder, ...args) => powershell(path.join(folder, 'setup.ps1'), args, { stdio: 'inherit' }).status;
 
 function start(folder) {
   const program = path.join(folder, 'pikov-live-stt.exe');
   if (!fs.existsSync(program)) throw new Problem('Pikov LiveSTT is not installed. Run: npx pikov-live-stt');
   // Through Explorer: it already knows the PATH of tools that were installed a minute ago.
-  spawn('explorer.exe', [program], { detached: true, stdio: 'ignore' }).unref();
+  spawn(path.join(process.env.SystemRoot, 'explorer.exe'), [program], { detached: true, stdio: 'ignore' }).unref();
 }
 
 async function install(folder, options) {
-  const from = path.join(__dirname, 'app');
-  if (!fs.existsSync(from)) throw new Problem('This is the source folder. Run "npm pack" and install the file it makes.');
-  copyProgram(from, folder);
+  if (!fs.existsSync(APP)) throw new Problem('This is the source folder. Run "npm pack" and install the file it makes.');
+  copyProgram(folder);
   console.log(`Pikov LiveSTT ${version} is in ${folder}`);
   for (const file of shortcuts(path.join(folder, 'pikov-live-stt.exe'))) console.log(`Shortcut: ${file}`);
   if (options['no-parts']) return 0;
   console.log('\nChecking what transcription needs:');
-  if (parts(folder) !== 0) {
+  const found = parts(folder);
+  if (found !== 0 && found !== MISSING) throw new Problem('The check did not finish, see the message above. The program itself is installed.');
+  if (found === MISSING) {
     console.log('');
+    const again = `npx pikov-live-stt --yes${options.folder ? ` --folder "${folder}"` : ''}`;
     if (!(await agreed('Download the missing parts now?', options))) {
-      console.log('The program can record already. To get text from the recordings, run later: npx pikov-live-stt --yes');
+      console.log(`The program can record already. To get text from the recordings, run later: ${again}`);
       return 0;
     }
     if (parts(folder, '-Download') !== 0) {
@@ -116,16 +142,17 @@ async function install(folder, options) {
 }
 
 function uninstall(folder) {
-  const old = `${folder}.old`;
-  if (fs.existsSync(path.join(folder, 'pikov-live-stt.exe'))) {
+  const program = path.join(folder, 'pikov-live-stt.exe');
+  if (fs.existsSync(program)) {
     mustBeClosed(folder);
-    fs.renameSync(folder, old);
-    remove(old);
-    console.log(`Removed: ${folder}`);
+    for (const name of ours()) remove(path.join(folder, name));
+    const rest = fs.readdirSync(folder);
+    if (!rest.length) fs.rmdirSync(folder);
+    console.log(`Removed: ${folder}${rest.length ? `\nLeft there, because it does not belong to the program: ${rest.join(', ')}` : ''}`);
   } else {
     console.log('The program is not installed.');
   }
-  for (const file of shortcuts('-Remove')) console.log(`Removed: ${file}`);
+  for (const file of shortcuts(program, '-Remove')) console.log(`Removed: ${file}`);
   const home = process.env.LIVE_STT_HOME || path.join(process.env.LOCALAPPDATA, 'Pikov LiveSTT');
   if (fs.existsSync(home)) {
     console.log(`\nYour meetings and settings stay in ${home}`);
@@ -155,7 +182,7 @@ async function main() {
   const { command, options } = read(process.argv.slice(2));
   if (command === 'help') return console.log(HELP) || 0;
   if (command === 'version') return console.log(version) || 0;
-  if (process.platform !== 'win32') throw new Problem('Pikov LiveSTT runs on Windows 10 and 11 only.');
+  if (process.platform !== 'win32') throw new Problem('Pikov LiveSTT runs on Windows 11 only.');
   const folder = path.resolve(options.folder || path.join(process.env.LOCALAPPDATA, 'Programs', 'Pikov LiveSTT'));
   if (command === 'install') return install(folder, options);
   if (command === 'uninstall') return uninstall(folder);

@@ -292,7 +292,11 @@ pub fn files_for_reading(store: &Store, folder: &Path, since: &str, russian: boo
     let mut lines = vec![];
     for meeting in store.list()?.into_iter().rev() {
         // It may have been changed while the ones before it were written.
-        let meeting = store.load(&meeting.id).unwrap_or(meeting);
+        let meeting = match store.load(&meeting.id) {
+            Ok(meeting) => meeting,
+            Err(_) if !store.dir(&meeting.id)?.exists() => continue,
+            Err(error) => Meeting { damaged: true, note: error.to_string(), ..meeting },
+        };
         // A meeting that cannot be read has nothing but its id, which begins with the day.
         if !meeting.deleted.is_empty() || meeting.id.as_str() < since {
             continue;

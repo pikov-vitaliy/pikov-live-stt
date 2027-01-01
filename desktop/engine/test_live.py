@@ -237,6 +237,42 @@ class LiveTest(unittest.TestCase):
                 shown.update(both, mine, Known([(100, 100.2, 0), (101, 101.8, 1), (300, 360, 0)], 400))
         self.assertNotIn("me", [turn["speaker"] for turn in shown.shown])
 
+    def test_an_echo_is_not_cut_in_two_after_a_long_silence(self):
+        them = [word("one", 100, 100.2), word("two", 101, 101.2), word("three", 101.3, 101.5), word("four", 101.6, 101.8)]
+        echo = [word("one", 100.3, 100.6), word("two", 101.1, 101.25), word("three", 101.4, 101.55), word("four", 101.7, 101.9)]
+        both, mine, shown = live.Side(), live.Side(), live.Conversation()
+        both.words, mine.words, both.spoke = them + [word("later", 500 + n, 500.5 + n) for n in range(20)], echo, True
+        with redirect_stdout(io.StringIO()):
+            for _ in range(3):
+                shown.update(both, mine, Known([(100, 100.2, 0), (101, 101.8, 1), (500, 520, 0)], 600))
+        self.assertNotIn("me", [turn["speaker"] for turn in shown.shown])
+
+    def test_people_who_talked_at_once_are_not_repeated(self):
+        both, mine, shown = live.Side(), live.Side(), live.Conversation()
+        both.words = [word("a", 10, 11), word("b", 11.8, 12.5), word("z", 500, 501), word("y", 600, 601)]
+        mine.words, both.spoke, mine.spoke = [word("no", 11.1, 11.5), word("yes", 11.6, 11.7)], True, True
+        with redirect_stdout(io.StringIO()):
+            shown.update(both, mine, Known([(0, 700, 0)], 700))
+            first = list(shown.shown)
+            shown.update(both, mine, Known([(0, 700, 0)], 700))
+        self.assertEqual(shown.shown, first)
+
+    def test_a_full_window_is_always_recognised(self):
+        # A pause near the beginning takes away little, and then speech goes on without a pause.
+        side = live.Side(self.path)
+        self.grow(np.full(100 * RATE, 3000))
+        asked = []
+
+        def model(sound, _):
+            asked.append(len(sound))
+            length = len(sound) / RATE
+            return [word("x", n * 0.5, n * 0.5 + (0.05 if n == 1 and len(asked) == 1 else 0.49)) for n in range(int(length * 2))]
+
+        for _ in range(60):
+            side.listen()
+            side.recognise(model)
+        self.assertGreater(side.start, 60 * RATE)
+
     def test_a_speaker_that_is_not_known_yet_is_not_finished(self):
         both, mine, shown = live.Side(), live.Side(), live.Conversation()
         both.words, both.spoke = [word(str(n), n * 3, n * 3 + 1) for n in range(100)], True

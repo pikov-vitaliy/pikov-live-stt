@@ -104,7 +104,7 @@ class Side:
     def recognise(self, model):
         """Settle what will not change any more. Returns whether anything is new."""
         # The longer the sound, the more it costs to look at it again.
-        if self.fresh < max(RATE * 0.8, len(self.sound) / 8):
+        if self.fresh < max(RATE * 0.8, len(self.sound) / 8) and len(self.sound) < MOST:
             return False
         self.fresh = 0
         before = (len(self.words), self.soon)
@@ -243,22 +243,29 @@ class Conversation:
         `until` is the time up to which the speakers are known.
         """
         newest = max((turn["end"] for turn in turns), default=0)
-        # In a pause, so that an echo is not parted from what it repeats. If there is
-        # none for long, at any place where nobody is cut off.
-        pause = merge.SAME_MOMENT if turns and newest - turns[0]["start"] < OLD * 4 else 0
-        # All words, also the echo: half of an echo would look like speech.
-        words = sorted((word["start"], word["end"]) for side in (them, me) for word in side.words)
-        ended, cut, seen = 0.0, 0, 0
+        # Nobody may be cut off: neither a turn, nor a word, nor a microphone phrase that
+        # may be an echo, because half of an echo would look like speech.
+        heard = [(word["start"], word["end"]) for side in (them, me) for word in side.words]
+        if not self.room:
+            heard += [(phrase[0]["start"], max(w["end"] for w in phrase)) for phrase in merge.phrases(me.words)]
+        heard.sort()
+        ended, cut, second, seen = 0.0, 0, 0, 0
         for number, turn in enumerate(turns):
             if turn["start"] > min(newest - OLD, until - KEEP):
                 break
-            while seen < len(words) and words[seen][0] < turn["start"]:
-                ended = max(ended, words[seen][1])
+            while seen < len(heard) and heard[seen][0] < turn["start"]:
+                ended = max(ended, heard[seen][1])
                 seen += 1
-            # Only where nobody was speaking, so that no turn is cut in two.
             # Of turns that begin together, the first: their words are told apart by time.
-            if turn["start"] - ended >= pause and turn["start"] > turns[number - 1]["start"]:
-                cut = number
+            if turn["start"] > turns[number - 1]["start"]:
+                # Best in a pause, so that an echo is not parted from what it repeats.
+                if turn["start"] - ended >= merge.SAME_MOMENT:
+                    cut = number
+                elif turn["start"] >= ended:
+                    second = number
+            ended = max(ended, turn["end"])
+        if not cut and newest - turns[0]["start"] > OLD * 4:
+            cut = second
         if not cut:
             return turns
         border = turns[cut]["start"]

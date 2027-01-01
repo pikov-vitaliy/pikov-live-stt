@@ -249,7 +249,10 @@ impl App {
         {
             let mut live = self.live.lock().unwrap();
             // A draft is shown until the transcript is ready.
-            live.drafts.retain(|draft| !self.store.load(&draft.id).is_ok_and(|meeting| meeting.has_text));
+            live.drafts.retain(|draft| {
+                let there = self.store.dir(&draft.id).is_ok_and(|dir| dir.exists());
+                there && !self.store.load(&draft.id).is_ok_and(|meeting| meeting.has_text)
+            });
             live.drafts.push(Draft { id: id.into(), on: self.settings.live, ..Draft::default() });
             live.version += 1;
         }

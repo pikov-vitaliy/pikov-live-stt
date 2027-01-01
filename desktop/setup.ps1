@@ -28,6 +28,8 @@ $Home_ = if ($env:LIVE_STT_HOME) { $env:LIVE_STT_HOME } else { Join-Path $env:LO
 $Folder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Folder)
 $Home_ = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Home_)
 $SettingsFile = Join-Path $Home_ 'settings.json'
+# Python looks for modules in the current folder first, so it must be one that is known.
+Set-Location -LiteralPath $PSScriptRoot
 $Engine = Join-Path $PSScriptRoot 'engine'
 
 # The versions the program was tested with.
@@ -180,7 +182,7 @@ if ($Download) { New-Item -ItemType Directory -Force $Folder, $Home_ | Out-Null 
 
 Resolve-Part 'ffmpeg' { if (-not (Get-Command ffmpeg -ErrorAction Ignore)) { 'ffmpeg was not found in PATH' } } 'about 100 MB, with winget' {
     $code = Install-Package 'Gyan.FFmpeg'
-    if (-not (Get-Command ffmpeg -ErrorAction Ignore)) { throw "ffmpeg was not installed ($code). Run: winget install Gyan.FFmpeg, open a new window and start again." }
+    if (-not (Get-Command ffmpeg -ErrorAction Ignore)) { throw "ffmpeg was not installed ($code). Get it from https://ffmpeg.org/download.html, add its folder to PATH, open a new window and start again." }
 }
 
 $model = Get-Setting 'model' 'gigaam-v3'
@@ -238,7 +240,7 @@ if ($missing) {
     Write-Host ''
     Write-Host "Missing parts: $missing."
     if (-not $Download) { Write-Host "To install them into $Folder start: .\setup.ps1 -Download" }
-    exit 1
+    exit 2
 }
 Write-Host ''
 Write-Host 'Everything is in place. Start pikov-live-stt.exe, or restart it if it is open.'
