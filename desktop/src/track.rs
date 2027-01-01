@@ -89,10 +89,11 @@ impl Track {
     /// Drop everything after `position`.
     pub fn cut_to(&mut self, position: i64) -> io::Result<()> {
         if let Some(file) = &self.file
-            && self.written > position
+            && file.metadata()?.len() > HEADER + position as u64 * 2
         {
+            // A write that failed halfway has left more than `written` knows.
             file.set_len(HEADER + position as u64 * 2)?;
-            self.written = position;
+            self.written = self.written.min(position);
             self.heard = self.heard.min(position);
         }
         Ok(())
@@ -178,6 +179,17 @@ mod tests {
         assert_eq!(samples.len(), 5010);
         assert_eq!((samples[99], samples[100], samples[259], samples[260]), (0, 5, 5, 0));
         assert_eq!((samples[4999], samples[5000]), (0, 7));
+    }
+
+    #[test]
+    fn what_a_failed_write_has_left_is_cut_off() {
+        let path = temp("half");
+        let mut track = Track::new(path.clone());
+        track.write_at(0, &[5; 100], TOLERANCE, i64::MAX).unwrap();
+        std::io::Write::write_all(&mut OpenOptions::new().append(true).open(&path).unwrap(), &[1; 33]).unwrap();
+        track.cut_to(100).unwrap();
+        track.save().unwrap();
+        assert_eq!(read(&path), [5; 100]);
     }
 
     #[test]

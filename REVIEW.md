@@ -15,6 +15,6 @@ Always check:
 - an unplugged device, a full disk, a killed recognition process;
 - that a test would fail if the function returned silence, an empty list or the previous result.
 
-Do not report: formatting and lints covered by the commands in `DEVELOPMENT.md`, the absence of an installer, requests to add access control to a program that serves only its own user on 127.0.0.1.
+Do not report: formatting and lints covered by the commands in `DEVELOPMENT.md`, the absence of an installer, requests to add access control to the window, which serves only its own user on 127.0.0.1. The door for the extension in `desktop/src/tab.rs` is different: a request that gets in without the right origin, or from the network without the key, is a blocking finding.
 
 Evidence is `file:line` and the condition under which it goes wrong, not a guess from a name.

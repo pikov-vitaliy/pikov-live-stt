@@ -44,7 +44,9 @@ Set `model_folder` if the model is not in the Hugging Face cache. `nvidia/Nemotr
 
 The first start writes `%LOCALAPPDATA%\Pikov LiveSTT\settings.json`. Set `python` and `speakers_python` there. `vocabulary` takes names and terms for Whisper models to expect. Meetings are in the `meetings` folder next to it.
 
-`live` turns the text during the recording on and off. `live`, `minutes_at_once` and `minutes_download` can also be changed in the **Settings** of the window; the rest is read when the program starts.
+`live` turns the text during the recording on and off. `live`, `minutes_at_once`, `minutes_download` and `extension_network` can also be changed in the **Settings** of the window; the rest is read when the program starts.
+
+The Chrome extension reaches the program at `extension_port`, 47610 by default. If you change it, enter the new address in the settings of the extension. `extension_network` lets the extension in from other computers at the next port, with `extension_key`; the program makes the key when you turn this on in **Settings**. Delete the key from the file to get a new one after a restart.
 
 The minutes: as long as `minutes_server` and `minutes_model` have their default values, the program uses its own model. `engine/local_model.py` downloads [llama.cpp](https://github.com/ggml-org/llama.cpp) and [Gemma 4 12B](https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf) into `engine-data\minutes` after the user has agreed (`minutes_download`), checks their SHA-256 and runs the model only while minutes are being written. If Ollama already has `gemma4:12b-it-qat`, that one is used instead. To choose another model, set both values: `minutes_server` is the address of Ollama or, if it ends in `/v1`, of any server with the OpenAI API; `minutes_model` is the name of the model there. With `minutes_at_once` set to `true` the minutes of every meeting are created as soon as its text is ready.
 
@@ -81,7 +83,7 @@ The minutes: as long as `minutes_server` and `minutes_model` have their default 
    .\target\release\pikov-live-stt.exe
    ```
 
-To keep the program somewhere else, copy `pikov-live-stt.exe` and the `engine` folder there together.
+To keep the program somewhere else, copy `pikov-live-stt.exe`, the `engine` folder and, for Chrome, the `chrome-extension` folder from the root of the repository into one folder.
 
 To update, run `git pull` and `cargo build --release`. To remove the program, delete its folder and `%LOCALAPPDATA%\Pikov LiveSTT`. The second folder also holds your meetings: copy `meetings` first if you need them.
 
@@ -103,6 +105,7 @@ cargo build --release
 | `src/model.rs`, `engine/local_model.py` | the language model for the minutes: download, start, stop |
 | `src/library.rs`, `src/export.rs` | search and sizes; Markdown, text, Word, subtitles, ZIP |
 | `src/app.rs` | recording, queue, recognition process |
+| `src/tab.rs` | the sound of a browser tab from the [extension](../docs/browser-architecture.md) |
 | `src/server.rs`, `ui/index.html` | the window |
 | `build.rs`, `../docs/windows-program*.md`, `../docs/help` | the Help: the build turns the guides into pages and puts them into the program |
 | `engine/` | recognition, speakers, merging of both sides; `live.py` does the same while the recording grows; `minutes.py` asks the language model and checks its answer against the transcript |

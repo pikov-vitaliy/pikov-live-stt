@@ -24,6 +24,14 @@ const engine = path.join(root, 'desktop', 'engine');
 for (const name of fs.readdirSync(engine)) {
   if (name.endsWith('.py') && !name.startsWith('test_')) fs.copyFileSync(path.join(engine, name), path.join(app, 'engine', name));
 }
+// The Chrome extension, without its tests and its readme.
+const extension = path.join(root, 'chrome-extension');
+const { version: paired } = JSON.parse(fs.readFileSync(path.join(extension, 'manifest.json'), 'utf8'));
+if (paired !== version) throw new Error(`The package is ${version}, the extension is ${paired}.`);
+fs.cpSync(extension, path.join(app, 'chrome-extension'), {
+  recursive: true,
+  filter: (from) => !['test', 'README.md'].includes(path.relative(extension, from)),
+});
 for (const [from, to] of [
   ['desktop/setup.ps1', 'setup.ps1'],
   ['desktop/icon.ico', 'icon.ico'],

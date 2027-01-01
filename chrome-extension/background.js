@@ -1,7 +1,7 @@
 // Modified in 2026 by Vitaly Pikov for Pikov LiveSTT; based on WhisperLiveKit.
+import { DEFAULT_ADDRESS, isElsewhere, programAddress } from "./program.js";
 import { TranscriptStore } from "./transcript-store.js";
 
-const DEFAULT_WEBSOCKET_URL = "ws://127.0.0.1:8001/asr";
 const OFFSCREEN_DOCUMENT_PATH = "offscreen.html";
 const SIDEPANEL_PATH = "sidepanel.html";
 
@@ -11,20 +11,6 @@ let startingCaptures = 0;
 let closeAsked = false;
 
 const store = new TranscriptStore({ storage: chrome.storage.local });
-
-function localWebSocketUrl(value) {
-    const parsed = new URL(value);
-    const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
-
-    if (parsed.protocol !== "ws:" || !loopbackHosts.has(parsed.hostname)) {
-        throw new Error("The transcription server must be a local ws:// endpoint.");
-    }
-    if (parsed.pathname !== "/asr") {
-        throw new Error("The transcription server path must be /asr.");
-    }
-
-    return parsed.href;
-}
 
 async function ensureOffscreenDocument() {
     const offscreenUrl = chrome.runtime.getURL(OFFSCREEN_DOCUMENT_PATH);
@@ -82,11 +68,12 @@ async function startCaptureForTab(tab) {
     }
 
     const settings = await chrome.storage.local.get({
-        websocketUrl: DEFAULT_WEBSOCKET_URL,
+        programAddress: DEFAULT_ADDRESS,
+        programKey: "",
         recordMicrophone: false,
         language: "en",
     });
-    const websocketUrl = localWebSocketUrl(settings.websocketUrl);
+    const address = programAddress(settings.programAddress);
 
     await ensureOffscreenDocument();
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
@@ -104,13 +91,27 @@ async function startCaptureForTab(tab) {
             // The tab title names the meeting in the export and the filename.
             title: tab.title || "",
             withMicrophone: Boolean(settings.recordMicrophone),
-            websocketUrl,
+            address,
+            // This computer needs no key, and none is sent there.
+            access: isElsewhere(address) ? settings.programKey : "",
             language: settings.language,
         });
-        showRecordingBadge(true);
     } catch (error) {
         await chrome.storage.session.remove("activeCaptureTabId");
         throw error;
+    }
+}
+
+/** The capture may also be paused or stopped in the program, without a click here. */
+async function followCapture({ state, tabId }) {
+    const { activeCaptureTabId } = await chrome.storage.session.get({ activeCaptureTabId: null });
+    if (tabId !== activeCaptureTabId) {
+        return;
+    }
+    showRecordingBadge(state === "recording", state === "paused" ? "II" : "");
+    if (state === "stopping") {
+        // Only the final text is missing: the tab can be recorded again.
+        await chrome.storage.session.remove("activeCaptureTabId");
     }
 }
 
@@ -151,7 +152,7 @@ async function finishCapture(message) {
     let saved = true;
     try {
         if (message.completedTranscript) {
-            // The session knows whether the server confirmed the end. A lost
+            // The session knows whether this is the final text. A lost
             // connection must stay recoverable instead of being marked done.
             await retainTranscript(message.completedTranscript);
             await chrome.storage.session.set({ lastTranscript: message.completedTranscript });
@@ -218,10 +219,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return undefined;
     }
 
-    if (message.type === "session-started") {
-        // The retained transcript is deliberately NOT dropped here. A new
-        // capture starting is not evidence that the previous meeting has been
-        // exported, and it is replaced anyway when this session ends.
+    if (message.type === "capture-state") {
+        void followCapture(message).catch(() => {});
         return undefined;
     }
 
@@ -263,7 +262,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         // prompt cannot: that context has no UI. A one-off extension page in a
         // real tab is the supported way to obtain the grant, after which the
         // offscreen document inherits it.
-        void chrome.tabs.create({ url: chrome.runtime.getURL("requestPermissions.html") })
+        void chrome.tabs.create({ url: `${chrome.runtime.getURL("requestPermissions.html")}?for=${encodeURIComponent(message.sessionId || "")}` })
             .then(() => sendResponse({ ok: true }))
             .catch((error) => sendResponse({ ok: false, error: String(error) }));
         return true;
@@ -284,15 +283,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
                 }
             }
             await chrome.runtime.sendMessage({ target: "offscreen", type: "resume", title });
-            showRecordingBadge(true);
             sendResponse({ ok: true, title });
         })().catch((error) => sendResponse({ ok: false, error: String(error) }));
         return true;
-    }
-
-    if (message.type === "paused-capture") {
-        showRecordingBadge(false, "II");
-        return undefined;
     }
 
     if (message.type === "list-saved-transcripts") {

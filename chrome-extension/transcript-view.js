@@ -1,12 +1,11 @@
 import { t } from "./language.js";
+import { speakerName } from "./transcript-archive.js";
 
 /**
  * Incremental rendering of the live transcript.
  *
- * The server pushes an update roughly twenty times a second, so the previous
- * approach — rebuilding every line on every message — destroyed any text the
- * reader was selecting with the mouse within 50 ms and made copying a phrase
- * impossible. This view touches only what actually changed and leaves the rest
+ * The text changes about once a second. Rebuilding every line on every change
+ * would destroy what the reader is selecting with the mouse. This view touches only what actually changed and leaves the rest
  * of the DOM, and therefore the selection, alone.
  */
 
@@ -37,22 +36,26 @@ export class TranscriptView {
         onCopyLine = () => {},
         onToggleLine = () => {},
         maxLines = DEFAULT_MAX_LINES,
-        labelSpeakers = false,
     }) {
         this.container = container;
         this.documentObject = documentObject;
         this.onCopyLine = onCopyLine;
         this.onToggleLine = onToggleLine;
         this.maxLines = maxLines;
-        this.labelSpeakers = labelSpeakers;
 
-        /** key -> { element, textElement, metaElement, line } */
+        /** key -> { element, textElement, speakerElement, line } */
         this.rendered = new Map();
         this.renderedKeys = [];
         this.selected = new Set();
+        this.several = false;
         this.bufferElement = null;
         this.bufferTextElement = null;
         this.bufferText = "";
+    }
+
+    /** With one person speaking a name on every line says nothing. */
+    labelOf(line) {
+        return this.several ? speakerName(line.speaker) : "";
     }
 
     keyOf(line) {
@@ -71,12 +74,10 @@ export class TranscriptView {
         clock.textContent = clockOf(line.start);
         meta.append(clock);
 
-        if (this.labelSpeakers) {
-            const speaker = this.documentObject.createElement("span");
-            speaker.className = "line-speaker";
-            speaker.textContent = t("Speaker {0}", line.speaker);
-            meta.append(speaker);
-        }
+        const speaker = this.documentObject.createElement("span");
+        speaker.className = "line-speaker";
+        speaker.textContent = this.labelOf(line);
+        meta.append(speaker);
 
         const copyButton = this.documentObject.createElement("button");
         copyButton.type = "button";
@@ -104,7 +105,7 @@ export class TranscriptView {
             }
         });
 
-        return { element, textElement: text, metaElement: meta, line: { ...line } };
+        return { element, textElement: text, speakerElement: speaker, line: { ...line } };
     }
 
     applySelection(key, entry) {
@@ -205,6 +206,7 @@ export class TranscriptView {
         const visible = lines.length > this.maxLines + TRIM_SLACK
             ? lines.slice(-this.maxLines)
             : lines;
+        this.several = new Set(lines.map((line) => line.speaker)).size > 1;
 
         // A window that merely slid forward is still an append once the rows
         // that fell off the front are removed.
@@ -244,7 +246,12 @@ export class TranscriptView {
                 entry.textElement.textContent = line.text;
                 entry.line.text = line.text;
             }
+            const label = this.labelOf(line);
+            if (entry.speakerElement.textContent !== label) {
+                entry.speakerElement.textContent = label;
+            }
             entry.line.end = line.end;
+            entry.line.speaker = line.speaker;
         }
 
         this.renderBuffer(bufferText);

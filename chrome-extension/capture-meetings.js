@@ -3,9 +3,9 @@ const hasText = (transcript) => Boolean(transcript.lines.length || transcript.bu
 /**
  * One recording at a time, and every meeting to its own end.
  *
- * Starting on another tab stops the meeting that was running, but the server
- * may still be working through its last words. That meeting keeps its own
- * session and its own file until they arrive, while the new one records.
+ * Starting on another tab stops the meeting that was running, but the program
+ * still has to make its final text. That meeting keeps its own session and its
+ * own file until the text is there, while the new one records.
  */
 export class CaptureMeetings {
     constructor({ createSession, createWriter, forgetHandle, format, publish, notify }) {
@@ -15,7 +15,7 @@ export class CaptureMeetings {
         this.format = format;
         this.publish = publish;
         this.notify = notify;
-        /** Meetings the user has left that still wait for their last words. */
+        /** Meetings the user has left that still wait for their final text. */
         this.finishing = new Set();
         /** Messages whose transcript could not be stored, by session: the last copies. */
         this.unsaved = new Map();
@@ -31,6 +31,11 @@ export class CaptureMeetings {
                     this.publish(update);
                 }
             },
+            onState: (state) => {
+                if (meeting === this.current) {
+                    void this.notify({ type: "capture-state", state, tabId: meeting.tabId });
+                }
+            },
             onEnded: (transcript) => this.ended(meeting, transcript),
             onAutosave: async (transcript) => {
                 await this.notify({ type: "autosave", snapshot: transcript });
@@ -40,23 +45,25 @@ export class CaptureMeetings {
         return meeting;
     }
 
-    start(request) {
+    async start(request) {
         const previous = this.current;
         if (previous.used) {
             this.current = this.open();
             // Its file stays with it. The next meeting starts without one.
             void this.forget();
         }
-        if (previous.session.state !== "idle") {
+        if (previous.session.state !== "idle" || previous.session.letting) {
             this.finishing.add(previous);
             const transcript = previous.session.exportSnapshot();
             if (hasText(transcript)) {
                 void this.notify({ type: "transcript-preempted", completedTranscript: transcript });
             }
-            void previous.session.stop();
         }
         Object.assign(this.current, { used: true, title: request.title || "", tabId: request.sourceTabId });
-        return this.current.session.start(request);
+        // The program makes one recording at a time: the next begins when it has
+        // all the sound of the previous one.
+        const free = previous.session.stop();
+        await this.current.session.start({ ...request, free });
     }
 
     async ended(meeting, transcript) {
@@ -96,7 +103,7 @@ export class CaptureMeetings {
     }
 
     async closeWhenDone() {
-        const busy = () => this.finishing.size > 0 || this.current.session.state !== "idle";
+        const busy = () => this.finishing.size > 0 || this.current.session.state !== "idle" || this.current.session.letting;
         if (busy()) {
             return;
         }

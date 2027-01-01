@@ -10,6 +10,7 @@ mod minutes;
 mod model;
 mod only;
 mod server;
+mod tab;
 mod track;
 mod tray;
 
@@ -100,6 +101,7 @@ fn run() -> Res<()> {
         Err(_) => return Err("Pikov LiveSTT is already running".into()),
     };
     let app = App::new(Settings::load(&home)?, engine()?)?;
+    app.open_to_extension();
     if let [flag, port] = arguments.as_slice()
         && *flag == "--no-window"
     {
@@ -222,9 +224,11 @@ fn run() -> Res<()> {
                                 running.as_ref().map_or([next.1, next.2], |now| now.on)
                             };
                             sides[side] = !sides[side];
+                            let tab = running.as_ref().is_some_and(|now| now.tab);
                             let which = [capture::Side::Computer, capture::Side::Microphone][side];
                             let done = running.map_or(Ok(()), |now| app.switch(&now.id, which, sides[side]));
-                            if done.is_ok() {
+                            // A tab has its own choice. The next recording is not about it.
+                            if done.is_ok() && !tab {
                                 let mut next = next.lock().unwrap();
                                 (next.1, next.2) = (sides[0], sides[1]);
                                 say(Said::Sides(sides));

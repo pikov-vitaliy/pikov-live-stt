@@ -190,6 +190,8 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
             let on = body["on"].as_bool().ok_or("on is missing")?;
             if text("name") == "minutes_download" {
                 app.minutes_here(on, body["id"].as_str())?;
+            } else if text("name") == "extension_network" {
+                app.to_network(on)?;
             } else {
                 app.choose(&text("name"), on)?;
             }
@@ -197,6 +199,7 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
         }
         "/api/forget-model" => json!(app.forget_model()?),
         "/api/open-folder" => json!(app.open_folder()?),
+        "/api/open-extension" => json!(app.open_extension()?),
         "/api/speaker" => {
             json!(app.when_idle(id, |s| s.name_speaker(id, &text("version"), &text("speaker"), &text("name")))?)
         }

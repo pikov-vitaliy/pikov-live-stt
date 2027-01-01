@@ -32,9 +32,9 @@ function normalizeLine(line) {
         return null;
     }
 
-    const speaker = Number(line.speaker);
+    const speaker = String(line.speaker ?? "?");
     const text = normalizeText(line.text);
-    if (!text || speaker === -2 || speaker === 0 || !Number.isFinite(speaker)) {
+    if (!text) {
         return null;
     }
 
@@ -46,312 +46,59 @@ function normalizeLine(line) {
     };
 }
 
-function lineSort(left, right) {
-    const leftStart = parseTimestamp(left.start);
-    const rightStart = parseTimestamp(right.start);
-    if (Number.isFinite(leftStart) && Number.isFinite(rightStart) && leftStart !== rightStart) {
-        return leftStart - rightStart;
-    }
-    if (Number.isFinite(leftStart) !== Number.isFinite(rightStart)) {
-        return Number.isFinite(leftStart) ? -1 : 1;
-    }
-    return left.start.localeCompare(right.start) || left.end.localeCompare(right.end) || left.speaker - right.speaker;
-}
-
-function cloneLine(line) {
-    return { start: line.start, end: line.end, speaker: line.speaker, text: line.text };
+/** Seconds as the archive keeps them: "1:02:03.450". */
+export function toTimestamp(seconds) {
+    const thousandths = Math.max(0, Math.round(Number(seconds) * 1000)) || 0;
+    const pad = (number, length = 2) => String(number).padStart(length, "0");
+    const whole = Math.floor(thousandths / 1000);
+    return `${Math.floor(whole / 3600)}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}.${pad(thousandths % 1000, 3)}`;
 }
 
 /**
- * Identity of a line for revision purposes. The server re-sends its whole
- * retention window on every update, so a line is "the same line" when it
- * starts at the same instant, whatever its text has been revised to.
- */
-function entryKey(line) {
-    const start = parseTimestamp(line.start);
-    return Number.isFinite(start) ? start : `raw:${line.start}`;
-}
-
-function sameLine(left, right) {
-    return left.end === right.end && left.speaker === right.speaker && left.text === right.text;
-}
-
-/** Only the tail of an accumulated line can overlap the server's next window. */
-const STITCH_LOOKBACK_CHARS = 8000;
-const STITCH_MIN_OVERLAP_CHARS = 8;
-// normalizeText strips U+0000-U+001F, so this can never occur inside stored text.
-const SEPARATOR = "\u0000";
-
-/**
- * The server keeps a line open until it detects a pause longer than five
- * seconds, and prunes that open line's head once it grows past the retention
- * window. The same utterance therefore comes back with a later `start` and its
- * first words missing. Re-join the two halves on their overlapping text.
- *
- * Returns the combined text, or null when the halves do not demonstrably
- * overlap — in which case the caller must keep both lines rather than guess.
- */
-function stitchTruncatedText(previousText, incomingText) {
-    if (!incomingText) {
-        return previousText;
-    }
-    if (previousText.endsWith(incomingText)) {
-        return previousText;
-    }
-
-    // The overlap can be as long as the whole incoming line, so the tail we
-    // search must always be able to contain it — a fixed window silently stops
-    // matching once the retention window outgrows it, and the archive then
-    // starts filing a fresh copy of the utterance on every update.
-    const lookback = Math.max(STITCH_LOOKBACK_CHARS, incomingText.length + 1024);
-    const tail = previousText.length > lookback ? previousText.slice(-lookback) : previousText;
-
-    // Longest prefix of `incomingText` that is also a suffix of `tail`, via the
-    // prefix function over "incoming \0 tail". The separator cannot occur in
-    // stored text because normalizeText strips control characters, so the
-    // result can never run past the end of `incomingText`.
-    const joined = incomingText + SEPARATOR + tail;
-    const border = new Uint32Array(joined.length);
-    for (let i = 1; i < joined.length; i += 1) {
-        let length = border[i - 1];
-        while (length > 0 && joined[i] !== joined[length]) {
-            length = border[length - 1];
-        }
-        if (joined[i] === joined[length]) {
-            length += 1;
-        }
-        border[i] = length;
-    }
-
-    const overlap = border[joined.length - 1];
-    if (overlap < STITCH_MIN_OVERLAP_CHARS) {
-        return null;
-    }
-    return previousText + incomingText.slice(overlap);
-}
-
-/**
- * Retains only committed speech lines locally, independent of the server's
- * rolling retention window. Buffers are intentionally never archived.
- *
- * The server re-sends up to ~75 lines around 20 times per second and almost
- * all of them are unchanged, so `merge` is built around an O(1) "identical,
- * do nothing" fast path. Revisions and merges of existing lines cost
- * O(log n) instead of scanning and re-sorting the whole archive.
+ * The text of one meeting as the program has sent it last. The program corrects
+ * earlier lines, so the whole text is replaced every time.
  */
 export class TranscriptArchive {
     constructor(lines = []) {
-        this.entries = [];
-        this.index = new Map();
-        this.merge({ lines });
+        this.replace(lines);
     }
 
     get lines() {
-        return this.entries.map(cloneLine);
+        return this.entries.map((line) => ({ ...line }));
     }
 
     get size() {
         return this.entries.length;
     }
 
-    /** The last `count` lines, without cloning the whole archive to get them. */
+    /** The last `count` lines, without copying the whole archive to get them. */
     tail(count) {
-        const from = Math.max(0, this.entries.length - Math.max(0, count));
-        const result = [];
-        for (let i = from; i < this.entries.length; i += 1) {
-            result.push(cloneLine(this.entries[i]));
-        }
-        return result;
+        return count > 0 ? this.entries.slice(-count).map((line) => ({ ...line })) : [];
     }
 
     clear() {
         this.entries = [];
-        this.index = new Map();
     }
 
     replace(lines) {
-        this.clear();
-        this.merge({ lines });
-    }
-
-    merge(payload) {
-        const incomingLines = Array.isArray(payload?.lines) ? payload.lines : [];
-        for (const sourceLine of incomingLines) {
-            const line = normalizeLine(sourceLine);
-            if (line) {
-                this.upsert(line);
+        const taken = new Set();
+        this.entries = (Array.isArray(lines) ? lines : []).map(normalizeLine).filter(Boolean);
+        for (const line of this.entries) {
+            // A line is known by its start. Two people can begin together.
+            while (taken.has(line.start)) {
+                line.start = toTimestamp((parseTimestamp(line.start) || 0) + 0.001);
             }
-        }
-        return this.lines;
-    }
-
-    /** Index of the first entry that does not sort before `probe`. */
-    lowerBound(probe) {
-        let low = 0;
-        let high = this.entries.length;
-        while (low < high) {
-            const middle = (low + high) >> 1;
-            if (lineSort(this.entries[middle], probe) < 0) {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
-        return low;
-    }
-
-    /**
-     * Drop entries the server has folded into the incoming line's span. Only
-     * the window of entries starting inside [start, end] is examined.
-     */
-    dropContained(start, end, keepKey) {
-        if (!Number.isFinite(start) || !Number.isFinite(end)) {
-            return;
-        }
-
-        // Entries are ordered by start time, so binary-search the first one
-        // that could begin at or after `start`.
-        let low = 0;
-        let high = this.entries.length;
-        while (low < high) {
-            const middle = (low + high) >> 1;
-            const middleStart = parseTimestamp(this.entries[middle].start);
-            if (Number.isFinite(middleStart) && middleStart < start) {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
-
-        const from = low;
-        let to = from;
-        while (to < this.entries.length) {
-            const entryStart = parseTimestamp(this.entries[to].start);
-            if (!Number.isFinite(entryStart) || entryStart > end) {
-                break;
-            }
-            to += 1;
-        }
-        if (to === from) {
-            return;
-        }
-
-        const survivors = [];
-        for (let i = from; i < to; i += 1) {
-            const entry = this.entries[i];
-            const entryEnd = parseTimestamp(entry.end);
-            const key = entryKey(entry);
-            const contained = Number.isFinite(entryEnd) && entryEnd <= end;
-            if (contained && key !== keepKey) {
-                this.index.delete(key);
-            } else {
-                survivors.push(entry);
-            }
-        }
-        if (survivors.length !== to - from) {
-            this.entries.splice(from, to - from, ...survivors);
+            taken.add(line.start);
         }
     }
+}
 
-    /** Index of the first entry starting at or after `start`. */
-    firstStartingAt(start) {
-        let low = 0;
-        let high = this.entries.length;
-        while (low < high) {
-            const middle = (low + high) >> 1;
-            const middleStart = parseTimestamp(this.entries[middle].start);
-            if (Number.isFinite(middleStart) && middleStart < start) {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
-        return low;
+/** Who spoke: "me" is the microphone, "?" is not known yet. */
+export function speakerName(speaker) {
+    if (speaker === "me") {
+        return t("Me");
     }
-
-    /**
-     * Absorb a line whose head the server has pruned back into the entry it
-     * was cut from, so one utterance stays one line instead of accumulating an
-     * overlapping copy on every update.
-     */
-    continueTruncatedLine(start, end, line) {
-        if (!Number.isFinite(start)) {
-            return false;
-        }
-
-        const previousIndex = this.firstStartingAt(start) - 1;
-        if (previousIndex < 0) {
-            return false;
-        }
-
-        const previous = this.entries[previousIndex];
-        const previousStart = parseTimestamp(previous.start);
-        const previousEnd = parseTimestamp(previous.end);
-
-        // Head truncation lands the new start STRICTLY inside the entry it was
-        // cut from. Two merely adjacent lines — one ending exactly where the
-        // next begins, which is what consecutive segments look like — must not
-        // be mistaken for one utterance and joined.
-        const startsInsidePrevious = Number.isFinite(previousStart)
-            && Number.isFinite(previousEnd)
-            && start > previousStart
-            && start < previousEnd;
-
-        if (previous.speaker !== line.speaker || !startsInsidePrevious) {
-            return false;
-        }
-        if (Number.isFinite(end) && end < previousEnd) {
-            return false;
-        }
-
-        const stitched = stitchTruncatedText(previous.text, line.text);
-        if (stitched === null) {
-            return false;
-        }
-
-        previous.text = stitched;
-        if (Number.isFinite(end)) {
-            previous.end = line.end;
-        }
-        return true;
-    }
-
-    upsert(line) {
-        const key = entryKey(line);
-        const existing = this.index.get(key);
-
-        if (existing && sameLine(existing, line)) {
-            // The overwhelmingly common case: the server re-sent a line we
-            // already hold, unchanged. Nothing to reorder, nothing to drop —
-            // an unchanged line cannot have swallowed its neighbours.
-            return;
-        }
-
-        const start = parseTimestamp(line.start);
-        const end = parseTimestamp(line.end);
-
-        if (!existing && this.continueTruncatedLine(start, end, line)) {
-            return;
-        }
-
-        this.dropContained(start, end, key);
-
-        if (existing) {
-            // A revision keeps its start, and therefore its sort position.
-            existing.end = line.end;
-            existing.speaker = line.speaker;
-            existing.text = line.text;
-            return;
-        }
-
-        this.index.set(key, line);
-        const at = this.lowerBound(line);
-        if (at === this.entries.length) {
-            this.entries.push(line);
-        } else {
-            this.entries.splice(at, 0, line);
-        }
-    }
+    return speaker === "?" ? t("Unknown speaker") : t("Speaker {0}", speaker);
 }
 
 /**
@@ -490,15 +237,14 @@ function renderTimestamped(lines) {
         const span = line.start && line.end
             ? `${toClock(line.start)}–${toClock(line.end)}`
             : toClock(line.start || line.end) || t("no time");
-        return `- **[${span} · ${t("Speaker {0}", line.speaker)}]:** ${escapeMarkdownText(line.text)}`;
+        return `- **[${span} · ${speakerName(line.speaker)}]:** ${escapeMarkdownText(line.text)}`;
     });
 }
 
 /**
  * Consecutive lines from one speaker become one block, headed by the moment it
- * started. With diarization off every line carries speaker 1, so the label is
- * dropped entirely rather than repeated as a meaningless "Speaker 1" on
- * every paragraph.
+ * started. When only one person speaks, the label is dropped rather than
+ * repeated on every paragraph.
  */
 function renderDialogue(lines, { markdown = true, groupTurns = true } = {}) {
     const speakers = new Set(lines.map((line) => line.speaker));
@@ -530,7 +276,7 @@ function renderDialogue(lines, { markdown = true, groupTurns = true } = {}) {
         if (output.length) {
             output.push("");
         }
-        const label = [labelSpeakers ? t("Speaker {0}", block.speaker) : "", toClock(block.start)]
+        const label = [labelSpeakers ? speakerName(block.speaker) : "", toClock(block.start)]
             .filter(Boolean)
             .join(" · ");
         output.push(markdown ? `**${label}**` : `[${label}]`, "");
@@ -599,14 +345,13 @@ export function formatTranscriptMarkdown({
     format = "dialogue",
     preMerged = false,
 } = {}) {
-    // Lines taken straight from an archive are already normalised and deduped;
-    // re-merging them on every flush of the live file would be pure waste.
+    // Lines taken straight from an archive are normalised already.
     const entries = preMerged ? lines : new TranscriptArchive(lines).lines;
     const chosen = TRANSCRIPT_FORMATS.includes(format) ? format : "dialogue";
     const plain = chosen === "plain";
     const state = finalized
-        ? t("Completed by the server")
-        : t("Interim export: the server has not confirmed the end yet");
+        ? t("Final text")
+        : t("Draft: Pikov LiveSTT has not made the final text yet");
 
     const heading = title ? t("Transcript: {0}", escapeMarkdownText(title)) : t("Meeting transcript");
     const documentLines = plain ? [heading, ""] : [
@@ -660,7 +405,7 @@ export function formatTranscriptMarkdown({
             "",
         );
         if (!plain) {
-            documentLines.push(t("> The server may still change this part."), "");
+            documentLines.push(t("> The program may still change this part."), "");
         }
         documentLines.push(plain ? unfinished : escapeMarkdownBlock(unfinished));
     }

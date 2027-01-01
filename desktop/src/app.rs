@@ -3,6 +3,7 @@
 use crate::capture::{Recorded, Recorder, Side};
 use crate::meetings::{CALLS, KINDS, MICROPHONE, Meeting, State, Store};
 use crate::model::{Group, Model};
+use crate::tab::{Door, Feed, Gate, new_key};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -46,6 +47,12 @@ pub struct Settings {
     pub minutes_at_once: bool,
     /// The user has agreed to the download of the model for the minutes.
     pub minutes_download: bool,
+    /// Where the Chrome extension finds the program. The same number stands in the extension.
+    pub extension_port: u16,
+    /// Let the extension in from other computers of the network, at the next port
+    /// and with the key. The sound travels there without encryption.
+    pub extension_network: bool,
+    pub extension_key: String,
 }
 
 fn first_model() -> String {
@@ -58,6 +65,7 @@ pub struct Choices {
     live: bool,
     minutes_at_once: bool,
     minutes_download: bool,
+    extension_network: bool,
 }
 
 impl Default for Settings {
@@ -76,8 +84,21 @@ impl Default for Settings {
             minutes_model: "gemma4:12b-it-qat".into(),
             minutes_at_once: false,
             minutes_download: false,
+            extension_port: 47610,
+            extension_network: false,
+            extension_key: String::new(),
         }
     }
+}
+
+/// Write one setting. What else the file holds stays as it is.
+fn save(name: &str, value: Value) -> Res<()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap();
+    let path = data_dir().join("settings.json");
+    let mut file: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+    file[name] = value;
+    Ok(crate::meetings::write_whole(&path, &serde_json::to_vec_pretty(&file)?)?)
 }
 
 pub fn data_dir() -> PathBuf {
@@ -178,6 +199,8 @@ pub struct Capturing {
     pub seconds: f64,
     pub paused: bool,
     pub on: [bool; 2],
+    /// A browser tab, recorded through the extension.
+    pub tab: bool,
     /// Seconds since the last sound, nothing if there was none yet.
     pub silent: [Option<f64>; 2],
     /// The computer, the communications device and the microphone do not work.
@@ -237,6 +260,20 @@ pub struct App {
     pub model: Mutex<Model>,
     /// Turning the minutes on and off and deleting the model, one after another.
     pub switching: Mutex<()>,
+    extension: Mutex<Extension>,
+}
+
+/// The ways in for the Chrome extension, and why one of them is closed.
+#[derive(Default)]
+struct Extension {
+    door: Option<Arc<Door>>,
+    here: Option<Gate>,
+    problem: Option<String>,
+    network: Option<Gate>,
+    network_problem: Option<String>,
+    key: String,
+    /// Where other computers find this one.
+    addresses: Vec<String>,
 }
 
 impl App {
@@ -249,9 +286,11 @@ impl App {
                 live: settings.live,
                 minutes_at_once: settings.minutes_at_once,
                 minutes_download: settings.minutes_download,
+                extension_network: settings.extension_network,
             }),
             model: Mutex::default(),
             switching: Mutex::default(),
+            extension: Mutex::new(Extension { key: settings.extension_key.clone(), ..Extension::default() }),
             settings,
             engine,
             work: Mutex::new(Work { queue, ..Work::default() }),
@@ -268,23 +307,92 @@ impl App {
         Ok(app)
     }
 
+    /// Let the Chrome extension in. Without it the program works as usual.
+    pub fn open_to_extension(self: &Arc<Self>) {
+        let extension = &mut *self.extension.lock().unwrap();
+        let door = extension.door.insert(Door::new(self));
+        match door.open(("127.0.0.1", self.settings.extension_port), None) {
+            Ok(gate) => extension.here = Some(gate),
+            Err(error) => extension.problem = Some(error.to_string()),
+        }
+        if self.choices().extension_network
+            && let Err(error) = self.open_network(extension)
+        {
+            extension.network_problem = Some(error.to_string());
+        }
+    }
+
+    /// Let the extension in from other computers, or no longer.
+    pub fn to_network(&self, on: bool) -> Res<()> {
+        let extension = &mut *self.extension.lock().unwrap();
+        self.choose("extension_network", on)?;
+        extension.network = None;
+        extension.network_problem = None;
+        if on && let Err(error) = self.open_network(extension) {
+            extension.network_problem = Some(error.to_string());
+        }
+        Ok(())
+    }
+
+    fn open_network(&self, extension: &mut Extension) -> Res<()> {
+        if extension.key.trim().is_empty() {
+            let key = new_key()?;
+            save("extension_key", key.as_str().into())?;
+            extension.key = key;
+        }
+        let port = self.settings.extension_port.checked_add(1).ok_or("the port is too high")?;
+        let door = extension.door.as_ref().ok_or("the program is still starting")?;
+        // The address may still be taken by the same switch, turned off a moment ago.
+        let mut tries = 0..10;
+        let gate = loop {
+            match door.open(("0.0.0.0", port), Some(extension.key.clone())) {
+                Err(_) if tries.next().is_some() => std::thread::sleep(std::time::Duration::from_millis(100)),
+                done => break done?,
+            }
+        };
+        extension.network = Some(gate);
+        let name = std::env::var("COMPUTERNAME").unwrap_or_default();
+        extension.addresses = std::net::ToSocketAddrs::to_socket_addrs(&(name, port))
+            .into_iter()
+            .flatten()
+            .filter(|at| matches!(at.ip(), std::net::IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_link_local()))
+            .map(|at| format!("http://{at}"))
+            .collect();
+        Ok(())
+    }
+
+    fn extension_state(&self) -> Value {
+        let extension = self.extension.lock().unwrap();
+        let network = self.choices().extension_network.then(
+            || json!({"problem": extension.network_problem, "addresses": extension.addresses, "key": extension.key}),
+        );
+        json!({"problem": extension.problem, "network": network})
+    }
+
+    /// Show the folder that Chrome loads the extension from.
+    pub fn open_extension(&self) -> Res<()> {
+        let near = self.engine.with_file_name("chrome-extension");
+        let source = self.engine.ancestors().nth(2).map(|root| root.join("chrome-extension"));
+        let folder = [Some(near), source].into_iter().flatten().find(|dir| dir.join("manifest.json").is_file());
+        Command::new("explorer.exe").arg(folder.ok_or("the extension is missing next to the program")?).spawn()?;
+        Ok(())
+    }
+
     pub fn choices(&self) -> Choices {
         *self.choices.lock().unwrap()
     }
 
-    /// Change one setting, now and in the file. What else the file holds stays as it is.
+    /// Change one setting, now and in the file.
     pub fn choose(&self, name: &str, on: bool) -> Res<()> {
         let mut choices = self.choices.lock().unwrap();
         let choice = match name {
             "live" => &mut choices.live,
             "minutes_at_once" => &mut choices.minutes_at_once,
             "minutes_download" => &mut choices.minutes_download,
+            "extension_network" => &mut choices.extension_network,
             _ => return Err("unknown setting".into()),
         };
-        let path = data_dir().join("settings.json");
-        let mut file: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
-        file[name] = on.into();
-        crate::meetings::write_whole(&path, &serde_json::to_vec_pretty(&file)?)?;
+        save(name, on.into())?;
         *choice = on;
         Ok(())
     }
@@ -302,6 +410,7 @@ impl App {
                 "id": id,
                 "seconds": r.seconds(),
                 "paused": r.is_paused(),
+                "tab": r.is_tab(),
                 "system": {"on": r.is_on(Side::Computer), "level": r.system.take_level().max(r.calls.take_level()), "problem": r.system.problem().or(r.calls.problem())},
                 "microphone": {"on": r.is_on(Side::Microphone), "level": r.microphone.take_level(), "problem": r.microphone.problem()},
             })
@@ -312,7 +421,7 @@ impl App {
         Ok(
             json!({"recording": recording, "working": current, "waiting": waiting, "live": self.live.lock().unwrap().version, "revision": self.store.revision(),
                 "free": free_space(self.store.root()),
-                "settings": self.choices(), "model": self.model_state()}),
+                "settings": self.choices(), "extension": self.extension_state(), "model": self.model_state()}),
         )
     }
 
@@ -321,20 +430,8 @@ impl App {
     pub fn library(&self) -> Res<Value> {
         let revision = self.store.revision();
         let mut meetings = Vec::new();
-        for mut meeting in self.store.list()? {
-            if unfinished(&meeting) {
-                let work = self.work.lock().unwrap();
-                if self.refuse_if_busy(&work, &meeting.id).is_ok() {
-                    // Work that ended a moment ago has stored its result by now.
-                    meeting = self.store.load(&meeting.id)?;
-                    if unfinished(&meeting) {
-                        // Nobody works on it: the last change could not be saved.
-                        meeting.state = State::Failed;
-                        meeting.note =
-                            "The result could not be saved. Check the free space and transcribe again.".into();
-                    }
-                }
-            }
+        for meeting in self.store.list()? {
+            let meeting = self.as_it_is(meeting)?;
             let (sound, text, whole) = crate::library::sizes(&self.store, &meeting.id);
             let mut value = json!(meeting);
             value["sound"] = sound.into();
@@ -345,6 +442,23 @@ impl App {
             meetings.push(value);
         }
         Ok(json!({"revision": revision, "meetings": meetings, "folder": self.store.root()}))
+    }
+
+    /// The meeting with its true state, even if the last one could not be saved.
+    pub fn as_it_is(&self, mut meeting: Meeting) -> Res<Meeting> {
+        if unfinished(&meeting) {
+            let work = self.work.lock().unwrap();
+            if self.refuse_if_busy(&work, &meeting.id).is_ok() {
+                // Work that ended a moment ago has stored its result by now.
+                meeting = self.store.load(&meeting.id)?;
+                if unfinished(&meeting) {
+                    // Nobody works on it: the last change could not be saved.
+                    meeting.state = State::Failed;
+                    meeting.note = "The result could not be saved. Check the free space and transcribe again.".into();
+                }
+            }
+        }
+        Ok(meeting)
     }
 
     /// The live text. The window asks for it when the version in the status changes.
@@ -435,6 +549,18 @@ impl App {
 
     /// `on`: the computer sound, the microphone. Both can be switched later.
     pub fn start(self: &Arc<Self>, title: &str, on: [bool; 2]) -> Res<Meeting> {
+        self.begin(title, on, |dir| Recorder::start(dir, on))
+    }
+
+    /// Record a tab: the sound comes into the feed.
+    pub fn start_tab(self: &Arc<Self>, title: &str, on: [bool; 2]) -> Res<(Meeting, Arc<Feed>)> {
+        let mut feed = None;
+        let meeting =
+            self.begin(title, on, |dir| Recorder::of_tab(feed.insert(Arc::new(Feed::new(dir, on))).clone()))?;
+        Ok((meeting, feed.expect("the recording has begun")))
+    }
+
+    fn begin(self: &Arc<Self>, title: &str, on: [bool; 2], recorder: impl FnOnce(&Path) -> Recorder) -> Res<Meeting> {
         let mut work = self.work.lock().unwrap();
         if work.recording.is_some() {
             return Err("a recording is already running".into());
@@ -445,7 +571,7 @@ impl App {
             m.audio = vec!["system.wav".into()];
             m.audio.extend(on[1].then(|| MICROPHONE.into()));
         })?;
-        let recorder = Recorder::start(&self.store.dir(&id)?, on);
+        let recorder = recorder(&self.store.dir(&id)?);
         work.recording = Some((id.clone(), recorder));
         self.start_live(&id);
         Ok(meeting)
@@ -455,11 +581,18 @@ impl App {
     pub fn switch(&self, id: &str, side: Side, on: bool) -> Res<()> {
         let work = self.work.lock().unwrap();
         let recorder = running(&work, id)?;
-        // First the list of files: a crash must not lose the new one.
-        if on && side == Side::Microphone && !self.store.load(id)?.audio.iter().any(|name| name == MICROPHONE) {
-            self.store.update(id, |m| m.audio.push(MICROPHONE.into()))?;
+        if on && side == Side::Microphone {
+            self.expect_microphone(id)?;
         }
         recorder.switch(side, on);
+        Ok(())
+    }
+
+    /// First the list of files: a crash must not lose the new one.
+    pub fn expect_microphone(&self, id: &str) -> Res<()> {
+        if !self.store.load(id)?.audio.iter().any(|name| name == MICROPHONE) {
+            self.store.update(id, |m| m.audio.push(MICROPHONE.into()))?;
+        }
         Ok(())
     }
 
@@ -531,9 +664,19 @@ impl App {
             seconds: r.seconds(),
             paused: r.is_paused(),
             on: [Side::Computer, Side::Microphone].map(|side| r.is_on(side)),
+            tab: r.is_tab(),
             silent: [latest, r.microphone.silent_for()],
             broken: [&r.system, &r.calls, &r.microphone].map(|source| source.problem().is_some()),
         })
+    }
+
+    /// This meeting is being recorded.
+    pub fn records(&self, id: &str) -> bool {
+        running(&self.work.lock().unwrap(), id).is_ok()
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.choices().live
     }
 
     /// True while closing the program would lose a part of a recording. A result that

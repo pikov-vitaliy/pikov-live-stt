@@ -9,37 +9,9 @@ const extensionDirectory = dirname(testDirectory);
 const archivePath = join(extensionDirectory, "transcript-archive.js");
 
 async function loadTranscriptArchive() {
-  assert.ok(existsSync(archivePath), "the extension needs a transcript archive independent of the five-minute server window");
+  assert.ok(existsSync(archivePath), "the extension needs a transcript archive of its own");
   return import(`${pathToFileURL(archivePath).href}?test=${Date.now()}`);
 }
-
-test("archive retains finalized lines after the server rolling window advances", async () => {
-  const { TranscriptArchive } = await loadTranscriptArchive();
-  const archive = new TranscriptArchive();
-
-  archive.merge({
-    lines: [
-      { start: "00:00:01.00", end: "00:00:03.00", speaker: 1, text: "Ранняя реплика" },
-      { start: "00:00:04.00", end: "00:00:05.00", speaker: 0, text: "Черновая атрибуция" },
-      { start: "00:00:06.00", end: "00:00:07.00", speaker: -2, text: "" },
-    ],
-  });
-  archive.merge({
-    lines: [
-      { start: "00:05:01.00", end: "00:05:03.00", speaker: 2, text: "Старая версия хвоста" },
-    ],
-  });
-  archive.merge({
-    lines: [
-      { start: "00:05:01.00", end: "00:05:03.00", speaker: 2, text: "Исправленная версия хвоста" },
-    ],
-  });
-
-  assert.deepEqual(archive.lines, [
-    { start: "00:00:01.00", end: "00:00:03.00", speaker: 1, text: "Ранняя реплика" },
-    { start: "00:05:01.00", end: "00:05:03.00", speaker: 2, text: "Исправленная версия хвоста" },
-  ]);
-});
 
 function line(startSeconds, endSeconds, text, speaker = 1) {
   const format = (seconds) => {
@@ -50,151 +22,10 @@ function line(startSeconds, endSeconds, text, speaker = 1) {
   return { start: format(startSeconds), end: format(endSeconds), speaker, text };
 }
 
-test("re-sending an unchanged server window does not disturb the archive", async () => {
-  const { TranscriptArchive } = await loadTranscriptArchive();
-  const archive = new TranscriptArchive();
-  const window = { lines: [line(0, 4, "Первая"), line(4, 8, "Вторая"), line(8, 12, "Третья")] };
-
-  archive.merge(window);
-  const afterFirstMerge = archive.lines;
-  for (let i = 0; i < 50; i += 1) {
-    archive.merge(window);
-  }
-
-  assert.equal(archive.size, 3, "repeated identical windows must not duplicate lines");
-  assert.deepEqual(archive.lines, afterFirstMerge, "repeated identical windows must not reorder or rewrite lines");
-});
-
-test("a line the server later folds into a longer one replaces it", async () => {
-  const { TranscriptArchive } = await loadTranscriptArchive();
-  const archive = new TranscriptArchive();
-
-  archive.merge({ lines: [line(0, 4, "Мы обсудили"), line(4, 8, "план работ")] });
-  // localagreement re-emits both fragments as a single committed line.
-  archive.merge({ lines: [line(0, 8, "Мы обсудили план работ")] });
-
-  assert.deepEqual(archive.lines, [line(0, 8, "Мы обсудили план работ")]);
-});
-
-test("folding a span leaves lines outside that span untouched", async () => {
-  const { TranscriptArchive } = await loadTranscriptArchive();
-  const archive = new TranscriptArchive();
-
-  archive.merge({ lines: [line(0, 4, "Раньше"), line(10, 14, "Внутри"), line(30, 34, "Позже")] });
-  archive.merge({ lines: [line(8, 20, "Объединённый фрагмент")] });
-
-  assert.deepEqual(archive.lines, [
-    line(0, 4, "Раньше"),
-    line(8, 20, "Объединённый фрагмент"),
-    line(30, 34, "Позже"),
-  ]);
-});
-
-test("a late-arriving earlier line is placed in chronological order", async () => {
-  const { TranscriptArchive } = await loadTranscriptArchive();
-  const archive = new TranscriptArchive();
-
-  archive.merge({ lines: [line(20, 24, "Позже")] });
-  archive.merge({ lines: [line(4, 8, "Раньше")] });
-
-  assert.deepEqual(archive.lines.map((entry) => entry.text), ["Раньше", "Позже"]);
-});
-
-test("lines without usable timestamps do not accumulate on every resend", async () => {
-  const { TranscriptArchive } = await loadTranscriptArchive();
-  const archive = new TranscriptArchive();
-  const payload = { lines: [{ start: "", end: "", speaker: 1, text: "Без метки времени" }] };
-
-  archive.merge(payload);
-  archive.merge(payload);
-  archive.merge(payload);
-
-  assert.equal(archive.size, 1, "an unparseable timestamp must still deduplicate against itself");
-});
-
-test("a line whose head the server pruned stays one line instead of duplicating", async () => {
-  const { TranscriptArchive } = await loadTranscriptArchive();
-  const archive = new TranscriptArchive();
-
-  // The server keeps a line open until a pause longer than five seconds, and
-  // prunes its head once it outgrows --retention-seconds. Same utterance, later
-  // start, first words gone.
-  archive.merge({ lines: [line(0, 300, "первое второе третье")] });
-  archive.merge({ lines: [line(10, 310, "второе третье четвёртое")] });
-  archive.merge({ lines: [line(20, 320, "третье четвёртое пятое")] });
-
-  assert.equal(archive.size, 1, "head pruning must not file a second copy of the same speech");
-  assert.deepEqual(archive.lines, [line(0, 320, "первое второе третье четвёртое пятое")]);
-});
-
-test("head pruning across a long meeting keeps the archive flat and the text whole", async () => {
-  const { TranscriptArchive } = await loadTranscriptArchive();
-  const archive = new TranscriptArchive();
-  const spoken = Array.from({ length: 400 }, (_, index) => `слово${index}`);
-  const WINDOW = 75;
-
-  for (let spokenCount = 1; spokenCount <= spoken.length; spokenCount += 1) {
-    const from = Math.max(0, spokenCount - WINDOW);
-    archive.merge({
-      lines: [line(from * 4, spokenCount * 4, spoken.slice(from, spokenCount).join(" "))],
-    });
-  }
-
-  assert.equal(archive.size, 1, "one continuous utterance must stay one archive entry");
-  assert.equal(archive.lines[0].text, spoken.join(" "), "no spoken word may be lost or repeated");
-});
-
-test("stitching still works when the server window is larger than the search window", async () => {
-  const { TranscriptArchive } = await loadTranscriptArchive();
-  const archive = new TranscriptArchive();
-  // Each retained window here is well over 8 000 characters, which is what a
-  // two-hour meeting actually looks like once --retention-seconds 300 is in play.
-  const spoken = Array.from({ length: 4000 }, (_, index) => `предложение-номер-${index}`);
-  const WINDOW = 900;
-
-  for (let spokenCount = 1; spokenCount <= spoken.length; spokenCount += 1) {
-    const from = Math.max(0, spokenCount - WINDOW);
-    archive.merge({
-      lines: [line(from * 4, spokenCount * 4, spoken.slice(from, spokenCount).join(" "))],
-    });
-  }
-
-  assert.equal(archive.size, 1, "a long meeting must not start filing a fresh copy per update");
-  assert.equal(archive.lines[0].text, spoken.join(" "));
-});
-
-test("consecutive lines that merely touch are never joined", async () => {
-  const { TranscriptArchive } = await loadTranscriptArchive();
-  const archive = new TranscriptArchive();
-
-  // Segments are contiguous: one ends exactly where the next begins. Even when
-  // the recogniser produces identical wording, these are two separate lines,
-  // not one utterance whose head was pruned.
-  archive.merge({
-    lines: [
-      line(0, 4, "Обсудили распределение задач между командами."),
-      line(4, 8, "Обсудили распределение задач между командами."),
-      line(8, 12, "Обсудили распределение задач между командами."),
-    ],
-  });
-
-  assert.equal(archive.size, 3, "touching lines must stay separate entries");
-});
-
-test("overlapping lines that share no text are both kept rather than guessed at", async () => {
-  const { TranscriptArchive } = await loadTranscriptArchive();
-  const archive = new TranscriptArchive();
-
-  archive.merge({ lines: [line(0, 300, "совершенно один текст")] });
-  archive.merge({ lines: [line(10, 310, "полностью другой текст без общего начала")] });
-
-  assert.equal(archive.size, 2, "without demonstrable overlap the archive must not invent a join");
-});
-
 test("tail returns the most recent lines without cloning the whole archive", async () => {
   const { TranscriptArchive } = await loadTranscriptArchive();
   const archive = new TranscriptArchive();
-  archive.merge({ lines: Array.from({ length: 10 }, (_, index) => line(index * 4, index * 4 + 4, `Реплика ${index}`)) });
+  archive.replace(Array.from({ length: 10 }, (_, index) => line(index * 4, index * 4 + 4, `Реплика ${index}`)));
 
   assert.deepEqual(archive.tail(3).map((entry) => entry.text), ["Реплика 7", "Реплика 8", "Реплика 9"]);
   assert.equal(archive.tail(50).length, 10, "asking for more lines than exist returns everything");
@@ -225,7 +56,7 @@ test("Markdown export contains the complete archive and marks an unfinished tail
   });
 
   assert.match(markdown, /# Meeting transcript/);
-  assert.match(markdown, /Interim export/);
+  assert.match(markdown, /Draft: Pikov LiveSTT has not made the final text yet/);
   assert.match(markdown, /Реплика 300/);
   assert.match(markdown, /&lt;script&gt;/);
   assert.doesNotMatch(markdown, /<script>/i);
@@ -363,4 +194,19 @@ test("single phrases and selections copy cleanly", async () => {
   assert.match(selection, /\*\*1:10\*\*/);
   assert.doesNotMatch(selection, /Первая реплика\. Вторая реплика\./);
   assert.equal(formatLinesForCopy([]), "");
+});
+
+test("the text of the program replaces the one before, and lines that begin together both stay", async () => {
+  const { TranscriptArchive, toTimestamp } = await loadTranscriptArchive();
+  const archive = new TranscriptArchive();
+  const said = (start, speaker, text) => ({ start: toTimestamp(start), end: toTimestamp(start + 1), speaker, text });
+  archive.replace([said(1, "?", "one"), said(3, "?", "two")]);
+  archive.replace([said(1, "1", "One"), said(1, "me", "yes"), said(5, "2", " ")]);
+  assert.deepEqual(archive.lines.map(({ start, speaker, text }) => [start, speaker, text]), [["0:00:01.000", "1", "One"], ["0:00:01.001", "me", "yes"]]);
+  assert.equal(toTimestamp(3723.4567), "1:02:03.457");
+});
+
+test("the microphone and a voice that is not known yet have names of their own", async () => {
+  const { speakerName } = await loadTranscriptArchive();
+  assert.deepEqual(["me", "?", "2", 1].map(speakerName), ["Me", "Unknown speaker", "Speaker 2", "Speaker 1"]);
 });

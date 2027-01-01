@@ -37,6 +37,11 @@ test('the package has its command and nothing extra', () => {
   const made = fs.readdirSync(path.join(__dirname, '..', 'desktop', 'engine')).filter((name) => /^(?!test_).*\.py$/.test(name));
   const inside = packed.files.map((file) => file.path).filter((name) => name.startsWith('app/engine/'));
   assert.deepEqual(inside.sort(), made.map((name) => `app/engine/${name}`).sort());
+  const source = path.join(__dirname, '..', 'chrome-extension');
+  const extension = packed.files.map((file) => file.path).filter((name) => name.startsWith('app/chrome-extension/')).map((name) => name.slice(21));
+  // A new file that git does not know is left out of a clean checkout, so the list comes from git.
+  const known = execFileSync('git', ['ls-files'], { ...quiet, cwd: source }).trim().split('\n');
+  assert.deepEqual(extension.sort(), known.filter((name) => !/^(test\/|README\.md$)/.test(name)).sort());
   const top = new Set(packed.files.map((file) => file.path.split('/')[0]));
   assert.deepEqual([...top].sort(), ['LICENSE', 'README.md', 'README.ru.md', 'app', 'cli.js', 'package.json', 'shortcuts.ps1']);
 });
@@ -49,7 +54,7 @@ test('nothing is installed yet', () => {
 test('installs the program with a shortcut to it', () => {
   const done = run('--no-parts');
   assert.equal(done.code, 0, done.text);
-  for (const name of ['pikov-live-stt.exe', 'setup.ps1', 'engine/live.py', 'engine/transcribe_meeting.py', 'engine/local_model.py']) {
+  for (const name of ['pikov-live-stt.exe', 'setup.ps1', 'engine/live.py', 'engine/transcribe_meeting.py', 'engine/local_model.py', 'chrome-extension/manifest.json', 'chrome-extension/icons/icon128.png']) {
     assert.ok(fs.existsSync(path.join(folder, name)), name);
   }
   assert.ok(!fs.readdirSync(path.join(folder, 'engine')).some((name) => name.startsWith('test_')));
@@ -70,7 +75,7 @@ test('an update replaces the program and leaves what is not its own', () => {
   assert.deepEqual(fs.readdirSync(path.join(folder, 'docs')), ['mine.txt']);
   assert.ok(fs.statSync(path.join(folder, 'setup.ps1')).size > 1000);
   assert.deepEqual(fs.readdirSync(folder).sort(),
-    ['.pikov-live-stt-update-notes.txt', 'LICENSE.txt', 'docs', 'engine', 'icon.ico', 'meetings', 'pikov-live-stt.exe', 'setup.ps1', 'version.txt']);
+    ['.pikov-live-stt-update-notes.txt', 'LICENSE.txt', 'chrome-extension', 'docs', 'engine', 'icon.ico', 'meetings', 'pikov-live-stt.exe', 'setup.ps1', 'version.txt']);
 });
 
 test('a program that is open is not touched', async () => {
