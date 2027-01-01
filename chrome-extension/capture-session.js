@@ -3,8 +3,9 @@ import { TranscriptArchive } from "./transcript-archive.js";
 const SOCKET_OPEN = 1;
 
 /**
- * Owns a single tab-capture session.  It deliberately has no UI lifecycle:
+ * Owns the capture of one meeting.  It deliberately has no UI lifecycle:
  * a side panel may be opened or closed without changing this session.
+ * Moving on to another tab takes another session; see capture-meetings.js.
  */
 export class CaptureSession {
     constructor({
@@ -18,7 +19,6 @@ export class CaptureSession {
         createMicrophoneStream = async () => null,
         publish,
         onEnded = () => {},
-        onPreempted = () => {},
         onAutosave = () => {},
         chunkDuration = 100,
         finalizationTimeoutMs = 15_000,
@@ -42,7 +42,6 @@ export class CaptureSession {
         this.createMicrophoneStream = createMicrophoneStream;
         this.publish = publish;
         this.onEnded = onEnded;
-        this.onPreempted = onPreempted;
         this.onAutosave = onAutosave;
         this.chunkDuration = chunkDuration;
         this.finalizationTimeoutMs = finalizationTimeoutMs;
@@ -85,6 +84,7 @@ export class CaptureSession {
         this.finalizationProgress = null;
         this.finalizationBacklog = Infinity;
         this.tailMissing = false;
+        this.run = 0;
     }
 
     get snapshot() {
@@ -163,19 +163,12 @@ export class CaptureSession {
 
     async start({ streamId, websocketUrl, sourceTabId, title = "", sessionId = null, withMicrophone = false }) {
         if (this.state !== "idle") {
-            // Switching tabs must never be the one path that throws a meeting
-            // away: hand the outgoing transcript over for safekeeping before
-            // anything is torn down or cleared.
-            if (this.archive.size > 0 || this.lastData?.buffer_transcription) {
-                try {
-                    this.endedAt = this.endedAt || new Date().toISOString();
-                    await this.onPreempted(this.exportSnapshot());
-                } catch {
-                    // Losing the carried copy must not also block the new session.
-                }
-            }
-            await this.finish("Restarting transcription for another tab.", false);
+            throw new Error("This session is already recording.");
         }
+
+        // Stop may arrive while the browser is still handing out the streams.
+        const run = ++this.run;
+        const wanted = () => this.run === run && this.state === "connecting";
 
         this.sourceTabId = sourceTabId;
         this.title = String(title || "");
@@ -199,14 +192,27 @@ export class CaptureSession {
         this.publishState();
 
         try {
-            this.stream = await this.createCapturedStream(streamId);
-            this.watchCapturedTracks(this.stream);
+            const stream = await this.createCapturedStream(streamId);
+            if (!wanted()) {
+                stream.getTracks().forEach((track) => track.stop());
+                return;
+            }
+            this.stream = stream;
+            this.watchCapturedTracks(stream);
 
             if (withMicrophone) {
                 try {
-                    this.microphoneStream = await this.createMicrophoneStream();
-                    this.microphoneActive = Boolean(this.microphoneStream);
+                    const microphone = await this.createMicrophoneStream();
+                    if (!wanted()) {
+                        microphone?.getTracks?.().forEach((track) => track.stop());
+                        return;
+                    }
+                    this.microphoneStream = microphone;
+                    this.microphoneActive = Boolean(microphone);
                 } catch (error) {
+                    if (!wanted()) {
+                        return;
+                    }
                     // A refused or unavailable microphone must not cost the
                     // meeting: carry on with tab audio and report it.
                     this.microphoneStream = null;
@@ -218,7 +224,12 @@ export class CaptureSession {
             // The output bundle mixes tab audio with the microphone for the
             // recorder while sending only tab audio to the speakers — routing
             // the microphone there would play the user back to themselves.
-            this.audioOutput = await this.createAudioOutput(this.stream, this.microphoneStream);
+            const audioOutput = await this.createAudioOutput(this.stream, this.microphoneStream);
+            if (!wanted()) {
+                await audioOutput?.close();
+                return;
+            }
+            this.audioOutput = audioOutput;
             this.openSegment(this.title, { fallbackToSessionTitle: true });
             const socket = this.createWebSocket(websocketUrl);
             this.socket = socket;
@@ -250,6 +261,9 @@ export class CaptureSession {
                 }
             };
         } catch (error) {
+            if (!wanted()) {
+                return;
+            }
             await this.finish(
                 error instanceof Error ? error.message : "Could not capture conference tab audio.",
             );
@@ -518,6 +532,7 @@ export class CaptureSession {
         }
 
         this.state = "stopping";
+        this.endedAt = new Date().toISOString();
         this.status = "Stopping transcription and processing final audio…";
         this.publishState();
 
@@ -527,10 +542,17 @@ export class CaptureSession {
         if (recorder) {
             const complete = await this.flushRecorder(recorder);
             if (this.socket !== socket) {
-                // The connection ended, or another tab took over, meanwhile.
+                // The connection ended meanwhile.
                 return;
             }
             this.tailMissing = !complete;
+        }
+
+        // Everything is recorded. The tab and the microphone are free again
+        // while the server works through the rest.
+        await this.releaseInputs();
+        if (this.socket !== socket) {
+            return;
         }
 
         if (this.socket?.readyState === SOCKET_OPEN) {
@@ -547,7 +569,29 @@ export class CaptureSession {
         await this.finish("Transcription stopped.");
     }
 
-    async finish(status, notifyEnded = true) {
+    /** Let go of the tab, the microphone and the audio graph behind them. */
+    async releaseInputs() {
+        const stream = this.stream;
+        this.stream = null;
+        stream?.getTracks().forEach((track) => track.stop());
+
+        // Release the microphone explicitly: a live track keeps the browser's
+        // recording indicator on and the device busy.
+        const microphone = this.microphoneStream;
+        this.microphoneStream = null;
+        this.microphoneActive = false;
+        microphone?.getTracks?.().forEach((track) => track.stop());
+
+        const audioOutput = this.audioOutput;
+        this.audioOutput = null;
+        try {
+            await audioOutput?.close();
+        } catch {
+            // Releasing audio output should not prevent the session from ending.
+        }
+    }
+
+    async finish(status) {
         if (this.pauseTimer) {
             this.cancelSchedule(this.pauseTimer);
             this.pauseTimer = null;
@@ -581,33 +625,14 @@ export class CaptureSession {
             }
         }
 
-        const stream = this.stream;
-        this.stream = null;
-        stream?.getTracks().forEach((track) => track.stop());
-
-        // Release the microphone explicitly: a live track keeps the browser's
-        // recording indicator on and the device busy.
-        const microphone = this.microphoneStream;
-        this.microphoneStream = null;
-        this.microphoneActive = false;
-        microphone?.getTracks?.().forEach((track) => track.stop());
-
-        const audioOutput = this.audioOutput;
-        this.audioOutput = null;
-        try {
-            await audioOutput?.close();
-        } catch {
-            // Releasing audio output should not prevent the session from ending.
-        }
+        await this.releaseInputs();
 
         this.state = "idle";
         this.status = status;
         this.sourceTabId = null;
         this.endedAt = this.endedAt || new Date().toISOString();
         this.publishState();
-        if (notifyEnded) {
-            await this.onEnded(this.exportSnapshot());
-        }
+        await this.onEnded(this.exportSnapshot());
     }
 
     publishState() {

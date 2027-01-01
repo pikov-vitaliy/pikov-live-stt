@@ -51,11 +51,13 @@ The extension uses three Manifest V3 contexts. Each has a different lifetime.
    It renders the latest 300 lines and shows tentative text separately.
    Export uses the full archive.
 
-Starting capture in another tab replaces the active session. When the old
-archive has lines, `onPreempted` hands off its snapshot before the new
-session clears the archive. The worker keeps the previous snapshot when a
-new capture starts. Use **Finish** first if you need the server to process
-the last audio.
+Every meeting has its own `CaptureSession` and its own live file, held by
+`CaptureMeetings` in `capture-meetings.js`. Starting capture in another tab
+stops the recorder of the running meeting, stores its text so far, frees its
+tab, and starts the new one at once. The earlier session keeps its connection
+until the server has sent the last words. Then its file and its recovery copy
+are completed, and the panel offers it the next time it opens between
+recordings. The offscreen document closes after the last meeting is complete.
 
 ## Audio routing and speaker labels
 

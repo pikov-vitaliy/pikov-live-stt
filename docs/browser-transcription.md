@@ -77,7 +77,8 @@ opens and capture starts. Leave **Local server** set to
 You can click outside the panel, close it, or switch tabs. The extension
 keeps transcribing the original tab in the background. Click the icon again
 in that tab to reopen the panel. **Clicking the icon in a different tab
-starts a new capture** and interrupts the previous one. Closing the meeting
+starts a new capture** and ends the previous one. Its last words still arrive
+from the server and go to its own file and its recovery copy. Closing the meeting
 tab ends capture.
 
 After a browser restart, Windows reboot, or extension reload, click the icon
@@ -176,8 +177,8 @@ updates without ending capture.
 When the transcript changes, the extension saves a recovery copy in the
 browser profile at most once every 15 seconds during capture. Recent words
 may be missing after a crash. Reopen the panel before starting a new session.
-If the transcript is already visible, save it. Otherwise, an empty panel can
-offer the most recent unfinished session. Choose **Open here** to read and
+If the transcript is already visible, save it. The panel also offers the most
+recent session that broke off or that you left for another tab. Choose **Open here** to read and
 save it or **Delete permanently** to discard that recovery copy.
 
 Recovery copies survive browser and Windows restarts. The extension keeps

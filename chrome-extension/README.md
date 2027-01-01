@@ -40,7 +40,8 @@ a separate permission grant. It's off by default.
    **Local server** set to `ws://127.0.0.1:8001/asr` for the default profile.
 6. Use the meeting controls as usual. You can switch tabs or close the
    panel. Clicking the icon in the original tab reopens the panel without
-   restarting capture. Clicking it in another tab starts a different session.
+   restarting capture. Clicking it in another tab ends this
+   session and starts a new one. The last words of the first still arrive.
    Closing the meeting tab ends capture.
 
 See [Transcribe a browser tab on Windows](../docs/browser-transcription.md)
@@ -169,8 +170,8 @@ During capture, the extension saves changed transcripts to
 browser or Windows restart. A crash can still cost you the most recent text.
 
 Open the panel before starting another capture. If it already shows a
-transcript, you can export it directly. Otherwise, the panel can offer the
-latest unfinished session. Choose **Open here** to read it and save a file,
+transcript, you can export it directly. The panel also offers the latest
+session that broke off or that you left for another tab. Choose **Open here** to read it and save a file,
 or **Delete permanently** to remove that recovery copy.
 
 The store keeps up to 10 sessions and prunes entries older than 7 days when

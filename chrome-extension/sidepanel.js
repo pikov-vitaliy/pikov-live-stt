@@ -773,7 +773,7 @@ restoreButton.addEventListener("click", () => {
     if (!recoveryCandidate?.snapshot) {
         return;
     }
-    if (isCapturing() || isPaused() || archive.size > 0) {
+    if (isCapturing() || isPaused()) {
         setStatus("", t("A recording is running. Stop it first, or its transcript would be replaced."));
         return;
     }
@@ -851,10 +851,13 @@ async function initialize() {
         const stored = await chrome.runtime
             .sendMessage({ target: "background", type: "list-saved-transcripts" })
             .catch(() => null);
-        const unfinished = (stored?.sessions || []).find(({ finalized, snapshot }) =>
-            !finalized && (snapshot?.lines?.length || snapshot?.bufferTranscription));
-        if (unfinished && !archive.size) {
-            showRecovery(unfinished);
+        // Broken off, or left for another tab: the user has not seen its end.
+        const unseen = (stored?.sessions || []).find(({ id, finalized, offered, snapshot }) =>
+            (offered || !finalized)
+            && id !== transcriptMetadata.sessionId
+            && (snapshot?.lines?.length || snapshot?.bufferTranscription));
+        if (unseen) {
+            showRecovery(unseen);
         }
     }
 

@@ -132,18 +132,20 @@ function publishPersistenceError(error) {
 }
 
 /** Durable copy first, then the in-memory session copy the panel reads. */
-async function retainTranscript(snapshot, { finalized = false } = {}) {
+async function retainTranscript(snapshot, { finalized = false, offered = false } = {}) {
     if (!snapshot) {
         return;
     }
     await store.save(snapshot.sessionId || "current", snapshot, {
         title: snapshot.title || "",
         finalized,
+        offered,
     });
 }
 
 async function finishCapture(message) {
     let keepOffscreen = Boolean(message.keepOffscreen);
+    let saved = true;
     try {
         if (message.completedTranscript) {
             // The session knows whether the server confirmed the end. A lost
@@ -153,12 +155,38 @@ async function finishCapture(message) {
         }
     } catch (error) {
         keepOffscreen = true;
+        saved = false;
         publishPersistenceError(error);
     }
 
     showRecordingBadge(false);
     await chrome.storage.session.remove("activeCaptureTabId");
     if (!keepOffscreen) {
+        await chrome.offscreen.closeDocument();
+    }
+    return saved;
+}
+
+/** A meeting the user left for another tab has received its last words. */
+async function finishEarlierMeeting(transcript) {
+    try {
+        // Nobody was looking when it ended, so the panel offers it later.
+        await retainTranscript(transcript, { offered: true });
+        const { lastTranscript } = await chrome.storage.session.get({ lastTranscript: null });
+        if (lastTranscript?.sessionId === transcript.sessionId) {
+            await chrome.storage.session.set({ lastTranscript: transcript });
+        }
+        return true;
+    } catch (error) {
+        publishPersistenceError(error);
+        return false;
+    }
+}
+
+/** The last earlier meeting is done and nothing was recording when it ended. */
+async function closeOffscreenIfIdle() {
+    const { activeCaptureTabId } = await chrome.storage.session.get({ activeCaptureTabId: null });
+    if (activeCaptureTabId === null) {
         await chrome.offscreen.closeDocument();
     }
 }
@@ -198,9 +226,22 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
 
     if (message.type === "session-ended") {
-        void finishCapture(message).catch((error) => {
-            publishPersistenceError(error);
-        });
+        void finishCapture(message)
+            .then((saved) => sendResponse?.({ saved }))
+            .catch((error) => {
+                publishPersistenceError(error);
+                sendResponse?.({ saved: true });
+            });
+        return true;
+    }
+
+    if (message.type === "meeting-finished") {
+        void finishEarlierMeeting(message.completedTranscript).then((saved) => sendResponse?.({ saved }));
+        return true;
+    }
+
+    if (message.type === "close-offscreen") {
+        void closeOffscreenIfIdle().catch(() => {});
         return undefined;
     }
 
