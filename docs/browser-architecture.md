@@ -47,8 +47,9 @@ extension are accepted, so a web page cannot start a recording.
 
 The answers to `/start`, `/sound`, `/alive` and `/order` say where the recording is:
 recording, ending, working, ready, failed, or gone if the program was started again.
-This is how the extension learns what was clicked in the program. They also carry the
-clock of the program, so that the extension can name moments on it.
+This is how the extension learns what was clicked in the program. While the recording
+runs, they also carry `clock`, the milliseconds since it began, so that the extension
+can name moments on the clock of the program.
 
 - A piece that arrives twice is stored once, and a missing piece is an error, so a
   lost answer neither doubles nor shifts the sound.

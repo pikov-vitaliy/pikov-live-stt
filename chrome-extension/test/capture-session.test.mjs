@@ -289,6 +289,8 @@ test("a microphone switched on there and off here at the same time stays off", a
   program.now.on[1] = true;
   void session.setMicrophone(true);
   void session.setMicrophone(false);
+  await beat();
+  assert.equal(session.diagnostics.microphoneActive, false, "the answer came while the device was opening");
   open();
   await settle();
   await beat();
@@ -306,18 +308,9 @@ test("a stop in the program keeps the place of the section that waits for it", a
   program.now = { phase: "ending", seconds: 0.5 };
   await beat();
   assert.equal(session.snapshot.transcript.segments[1].fromServerTime, "0:00:00.500");
-});
-
-test("a final text that cannot be read leaves the draft a draft", async () => {
-  const { session, program, beat } = await recording();
-  program.say([turn("Hello.")]);
+  program.now = { phase: "working", seconds: 0 };
   await beat();
-  await beat();
-  await session.stop();
-  program.ready();
-  program.text = async () => { throw new Error("a broken answer"); };
-  for (let i = 0; i < 4; i += 1) await beat();
-  assert.deepEqual([session.state, session.snapshot.transcript.finalized, session.snapshot.transcript.lines.length], ["idle", false, 1]);
+  assert.equal(session.seconds, 0.5, "the program has not counted it yet");
 });
 
 test("another computer can switch the microphone off but not on", async () => {

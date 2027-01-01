@@ -5,7 +5,7 @@ Release notes for Pikov LiveSTT for Windows. Starting with 1.4.0, the Chrome ext
 ## 1.4.0 (2027-01-01)
 
 - The Chrome extension now sends the sound of a tab straight to the program. The program saves the recording in your library and returns the final transcript with speaker labels to the side panel. You no longer need Docker, an NVIDIA card or a separate recognition server.
-- The files of the extension come with the program: **Settings** opens their folder. The earlier extension stays in Chrome until you remove it. Save the transcripts you still need first, because they do not move to the new one.
+- The extension is included with the program. To find it, open **Settings** and click **Show the folder** under **Chrome extension**. If you used an earlier version of the extension, save the transcripts you still need before you remove it: they do not move to the new one.
 - Pause or stop the recording in the side panel or in the program. Switch the microphone on or off during the recording.
 - The extension can run in a virtual machine or on a second computer and send the sound to the program on this one. This is off by default and needs a key.
 

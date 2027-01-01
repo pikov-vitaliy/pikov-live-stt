@@ -55,14 +55,15 @@ test("another version, a refusal and a program that is not there are told apart"
 });
 
 test("a broken answer does not count as a stored sound", async () => {
-  const broken = [{ on: undefined }, { on: [true, null] }, { paused: null }, { seconds: -1 }, { clock: undefined }].map((part) => [200, { ...RECORDING, ...part }]);
-  const there = await server(...broken, [200, null], [200, { ready: true }], [200, { ready: true, turns: [null] }], [200, { ready: true, turns: [{ text: "A", start: 1 }] }]);
+  const broken = [{ on: undefined }, { on: [true, null] }, { paused: null }, { seconds: -1 }, { seconds: null }, { seconds: "1" }, { clock: undefined }].map((part) => [200, { ...RECORDING, ...part }]);
+  const there = await server(...broken, [200, null], [200, { ready: true }], [200, { ready: true, turns: [null] }], [200, { ready: true, turns: [{ text: "A", start: 1 }] }], [200, { ready: "true", turns: [] }]);
   const program = new Program({ address: there.address });
   const unclear = (error) => !(error instanceof Refused);
   for (const _ of broken) await assert.rejects(program.sound([{ from: 0, tab: new Int16Array([1]) }], 0), unclear);
   await assert.rejects(program.order({ order: "finish" }), unclear);
   for (let i = 0; i < 3; i += 1) await assert.rejects(program.text(), unclear);
-  assert.equal(there.asked.length, 9);
+  assert.equal((await program.text()).ready, false);
+  assert.equal(there.asked.length, 12);
   await there.close();
 });
 

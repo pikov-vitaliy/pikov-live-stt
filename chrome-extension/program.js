@@ -68,7 +68,7 @@ export class Program {
         const { phase, on, paused, seconds, clock } = state;
         const complete = phase === "recording"
             ? Array.isArray(on) && on.length === 2 && [...on, paused].every((value) => typeof value === "boolean")
-                && seconds >= 0 && Number.isFinite(clock)
+                && Number.isFinite(seconds) && seconds >= 0 && Number.isFinite(clock)
             : ["ending", "working", "ready", "failed", "gone"].includes(phase);
         if (!complete) {
             throw new Error(NOT_RUNNING);
@@ -118,6 +118,6 @@ export class Program {
         if (!Array.isArray(text.turns) || !text.turns.every(whole)) {
             throw new Error(NOT_RUNNING);
         }
-        return text;
+        return { ...text, ready: text.ready === true };
     }
 }

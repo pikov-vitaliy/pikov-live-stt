@@ -251,6 +251,8 @@ export class CaptureSession {
             await input.run(true);
             if (this.microphoneWanted !== this.microphoneActive && withMicrophone !== this.microphoneWanted) {
                 void this.setMicrophone(this.microphoneWanted, { at: this.microphoneAt });
+            } else {
+                this.microphoneClicked = false;
             }
             this.tick();
         } catch (error) {
@@ -478,7 +480,8 @@ export class CaptureSession {
     /** Do what the answer of the program says: the user may have clicked there. */
     follow(state) {
         const ours = this.queue.some((item) => item.order);
-        this.seconds = state.seconds ?? this.seconds;
+        // Right after the end the program may not have counted it yet.
+        this.seconds = Math.max(this.seconds, state.seconds ?? 0);
         switch (state.phase) {
         case "recording":
             this.newestText = state.text;
@@ -491,7 +494,7 @@ export class CaptureSession {
                 } else {
                     void this.resume({ told: true });
                 }
-            } else if (state.on[1] !== this.microphoneThere) {
+            } else if (state.on[1] !== this.microphoneThere && !this.microphoneClicked) {
                 this.microphoneThere = state.on[1];
                 if (state.on[1] === (this.switching ? this.microphoneWanted : this.microphoneActive)) {
                     return;
