@@ -1,0 +1,95 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! Pikov LiveSTT: records meetings and transcribes them on this computer.
+
+mod app;
+mod capture;
+mod meetings;
+mod server;
+mod track;
+
+use app::{App, Res, Settings, data_dir};
+use std::fs::OpenOptions;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::PathBuf;
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoop};
+use tao::window::WindowBuilder;
+use wry::{WebContext, WebViewBuilder};
+
+/// The recognition scripts lie next to the program, or in the source folder
+/// when it is started from there.
+fn engine() -> Res<PathBuf> {
+    let beside = std::env::current_exe()?.with_file_name("engine");
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("engine");
+    [beside, source]
+        .into_iter()
+        .find(|dir| dir.join("transcribe_meeting.py").is_file())
+        .ok_or_else(|| "the engine folder is missing next to the program".into())
+}
+
+fn run() -> Res<()> {
+    let home = data_dir();
+    std::fs::create_dir_all(&home)?;
+    // A second copy would take the recording in progress for a broken one.
+    let _only = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(home.join("running.lock"))
+        .map_err(|_| "Pikov LiveSTT is already running")?;
+    let app = App::new(Settings::load(&home)?, engine()?)?;
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let [flag, port] = arguments.as_slice()
+        && flag == "--no-window"
+    {
+        println!("{}", server::serve(app, port.parse()?)?);
+        loop {
+            std::thread::park();
+        }
+    }
+    let address = server::serve(app.clone(), 0)?;
+    let events = EventLoop::new();
+    let window = WindowBuilder::new()
+        .with_title("Pikov LiveSTT")
+        .with_inner_size(tao::dpi::LogicalSize::new(1120.0, 760.0))
+        .with_min_inner_size(tao::dpi::LogicalSize::new(420.0, 520.0))
+        .build(&events)?;
+    let mut context = WebContext::new(Some(home.join("window")));
+    let page = WebViewBuilder::new_with_web_context(&mut context).with_url(&address).build(&window)?;
+    events.run(move |event, _, flow| {
+        let _keep = &page;
+        *flow = ControlFlow::Wait;
+        if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event {
+            if app.is_recording() {
+                // Closing by accident must not end the recording of a meeting.
+                window.set_minimized(true);
+            } else {
+                *flow = ControlFlow::Exit;
+            }
+        }
+    })
+}
+
+fn main() {
+    if let Err(error) = run() {
+        let text = error.to_string();
+        eprintln!("{text}");
+        message(&text);
+        std::process::exit(1);
+    }
+}
+
+fn message(text: &str) {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MessageBoxW(window: isize, text: *const u16, title: *const u16, kind: u32) -> i32;
+    }
+    if std::env::args().len() > 1 {
+        return;
+    }
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (text, title) = (wide(text), wide("Pikov LiveSTT"));
+    // SAFETY: both strings end with a zero and outlive the call.
+    unsafe { MessageBoxW(0, text.as_ptr(), title.as_ptr(), 0x10) };
+}
