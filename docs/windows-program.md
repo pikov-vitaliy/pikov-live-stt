@@ -1,28 +1,42 @@
 # Record and transcribe meetings on Windows
 
-Pikov LiveSTT for Windows records your computer's audio and your microphone, then creates a transcript with speaker labels and, if you like, the minutes: a summary, decisions and action items. It does not depend on the calling app: Zoom, Teams and calls in a browser all work. Recording and transcription happen on your computer. The internet is needed only once, for the setup.
+Pikov LiveSTT for Windows records your computer's audio and your microphone, shows the text while people speak, then creates a transcript with speaker labels and, if you like, the minutes: a summary, decisions and action items. It does not depend on the calling app: Zoom, Teams and calls in a browser all work. Recording and transcription happen on your computer. The internet is needed only once, for the setup.
 
-To get live text while a browser tab is playing, use the [Chrome extension](browser-transcription.md) instead. Both can be installed side by side.
+If you need only one browser tab, there is also a [Chrome extension](browser-transcription.md). Both can be installed side by side.
 
 ## What you need
 
 | | |
 |---|---|
 | System | Windows 11 |
-| Disk | about 6 GB for the models and Python libraries with an NVIDIA card, 2.5 GB without, plus the build tools from step 1 |
+| Disk | about 6 GB for the models and Python libraries with an NVIDIA card, 2.5 GB without |
 | Graphics card | optional; an NVIDIA card makes telling speakers apart faster |
 | Language | Russian out of the box; [other languages](#another-language) need a different model |
 
 ## Install
 
-Open **Terminal** from the Start menu.
+You need [Node.js](https://nodejs.org/) 20 or later. Open **Terminal** from the Start menu and run:
+
+```powershell
+npx pikov-live-stt
+```
+
+If PowerShell answers that running scripts is disabled, type `npx.cmd` instead of `npx`.
+
+The command
+
+1. puts the program into `%LOCALAPPDATA%\Programs\Pikov LiveSTT`, with shortcuts on the desktop and in the Start menu;
+2. says what transcription still needs and how much would be downloaded, and asks before it downloads. If Python or ffmpeg is missing, winget installs it;
+3. starts the program.
+
+If the connection drops, run the same command again and it continues. `npx pikov-live-stt check` tells what is installed and what is missing.
+
+### Build it yourself
 
 1. Install the tools. Skip the ones you have.
 
    ```powershell
    winget install Git.Git
-   winget install Gyan.FFmpeg
-   winget install Python.Python.3.13
    winget install Rustlang.Rustup
    winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
    ```
@@ -37,19 +51,14 @@ Open **Terminal** from the Start menu.
    cargo build --release
    ```
 
-3. See what is missing. This step changes nothing.
+3. See what is missing, then install it. The first command changes nothing.
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\setup.ps1
-   ```
-
-4. Install the missing parts. The script says how much each of them downloads. If the connection drops, start it again and it continues.
-
-   ```powershell
    powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Download
    ```
 
-5. Start the program.
+4. Start the program.
 
    ```powershell
    .\target\release\pikov-live-stt.exe
@@ -63,8 +72,18 @@ The program records the default playback and communications devices of Windows, 
 
 1. Play any video with speech, or better, start a test call in the app you use for meetings.
 2. Press **Record** and say a few sentences yourself. Both level meters, **Computer sound** and **Microphone**, should move. Press **Stop** after half a minute.
-3. The text appears by itself. Your lines are marked **Me**; the voices from the video are numbered, and a click on a number gives it a name.
+3. The text appears while people speak, a few seconds behind them. After **Stop** the whole recording is transcribed once more, and the final text replaces the live one. Your lines are marked **Me**; the voices from the video are numbered, and a click on a number gives it a name.
 
+## Read along during the meeting
+
+The **Transcript** tab shows who says what while the recording goes on.
+
+- Words in italics may still change. The other lines rarely change: a speaker number may be corrected a little later, or a line may turn out to be your microphone hearing the loudspeakers.
+- **Copy** next to a line copies that line, **Copy all** the whole conversation so far.
+- Scroll up to read, and the text stops following the speech. Scroll back to the end, and it follows again.
+- The **Notes** tab works during the recording as well.
+
+The live text is a draft, and the recording does not depend on it. It keeps the processor busy; if the computer is too slow for it, set `live` to `false` in `settings.json`. With Whisper models an NVIDIA card is recommended: on the processor the text can fall far behind.
 
 ## Minutes
 
@@ -113,6 +132,18 @@ To have the minutes created after every meeting, set `minutes_at_once` to `true`
 
 One hour takes about 250 MB, almost all of it sound.
 
+### Let an assistant or a script read the meetings
+
+This writes the transcripts and minutes of all meetings since a day as Markdown files. The program may stay open, even while it records.
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Pikov LiveSTT\pikov-live-stt.exe" --export C:\Notes\meetings 2027-01-31 | Out-Host
+```
+
+- Each meeting gets `<id>.md` with the title, notes and transcript, and `<id>-minutes.md` if it has minutes. The id begins with the date and never changes. Running the command again writes the files anew, so keep nothing of your own in them.
+- The command prints one JSON line per meeting: id, title, start, length, state and files. A meeting without text yet is listed with no files. One that could not be read has `problem`, and the exit code is 1.
+- Without the day it writes all meetings. The trash is left out.
+
 ## Another language
 
 The default model knows Russian. For other languages use Whisper, preferably with an NVIDIA card:
@@ -150,15 +181,17 @@ All settings are described in the [program's README](../desktop/README.md).
 
 | What you see | What to do |
 |---|---|
-| The meeting says that recognition failed | The audio is still there. Run steps 3 and 4 of the installation again and restart the program. Then open the meeting and press **Transcribe**, or **Transcribe again** if it already has a text |
+| The meeting says that recognition failed | The audio is still there. Close the program and run the installation again: it finds what is missing. Then open the meeting and press **Transcribe**, or **Transcribe again** if it already has a text |
 | "No speech was found" | Listen to the recording in the meeting. If it is silent, check that the call plays through the default device of Windows and that the right microphone is selected |
-| All lines say "Unknown speaker" | The part that tells speakers apart did not work. Run `setup.ps1`: it checks that part too |
+| All lines say "Unknown speaker" | The part that tells speakers apart did not work. Run `npx pikov-live-stt check`: it checks that part too |
 | "Pikov LiveSTT is already running" | The window may be minimised. It stays open while it records |
 | "The minutes were not created" | The reason is next to it. Most often Ollama or its model is missing: see [Minutes](#minutes). The transcript is not affected |
 | A warning that a track ended early | The track is shorter than the meeting: a device was disconnected, or the disk was full. Listen to the recording to see where it ends, and read the other warnings of the meeting |
 
 ## Update and remove
 
-To update, close the program, then run `git pull` and `cargo build --release` in the `desktop` folder. If you keep the program in another folder, copy both `pikov-live-stt.exe` and the `engine` folder there again. Meetings and settings stay as they are.
+To update, close the program and run `npx pikov-live-stt@latest`. Meetings and settings stay as they are.
 
-To remove it, delete the program folder and `%LOCALAPPDATA%\Pikov LiveSTT`. The second folder also holds your meetings: copy `meetings` first if you need them.
+To remove it, run `npx pikov-live-stt uninstall`. The program and its shortcuts go; the meetings, the settings and the downloaded models stay in `%LOCALAPPDATA%\Pikov LiveSTT`. Delete that folder as well if you do not need them.
+
+If you built it yourself: run `git pull` and `cargo build --release` to update. To remove it, delete the program folder and `%LOCALAPPDATA%\Pikov LiveSTT`. The second folder also holds your meetings: copy `meetings` first if you need them.

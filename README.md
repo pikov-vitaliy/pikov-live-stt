@@ -14,6 +14,7 @@ acceptance test.
 
 > Start here: [Record and transcribe meetings on Windows](docs/windows-program.md)
 > sets up the program that records calls from any app and keeps a library of transcripts.
+> One command installs it: `npx pikov-live-stt`.
 >
 > See [Transcribe a browser tab on Windows](docs/browser-transcription.md) for
 > instructions on capturing live audio and exporting the full transcript as
@@ -32,7 +33,7 @@ acceptance test.
 | | Windows program [`desktop`](desktop/README.md) | Browser extension [`chrome-extension`](chrome-extension) |
 |---|---|---|
 | Hears | everything the computer plays, desktop call clients included, and the microphone | one browser tab and, if allowed, the microphone |
-| Text | after the meeting, with speakers told apart | live |
+| Text | live, with speakers told apart; after the meeting a more accurate transcript and, if you like, the minutes | live |
 | Needs | no server and no graphics card for Russian | the Docker server below and an NVIDIA card |
 | Audio | kept until you delete it | not kept |
 

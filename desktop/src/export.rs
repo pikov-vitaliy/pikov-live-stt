@@ -1,9 +1,11 @@
 //! Meetings as files for other programs: Markdown, plain text, Word, subtitles.
 
 use crate::app::Res;
-use crate::meetings::{LISTEN, Meeting, Store, Transcript, Turn, clock, default_name};
+use crate::meetings::{LISTEN, Meeting, State, Store, Transcript, Turn, clock, default_name, write_whole};
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::{Cursor, Write};
+use std::path::Path;
 use zip::write::SimpleFileOptions;
 
 /// A file name and its contents.
@@ -269,6 +271,55 @@ pub fn export(store: &Store, ids: &[String], format: &str, russian: bool) -> Res
     Ok(("Meetings.zip".into(), zipped(files)?))
 }
 
+/// Writes the transcript of every meeting since that day (YYYYMMDD), and its minutes, as
+/// Markdown named after the meeting's id. Returns a line for each meeting, also
+/// for those that have no text yet.
+pub fn files_for_reading(store: &Store, folder: &Path, since: &str, russian: bool) -> Res<Vec<Value>> {
+    std::fs::create_dir_all(folder)?;
+    let write = |meeting: &Meeting| -> Res<Value> {
+        let mut files = vec![];
+        for (format, ending) in [("md", ""), ("minutes.md", "-minutes")] {
+            let there = if ending.is_empty() { meeting.has_text } else { store.minutes(&meeting.id)?.is_some() };
+            if there {
+                let text = one(store, &meeting.id, format, russian)?.1;
+                let name = format!("{}{ending}.md", meeting.id);
+                write_whole(&folder.join(&name), &text)?;
+                files.push(name);
+            }
+        }
+        Ok(files.into())
+    };
+    let mut lines = vec![];
+    for meeting in store.list()?.into_iter().rev() {
+        // It may have been changed while the ones before it were written.
+        let meeting = match store.load(&meeting.id) {
+            Ok(meeting) => meeting,
+            Err(_) if !store.dir(&meeting.id)?.try_exists().unwrap_or(true) => continue,
+            Err(error) => Meeting { damaged: true, note: error.to_string(), ..meeting },
+        };
+        // A meeting that cannot be read has nothing but its id, which begins with the day.
+        if !meeting.deleted.is_empty() || meeting.id.as_str() < since {
+            continue;
+        }
+        let mut line = json!({"id": meeting.id, "title": meeting.title, "started": meeting.started,
+            "seconds": meeting.seconds, "state": meeting.state, "folder": meeting.folder});
+        if !meeting.has_text && !meeting.notes.is_empty() {
+            line["notes"] = meeting.notes.as_str().into();
+        }
+        let files = match meeting.state {
+            _ if meeting.damaged => Err(meeting.note.clone().into()),
+            State::Done if !meeting.has_text => Err("its transcript is missing".into()),
+            _ => write(&meeting),
+        };
+        match files {
+            Ok(files) => line["files"] = files,
+            Err(error) => line["problem"] = error.to_string().into(),
+        }
+        lines.push(line);
+    }
+    Ok(lines)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,6 +381,33 @@ mod tests {
             assert!(found.contains(part), "{part}");
         }
         assert!(text(&store, &id, "md", true).contains("**Говорящий 2**"));
+    }
+
+    #[test]
+    fn every_meeting_since_a_day_is_written_or_named() {
+        let store = store("reading");
+        let old = store.root().join("20260101-100000");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("meeting.json"), "{").unwrap();
+        let (whole, trashed) = (add(&store, "Weekly"), add(&store, "Gone"));
+        store.update(&trashed, |meeting| meeting.deleted = "now".into()).unwrap();
+        let silent = store.create("No text").unwrap().id;
+        store.write_notes(&silent, "", "call Anna").unwrap();
+        let folder = store.root().join("files");
+        let lines = files_for_reading(&store, &folder, "20260102", false).unwrap();
+        assert_eq!(lines.len(), 2);
+        assert_eq!((&lines[0]["id"], &lines[0]["files"]), (&json!(whole), &json!([format!("{whole}.md")])));
+        assert_eq!(
+            (&lines[1]["id"], &lines[1]["files"], &lines[1]["notes"]),
+            (&json!(silent), &json!([]), &json!("call Anna"))
+        );
+        assert!(std::fs::read_to_string(folder.join(format!("{whole}.md"))).unwrap().starts_with("# Weekly\n"));
+        let all = files_for_reading(&store, &folder, "", false).unwrap();
+        assert_eq!((all.len(), &all[0]["id"]), (3, &json!("20260101-100000")));
+        assert!(all[0]["problem"].is_string() && all[0]["files"].is_null());
+        store.update(&silent, |meeting| meeting.state = State::Done).unwrap();
+        let lost = files_for_reading(&store, &folder, "20260102", false).unwrap();
+        assert_eq!(lost[1]["problem"], "its transcript is missing");
     }
 
     #[test]

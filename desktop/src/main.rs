@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::platform::windows::IconExtWindows;
 use tao::window::WindowBuilder;
 use wry::{WebContext, WebViewBuilder};
 
@@ -31,7 +32,36 @@ fn engine() -> Res<PathBuf> {
         .ok_or_else(|| "the engine folder is missing next to the program".into())
 }
 
+/// For scripts and assistants that read the meetings: Markdown files in a folder
+/// of their choice. Only reads, so the program may be open and recording.
+fn export_all(folder: &str, since: &str) -> Res<()> {
+    let since = match chrono::NaiveDate::parse_from_str(since, "%Y-%m-%d") {
+        Ok(day) => day.format("%Y%m%d").to_string(),
+        Err(_) if since.is_empty() => String::new(),
+        Err(_) => return Err(format!("{since} is not a date like 2027-01-31").into()),
+    };
+    let settings = Settings::load(&data_dir())?;
+    if !settings.meetings.is_dir() {
+        return Err(format!("there is no folder {}", settings.meetings.display()).into());
+    }
+    let store = meetings::Store::open(settings.meetings)?;
+    let mut failed = 0;
+    for line in export::files_for_reading(&store, folder.as_ref(), &since, settings.language == "ru")? {
+        failed += line["problem"].is_string() as u32;
+        println!("{line}");
+    }
+    if failed > 0 { Err(format!("{failed} meetings could not be read").into()) } else { Ok(()) }
+}
+
 fn run() -> Res<()> {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    match arguments.as_slice() {
+        ["--export", folder] => return export_all(folder, ""),
+        ["--export", folder, since] => return export_all(folder, since),
+        ["--export", ..] => return Err("use: pikov-live-stt.exe --export FOLDER [2027-01-31]".into()),
+        _ => {}
+    }
     let home = data_dir();
     std::fs::create_dir_all(&home)?;
     // A second copy would take the recording in progress for a broken one.
@@ -43,9 +73,8 @@ fn run() -> Res<()> {
         .open(home.join("running.lock"))
         .map_err(|_| "Pikov LiveSTT is already running")?;
     let app = App::new(Settings::load(&home)?, engine()?)?;
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
     if let [flag, port] = arguments.as_slice()
-        && flag == "--no-window"
+        && *flag == "--no-window"
     {
         println!("{}", server::serve(app, port.parse()?)?);
         loop {
@@ -57,6 +86,8 @@ fn run() -> Res<()> {
     let saved = events.create_proxy();
     let window = WindowBuilder::new()
         .with_title("Pikov LiveSTT")
+        // The number build.rs gives to the icon.
+        .with_window_icon(tao::window::Icon::from_resource(1, None).ok())
         .with_inner_size(tao::dpi::LogicalSize::new(1120.0, 760.0))
         .with_min_inner_size(tao::dpi::LogicalSize::new(420.0, 520.0))
         .build(&events)?;
