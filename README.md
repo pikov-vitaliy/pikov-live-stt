@@ -1,6 +1,8 @@
 <!-- Modified in 2026 by Vitaly Pikov for Pikov LiveSTT; based on WhisperLiveKit. -->
 # Pikov LiveSTT
 
+![Pikov LiveSTT: a record player, a tape recorder and a cat in headphones typing what it hears](docs/cover.png)
+
 **Local-first live transcription of Chromium browser tabs, based on
 [WhisperLiveKit](https://github.com/QuentinFuxa/WhisperLiveKit). Russian-first,
 Docker Desktop and NVIDIA GPU ready.**

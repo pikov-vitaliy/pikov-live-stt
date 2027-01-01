@@ -5,36 +5,41 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pikov LiveSTT</title>
 <style>
-:root{--bg:#f4f5f1;--panel:#fff;--ink:#1d2421;--soft:#5d6964;--line:#d9ded8;--accent:#0c6b58;--accent-ink:#fff;--rec:#b3261e;--rec-ink:#fff;--pick:#e3efe9;--s1:#0c6b58;--s2:#8a4b08;--s3:#5b3f9e;--s4:#9b2457;--s5:#1f5f99;--s6:#58641a;color-scheme:light}
-:root[data-theme=dark]{--bg:#131816;--panel:#1b2220;--ink:#e6ebe7;--soft:#9daaa4;--line:#323c38;--accent:#6fd0b6;--accent-ink:#08231c;--rec:#ff8d83;--rec-ink:#35090a;--pick:#24332d;--s1:#6fd0b6;--s2:#f0b36b;--s3:#bda7f5;--s4:#f39bbd;--s5:#8fc1f0;--s6:#c3d070;color-scheme:dark}
+:root{--bg:#fffdf7;--panel:#faf5e9;--side:#f3ecdc;--ink:#1d302d;--brand:#163b39;--soft:#635e53;--line:#d9d3c4;--accent:#116358;--accent-ink:#fff9e9;--rec:#a2321a;--stop:#be3d25;--stop-ink:#fff;--edge:#872918;--pick:#d9eae0;--s1:#09675b;--s2:#99431a;--s3:#305881;--s4:#9b3041;--s5:#5d5a12;--s6:#6a3f7d;--art:min(15.91vw,26vh,300px);color-scheme:light}
+:root[data-theme=dark]{--bg:#192826;--panel:#172321;--side:#101c1b;--ink:#f7ecd5;--brand:#ffe4ae;--soft:#c2b9a7;--line:#3a4943;--accent:#89dabe;--accent-ink:#142b26;--rec:#ffa389;--stop:#c03c20;--stop-ink:#fff;--edge:#832914;--pick:#27453e;--s1:#83e1c4;--s2:#ffbc83;--s3:#9fd0fa;--s4:#ffafba;--s5:#d6d27a;--s6:#d9b3ee;color-scheme:dark}
 *{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;height:100vh;display:grid;grid-template:auto 1fr/320px 1fr;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+body{margin:0;height:100vh;display:grid;grid-template:auto var(--art) 1fr/300px 1fr;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
 button,input{font:inherit;color:inherit}
 button{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:7px 13px;cursor:pointer}
 button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 header{grid-column:1/-1;display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--line)}
-#record{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:600;padding:10px 20px}
-#record.on{background:var(--rec);color:var(--rec-ink)}
+#record{background:var(--stop);color:var(--stop-ink);border:0;font-weight:600;font-size:16px;padding:10px 21px;border-radius:9px;box-shadow:0 3px var(--edge),inset 0 1px #fff4}
+#record:active{transform:translateY(2px);box-shadow:0 1px var(--edge)}
+#brand{color:var(--brand);line-height:0;width:268px}#brand svg{width:200px;height:auto}@media(max-width:1250px){#brand{width:auto}}
+#room{grid-column:1/-1;overflow:hidden;background:#693a27;border-bottom:1px solid #351f17}#room svg{height:var(--art)}
 #clock{font:600 22px/1 Consolas,monospace;min-width:5.2em}
 .meter{display:grid;gap:3px;font-size:12px;color:var(--soft);width:150px}
-.meter i{display:block;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
-.meter b{display:block;height:100%;width:0;background:var(--accent);transition:width .15s}
+.meter i{display:block;height:10px;background:var(--line);mask:repeating-linear-gradient(90deg,#000 0 6px,#0000 6px 8px)}
+.meter b{display:block;height:100%;width:0;background:linear-gradient(90deg,#21826c 0 109px,#d19329 109px 132px,#d53e20 132px);transition:width .15s}
 .meter.bad{color:var(--rec)}
 header .gap{flex:1}.plain{border-color:transparent;background:none}
 label.check{display:flex;gap:6px;align-items:center}
 #title{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px 11px;width:230px}
 nav{overflow:auto;border-right:1px solid var(--line);padding:10px}
 nav button{display:block;width:100%;text-align:left;border-color:transparent;background:none;padding:10px 12px;margin-bottom:2px}
-nav button[aria-current=true]{background:var(--pick)}
+nav .item{position:relative}nav .item button{display:grid;grid-template-columns:34px minmax(0,1fr);column-gap:11px;align-items:center}nav .tape{width:34px;height:23px;grid-row:1/3}
+nav button[aria-current=true]{background:var(--pick);box-shadow:inset 3px 0 var(--accent)}
 nav strong{display:block;font-weight:600;overflow-wrap:anywhere}nav small,.soft{color:var(--soft);font-size:13px}
 main{overflow:auto;padding:22px 30px 60px}
-main>*{max-width:820px}
-h1{font-size:25px;line-height:1.25;margin:0 0 4px;overflow-wrap:anywhere}
+main>*{max-width:900px}
+h1,#minutes h2,#form h2{font-family:Georgia,"Times New Roman",serif;font-variant-numeric:lining-nums}h1{font-size:28px;letter-spacing:-.4px;line-height:1.25;margin:0 0 4px;overflow-wrap:anywhere}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
 audio{width:100%;margin:6px 0 12px}
 .note{border-left:3px solid var(--rec);padding:6px 12px;background:var(--panel)}
-.turn{display:grid;grid-template-columns:150px 1fr;gap:4px 18px;padding:10px 0;border-top:1px solid var(--line)}
+.turn{display:grid;grid-template-columns:190px 1fr;gap:4px 18px;padding:13px 0;border-top:1px solid var(--line)}
+.turn p{font-size:16px}.turn.heard{background:var(--pick);box-shadow:-10px 0 var(--pick),10px 0 var(--pick)}
+.by{display:grid;grid-template-columns:36px minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:11px;align-content:start;align-items:start;justify-items:start}.face{width:36px;height:36px;grid-row:1/3;border-radius:50%}.face.nobody{border:2px dashed var(--line)}
 .turn p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .who:disabled{opacity:1}.who{border:0;background:none;padding:0;text-align:left;font-weight:600;overflow-wrap:anywhere}
 .at{border:0;background:none;padding:0;color:var(--soft);font:13px Consolas,monospace}
@@ -44,25 +49,38 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);c
 dialog::backdrop{background:#0008}dialog:has(textarea:not([hidden])){max-width:760px;width:90vw}dialog input,dialog textarea{width:100%;padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);margin-top:10px}
 #ask-text{white-space:pre-wrap;overflow-wrap:anywhere}dialog .row{justify-content:flex-end;margin-bottom:0}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:8px;max-width:90vw}
-aside{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}aside>*{margin:10px 10px 0}aside nav{flex:1;border:0;padding:0;margin-bottom:0}
+aside{background:var(--side);display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}aside>*{margin:10px 10px 0}aside nav{flex:1;border:0;padding:0;margin-bottom:0}
 aside input[type=search],select,textarea{border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);padding:8px 11px;font:inherit}select{flex:1;min-width:0}textarea{width:100%;resize:vertical;display:block}
 .pick{display:flex;gap:4px}.pick .plain{padding:7px 8px}aside footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:8px 12px;border-top:1px solid var(--line);font-size:13px;color:var(--soft)}
-nav h2{font-size:12px;font-weight:600;color:var(--soft);margin:14px 12px 4px}nav h2:first-child{margin-top:4px}nav .item{display:flex;align-items:start}nav .item input{margin:15px 2px 0 6px;accent-color:var(--accent)}nav .item button{flex:1;min-width:0;overflow-wrap:anywhere}
+nav h2{font-size:11.5px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--soft);margin:14px 12px 4px}nav h2:first-child{margin-top:4px}nav .item button{overflow-wrap:anywhere}
+/* The box takes the place of the cassette under the mouse, from the keyboard and while something is chosen. */
+nav .item input{position:absolute;left:21px;top:calc(50% - 8px);width:16px;height:16px;margin:0;z-index:1;opacity:0;accent-color:var(--accent)}nav .item:hover input,nav.choosing .item input,nav .item input:focus-visible{opacity:1}nav .item:hover .tape,nav.choosing .tape,nav .item:has(input:focus-visible) .tape{visibility:hidden}@media(hover:none){nav .item input{left:auto;right:8px;opacity:1}nav .item .tape{visibility:visible!important}}
 nav .place{display:block;font-size:13px;color:var(--soft);padding:4px 12px 4px 34px}mark{background:var(--pick);color:inherit;font-weight:600;border-radius:3px}
 #bulk{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;border:1px solid var(--accent);border-radius:8px;font-size:13px}#bulk button,#bulk select{padding:4px 9px;flex:0 0 auto}#bulk span{flex-basis:100%}
-#notes-box{margin:18px 0}#notes-box label{display:block;font-weight:600;margin-bottom:4px}#notes-state{color:var(--soft)}.turn .tools{display:flex;gap:2px;opacity:0;margin-top:2px}.turn:hover .tools,.turn:focus-within .tools{opacity:1}.turn .tools button{border:0;background:none;padding:2px 6px;font-size:13px;color:var(--soft)}.turn .tools button:hover{color:var(--accent)}
-.turn.hit{background:var(--pick);border-radius:8px}.turn p{white-space:pre-wrap;overflow-wrap:anywhere}.row select{flex:0 1 auto}@media(hover:none){.turn .tools{opacity:1}}
-@media(max-width:760px){body{grid-template:auto auto 1fr/1fr;height:auto;min-height:100vh}aside{border:0;border-bottom:1px solid var(--line);max-height:50vh}main{padding:18px 16px 60px}.turn{grid-template-columns:1fr}}
+#notes-box{margin:18px 0}#notes-box label{display:block;font-weight:600;margin-bottom:4px}#notes-state{color:var(--soft)}.turn{position:relative}.turn .tools{display:flex;gap:2px;opacity:0;position:absolute;right:0;bottom:-13px;z-index:1;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:1px 4px}.turn:hover .tools,.turn:focus-within .tools{opacity:1}.turn .tools button{border:0;background:none;padding:2px 6px;font-size:13px;color:var(--soft)}.turn .tools button:hover{color:var(--accent)}
+.turn.hit{background:var(--pick);border-radius:8px}.turn p{white-space:pre-wrap;overflow-wrap:anywhere}.row select{flex:0 1 auto}@media(hover:none){.turn .tools{opacity:1;position:static;border:0;background:none;padding:0;margin-top:2px}}
+@media(max-width:1000px){body{grid-template-columns:240px 1fr}header{gap:9px;padding:10px 12px}#brand svg{width:150px}#title{width:150px}.meter{width:110px}#import,#lang{padding-inline:8px}.turn{grid-template-columns:150px 1fr}.cassette{display:none}}
+@media(max-width:760px){#brand{width:auto}body{grid-template:auto var(--art) auto 1fr/1fr;height:auto;min-height:100vh}aside{border:0;border-bottom:1px solid var(--line);max-height:50vh}main{padding:18px 16px 60px}.turn{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:18px 0 14px}.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--soft);font-weight:600}.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--accent)}
 #minutes h2{font-size:17px;margin:22px 0 6px}#minutes p{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}#minutes ol{margin:0;padding-left:24px}#minutes li{margin:4px 0;overflow-wrap:anywhere}#minutes .at{margin-left:8px}
 #minutes .wide{overflow-x:auto}#minutes table{border-collapse:collapse;width:100%}#minutes th{text-align:left;color:var(--soft);font-size:13px;font-weight:600}#minutes th,#minutes td{border-bottom:1px solid var(--line);padding:7px 12px 7px 0;vertical-align:top;overflow-wrap:anywhere}#minutes td+td{overflow-wrap:break-word}
 #form{max-width:900px!important;width:94vw;max-height:92vh;overflow:auto}#form h2{font-size:16px;margin:18px 0 0}#form .line{display:flex;gap:8px;align-items:start}#form .line>*{margin-top:8px}#form .line .name{flex:0 0 170px}#form .line button{flex:none}#form .bar{position:sticky;bottom:-22px;background:var(--panel);margin:14px 0 -22px;padding:12px 0 22px;display:flex;justify-content:flex-end;gap:8px}@media(max-width:640px){#form .line{flex-wrap:wrap}#form .line .name{flex:1 1 40%}}
 #live .turn p.soon{color:var(--soft);font-style:italic}#live .listening{color:var(--soft);font-style:italic;text-align:center;padding:24px 0}#live>:first-child{position:sticky;top:-22px;background:var(--bg);z-index:1}#live .bar{background:var(--bg);z-index:1;padding:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#live .turn p.soon::after{content:"";display:inline-block;width:2px;height:1em;background:var(--rec);vertical-align:-2px;margin-left:4px}
+.cassette{float:right;width:176px;margin:2px 0 12px 26px}.cassette svg{display:block;width:100%;height:auto}.cassette text{font:13px "Segoe Print","Comic Sans MS",cursive;fill:#31405f}
+.cassette [class*=st-hub]{transform-box:fill-box;transform-origin:center}.cassette.turning [class*=st-hub]{animation:turning 4s steps(32) infinite}@keyframes turning{to{transform:rotate(-360deg)}}@media(prefers-reduced-motion:reduce){.cassette [class*=st-hub]{animation:none!important}}
+.blank{text-align:center;padding:5vh 20px;color:var(--soft)}.blank svg{width:min(330px,70%);height:auto}.blank p{max-width:46ch;margin:18px auto;font-size:16px}
+<!--studio/scene.css-->
 </style>
 </head>
 <body>
+<!--studio/portraits.svg-->
+<!--studio/cassettes.svg-->
+<template id="tape"><!--studio/tape.svg--></template>
+<template id="turntable"><!--studio/turntable.svg--></template>
 <header>
+<span id="brand"><!--studio/logo.svg--></span>
 <button id="record" type="button"></button>
 <input id="title" maxlength="200">
 <label class="check" id="mic-label"><input id="mic" type="checkbox" checked><span data-t="mic"></span></label>
@@ -75,6 +93,7 @@ nav .place{display:block;font-size:13px;color:var(--soft);padding:4px 12px 4px 3
 <button id="lang" class="plain" type="button"></button>
 <button id="theme" class="plain" type="button"></button>
 </header>
+<div id="room"><!--studio/scene.svg--></div>
 <aside>
 <input id="find" type="search" maxlength="200">
 <div class="pick"><select id="folder"></select><button id="folder-more" class="plain" type="button" data-t="renameFolder"></button></div>
@@ -86,6 +105,9 @@ nav .place{display:block;font-size:13px;color:var(--soft);padding:4px 12px 4px 3
 <dialog id="ask"><form method="dialog"><div id="ask-text"></div><input id="ask-input" maxlength="200" list="folders"><textarea id="ask-text-input" rows="8" maxlength="100000"></textarea><datalist id="folders"></datalist><div class="row"><button value="no" data-t="cancel"></button><button value="yes" id="ask-yes"></button></div></form></dialog>
 <dialog id="form"><div id="form-body"></div><p id="form-why" class="note" role="alert" hidden></p><datalist id="people"></datalist><div class="bar"><button id="form-no" type="button" data-t="cancel"></button><button id="form-yes" type="button" data-t="ok"></button></div></dialog>
 <div id="toast" role="status" hidden></div>
+<script>
+<!--studio/scene.js-->
+</script>
 <script>
 'use strict';
 const T={en:{record:'Record',stop:'Stop',title:'Meeting title',mic:'My microphone',import:'Open a recording',system:'Computer sound',microphone:'Microphone',cancel:'Cancel',
@@ -100,7 +122,7 @@ nothing:'Nothing found.',noneHere:'Nothing here.',more:'more',unread:'Could not 
 md:'Markdown (.md)',txt:'Text (.txt)',docx:'Word (.docx)',srt:'Subtitles (.srt)',ogg:'Sound (.ogg)','minutes.docx':'Word (.docx)','minutes.md':'Markdown (.md)','minutes.txt':'Text (.txt)',
 makingMinutes:'Creating the minutes',them:'Others',listening:'Listening…',liveNote:'Live text, a draft. After you press Stop, the whole recording is transcribed again, more accurately.',liveDraft:'This is the live draft. The final text is being prepared.',liveOnly:'This is the live draft.',noVoices:'The speakers are not told apart:',noLive:'There is no live text:',recordingOn:'The recording goes on, the text appears after you press Stop.',copyAll:'Copy all',copyTurn:'Copy',copyMinutes:'Copy minutes',saveMinutes:'Save minutes as…',saveText:'Save transcript as…',transcript:'Transcript',minutes:'Minutes',drawUp:'Create minutes',drawAgain:'Create again',aboutMinutes:'A summary, decisions, action items and open questions, drawn up from the transcript by a language model on this computer. Check them: a model can miss things or get them wrong.',
 noMinutes:'The minutes were not created.',outdated:'The transcript was changed after these minutes were created.',askMinutes:'These minutes have corrections. Create new ones? The corrected ones stay among the earlier ones.',earlierMinutes:'Earlier minutes…',backMinutes:'Earlier minutes are back. The ones you had are in the same list.',
-summary:'Summary',decisions:'Decisions',tasks:'Action items',questions:'Open questions',task:'Task',owner:'Owner',due:'Due',add:'Add',nothingDecided:'No decisions, action items or open questions were found.',formOpen:'Save or cancel your changes to the minutes first.',asMade:'as created'},
+summary:'Summary',decisions:'Decisions',tasks:'Action items',questions:'Open questions',task:'Task',owner:'Owner',due:'Due',add:'Add',nothingDecided:'No decisions, action items or open questions were found.',formOpen:'Save or cancel your changes to the minutes first.',asMade:'as created',standby:'STANDBY',onAir:'RECORDING',typing:'TRANSCRIBING',typingMinutes:'MINUTES',ready:'READY',playing:'PLAYING',broken:'FAILED',computerLabel:'COMPUTER',micLabel:'MIC'},
 ru:{record:'Записать',stop:'Остановить',title:'Название встречи',mic:'Мой микрофон',import:'Открыть запись',system:'Звук компьютера',microphone:'Микрофон',cancel:'Отмена',
 empty:'Встреч пока нет. Нажмите «Записать» перед разговором: звук компьютера и ваш микрофон сохранятся на этом компьютере, а после остановки превратятся в текст.',pick:'Выберите встречу слева.',
 importing:'Копируется',recording:'Идёт запись',recorded:'Без текста',queued:'В очереди',processing:'Распознаётся',done:'Готово',failed:'Не получилось',again:'Распознать заново',make:'Распознать',rename:'Переименовать',copy:'Скопировать текст',saveAs:'Сохранить как…',
@@ -113,7 +135,7 @@ nothing:'Ничего не найдено.',noneHere:'Здесь пусто.',mo
 md:'Markdown (.md)',txt:'Текст (.txt)',docx:'Word (.docx)',srt:'Субтитры (.srt)',ogg:'Звук (.ogg)','minutes.docx':'Word (.docx)','minutes.md':'Markdown (.md)','minutes.txt':'Текст (.txt)',
 makingMinutes:'Составляется протокол',them:'Собеседники',listening:'Слушаю…',liveNote:'Живой текст, черновик. После остановки вся запись распознаётся заново, точнее.',liveDraft:'Это живой черновик. Готовится чистовой текст.',liveOnly:'Это живой черновик.',noVoices:'Говорящие не различаются:',noLive:'Живого текста нет:',recordingOn:'Запись продолжается, текст появится после остановки.',copyAll:'Скопировать всё',copyTurn:'Копировать',copyMinutes:'Скопировать протокол',saveMinutes:'Сохранить протокол как…',saveText:'Сохранить текст как…',transcript:'Текст',minutes:'Протокол',drawUp:'Составить протокол',drawAgain:'Составить заново',aboutMinutes:'Краткое содержание, решения, задачи и открытые вопросы. Их составляет по тексту языковая модель на этом компьютере. Проверьте результат: модель может что-то пропустить или понять неверно.',
 noMinutes:'Протокол не составлен.',outdated:'После составления протокола текст изменился.',askMinutes:'В протоколе есть правки. Составить заново? Правленый протокол останется среди прежних.',earlierMinutes:'Прежние протоколы…',backMinutes:'Прежний протокол возвращён. Тот, что был, остался в этом же списке.',
-summary:'Краткое содержание',decisions:'Решения',tasks:'Задачи',questions:'Открытые вопросы',task:'Что сделать',owner:'Кто',due:'Срок',add:'Добавить',nothingDecided:'Решений, задач и открытых вопросов не найдено.',formOpen:'Сначала сохраните или отмените правки протокола.',asMade:'как составлен'}};
+summary:'Краткое содержание',decisions:'Решения',tasks:'Задачи',questions:'Открытые вопросы',task:'Что сделать',owner:'Кто',due:'Срок',add:'Добавить',nothingDecided:'Решений, задач и открытых вопросов не найдено.',formOpen:'Сначала сохраните или отмените правки протокола.',asMade:'как составлен',standby:'ОЖИДАНИЕ',onAir:'ИДЁТ ЗАПИСЬ',typing:'РАСПОЗНАЮ',typingMinutes:'ПРОТОКОЛ',ready:'ГОТОВО',playing:'СЛУШАЕМ',broken:'ОШИБКА',computerLabel:'КОМПЬЮТЕР',micLabel:'МИКРОФОН'}};
 const $=id=>document.getElementById(id),secret=location.hash.slice(1);
 const keep=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch{return null}};
 let lang=keep('lang')==='ru'?'ru':'en',status={recording:null,working:null,waiting:[],revision:0},library={revision:-1,meetings:[]},open=null,shown='',listed='',headed='';
@@ -160,12 +182,12 @@ function drawList(){for(const id of marked)if(!library.meetings.some(m=>m.id===i
   for(const m of list){const d=day(m);if(d!==group){group=d;rows.push(el('h2',d))}
     const row=el('div',null,{className:'item'}),box=el('input',null,{type:'checkbox',checked:marked.has(m.id)}),b=el('button',null,{type:'button'});for(const e of [box,b])e.dataset.id=m.id;box.dataset.kind='box';b.dataset.kind='open';
     box.setAttribute('aria-label',m.title);box.onchange=()=>{box.checked?marked.add(m.id):marked.delete(m.id);draw()};b.setAttribute('aria-current',m.id===open);
-    b.append(highlight(m.title,el('strong')),el('small',[new Date(m.started).toLocaleString(lang,{dateStyle:'medium',timeStyle:'short'}),m.seconds?hms(m.seconds):'',stateText(m),folder==='all'?m.folder:''].filter(Boolean).join(' · ')));b.onclick=()=>{select(m.id);draw()};row.append(box,b);rows.push(row);
+    b.append(tape(m),highlight(m.title,el('strong')),el('small',[new Date(m.started).toLocaleString(lang,{dateStyle:'medium',timeStyle:'short'}),m.seconds?hms(m.seconds):'',stateText(m),folder==='all'?m.folder:''].filter(Boolean).join(' · ')));b.onclick=()=>{select(m.id);draw()};row.append(box,b);rows.push(row);
     const f=found.get(m.id);for(const p of f?.places||[]){if(p.part==='title')continue;const place=el('button',null,{type:'button',className:'place'});place.append((p.part==='notes'?t('inNotes'):p.part==='minutes'?t('minutes').toLowerCase():hms(p.start)+(p.part==='echo'?' · '+t('inEcho'):''))+' ');highlight(p.text,place);place.onclick=()=>{select(m.id);jump=p;shown='';draw()};rows.push(place)}
     if(f&&f.total>f.places.length)rows.push(el('span',t('more')+' '+(f.total-f.places.length),{className:'place'}))}
   if(!list.length&&library.meetings.length)rows.push(el('p',t(answer?'nothing':'noneHere'),{className:'soft'}));
   for(const u of answer?.unread||[])rows.push(el('p',t('unread')+' '+u,{className:'note'}));
-  $('list').replaceChildren(...rows);if(focus)$('list').querySelector(`[data-id="${focus[0]}"][data-kind="${focus[1]}"]`)?.focus();drawBulk()}
+  $('list').classList.toggle('choosing',!!marked.size);$('list').replaceChildren(...rows);if(focus)$('list').querySelector(`[data-id="${focus[0]}"][data-kind="${focus[1]}"]`)?.focus();drawBulk()}
 // Several meetings at once. What was not done is named.
 async function many(path,ids,body={}){const {failed}=await api(path,{ids,...body}),title=id=>library.meetings.find(m=>m.id===id)?.title||id;if(failed.length)throw new Error(t('failedSome')+' '+failed.map(f=>title(f.id)+' – '+f.error).join('; '))}
 async function exported(ids,format){await notesStored(ids);const r=await fetch('/api/export',{method:'POST',headers:{'X-Secret':secret},body:JSON.stringify({ids,format,language:lang})});if(!r.ok)throw new Error((await r.json()).error);return r}
@@ -198,6 +220,27 @@ async function closing(){if($('form').open)return toast(t('formOpen'));await flu
 // The buttons of the previous meeting must not outlive the choice.
 function select(id){if(open===id)return;if(timer)flush();open=id;shown='';jump=null;$('card').replaceChildren();$('text').replaceChildren();$('minutes').replaceChildren();$('notes-box').hidden=$('live').hidden=$('minutes').hidden=$('tabs').hidden=true}
 const copied=async text=>{await navigator.clipboard.writeText(text);toast(t('copied'))};
+// The studio: who speaks has a portrait, a meeting is a cassette, and the table at the top shows the real state.
+function art(id,className){const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),u=document.createElementNS(ns,'use');s.setAttribute('class',className);s.setAttribute('aria-hidden','true');u.setAttribute('href','#st-'+id);s.append(u);return s}
+const face=s=>s==='me'?art('voice-me','face'):Number(s)?art('voice-'+(Number(s)-1)%12,'face'):el('span',null,{className:'face nobody'}),ink=s=>Number(s)?`var(--s${(Number(s)-1)%6+1})`:'var(--ink)';
+function by(speaker,...rest){const side=el('div',null,{className:'by'});side.append(face(speaker),...rest);return side}
+const tape=m=>art('tape-'+(status.recording?.id===m.id?'live':[...m.id].reduce((a,c)=>a*31+c.charCodeAt(0)>>>0,7)%8),'tape');
+// A cassette with the title on its label. The text is cut to the width of the paper.
+function cassette(title){const box=el('div',null,{className:'cassette'});box.append($('tape').content.cloneNode(true));const svg=box.firstElementChild,text=document.createElementNS(svg.namespaceURI,'text');svg.setAttribute('aria-hidden','true');text.setAttribute('x','110');text.setAttribute('y','33');text.setAttribute('text-anchor','middle');svg.append(text);
+  box.write=()=>{text.textContent=title;for(let n=title.length;n>1&&text.getComputedTextLength()>168;)text.textContent=title.slice(0,--n).trimEnd()+'…'};return box}
+let starts=[];
+function room(){const r=status.recording,audio=$('card').querySelector('audio'),m=library.meetings.find(x=>x.id===open),now=status.working,level=k=>r?.[k]&&!r[k].problem?Math.sqrt(r[k].level):0,plays=!!audio&&!audio.paused&&audio.duration>0;
+  const last=text=>{text=text.trim();return text.length>40?text.slice(-39).replace(/^\S*\s/,''):text},line=plays?starts.findLastIndex(x=>x<=audio.currentTime):-1,lines=$('text').querySelectorAll('[data-at^=turns]');
+  const s={state:'idle',sign:t('standby'),computer:0,mic:0,paper:'',play:null};
+  if(r)Object.assign(s,{state:'recording',sign:t('onAir'),computer:level('system'),mic:level('microphone'),paper:live.id===r.id?last(live.soon?.them||live.soon?.me||live.turns.at(-1)?.text||''):''});
+  else if(plays)Object.assign(s,{state:'ready',sign:t('playing'),play:audio.currentTime/audio.duration,paper:lines[line]?.querySelector('p').textContent||''});
+  else if(now)Object.assign(s,{state:'processing',sign:t(now.stage==='minutes'?'typingMinutes':'typing'),paper:stageText(now)});
+  else if(m&&(m.damaged||m.state==='failed'))Object.assign(s,{state:'error',sign:t('broken'),paper:m.title});
+  else if(m?.state==='done')Object.assign(s,{state:'ready',sign:t('ready'),paper:m.title});
+  studio($('room'),s);lines.forEach((x,i)=>x.classList.toggle('heard',i===line));
+  // One side of a cassette is 45 minutes.
+  const box=$('card').querySelector('.cassette'),runs=r?.id===open;if(box){box.classList.toggle('turning',plays||runs);const p=plays||audio?.currentTime>0?audio.currentTime/audio.duration||0:runs?r.seconds%2700/2700:0;
+    for(const [side,w] of [['left',10-8*p],['right',2+8*p]]){const reel=box.querySelector('.st-reel-'+side);reel.setAttribute('stroke-width',w);reel.setAttribute('r',12+w/2)}}}
 // The text of the recording in progress. Lines that did not change stay as they are, so a selection survives.
 let live={version:-1,turns:[]},liveLines=[],liveKey='',liveList='';
 async function drawLive(m){const box=$('live'),want=!!m&&!m.has_text;
@@ -209,14 +252,14 @@ async function drawLive(m){const box=$('live'),want=!!m&&!m.has_text;
   if(liveList!==lang+live.id){liveList=lang+live.id;liveLines=[];box.replaceChildren(el('div'),el('div'),el('div'))}
   if(liveKey!==key){liveKey=key;const bar=el('div',null,{className:'bar'});bar.append(el('button',t('copyAll'),{type:'button',onclick:act(()=>{const all=[...live.turns.map(plainLine),...sides().map(k=>t(k)+': '+live.soon[k])];return all.length?copied(all.join('\n')):null})}),el('span',t(now?'liveNote':busy?'liveDraft':'liveOnly'),{className:'soft'}));
     const why=live.problem?t('noLive')+' '+live.problem+(now?' '+t('recordingOn'):''):now&&!live.on?t('recordingOn'):'';bar.hidden=!!why&&!live.turns.length;box.firstChild.replaceChildren(bar,...[why,now&&live.voices&&!live.problem?t('noVoices')+' '+live.voices:''].filter(Boolean).map(x=>el('p',x,{className:'note'})))}
-  const list=box.children[1],soon=box.lastChild,make=x=>{const line=el('div',null,{className:'turn'}),side=el('div'),body=el('div'),tools=el('div',null,{className:'tools'}),label=el('strong',who(x.speaker));label.style.color=x.speaker==='me'||x.speaker==='?'?'var(--ink)':`var(--s${(Number(x.speaker)-1)%6+1})`;
-    side.append(label,el('br'),el('span',hms(x.start),{className:'at'}));tools.append(el('button',t('copyTurn'),{type:'button',onclick:act(()=>copied(x.text))}));body.append(el('p',x.text),tools);line.append(side,body);return line};
+  const list=box.children[1],soon=box.lastChild,make=x=>{const line=el('div',null,{className:'turn'}),label=el('strong',who(x.speaker)),side=by(x.speaker,label,el('span',hms(x.start),{className:'at'})),body=el('div'),tools=el('div',null,{className:'tools'});label.style.color=ink(x.speaker);
+    tools.append(el('button',t('copyTurn'),{type:'button',onclick:act(()=>copied(x.text))}));body.append(el('p',x.text),tools);line.append(side,body);return line};
   live.turns.forEach((x,i)=>{const k=JSON.stringify(x),had=liveLines[i];if(had?.key===k)return;
     // A turn that only got longer keeps its line.
     if(had&&had.x.speaker===x.speaker&&had.x.start===x.start){const p=had.line.querySelector('p');x.text.startsWith(had.x.text)?p.firstChild.appendData(x.text.slice(had.x.text.length)):p.textContent=x.text;had.line.querySelector('.tools button').onclick=act(()=>copied(x.text));liveLines[i]={...had,key:k,x};return}
     const line=make(x);had?had.line.replaceWith(line):list.append(line);liveLines[i]={key:k,x,line}});
   for(const extra of liveLines.splice(live.turns.length))extra.line.remove();
-  const rest=sides().map(k=>{const line=el('div',null,{className:'turn'});line.append(el('strong',t(k)),el('p',live.soon[k],{className:'soon'}));return line});
+  const rest=sides().map(k=>{const line=el('div',null,{className:'turn'});line.append(by(k,el('strong',t(k))),el('p',live.soon[k],{className:'soon'}));return line});
   const text=rest.map(x=>x.textContent).join('|')||(now&&!live.turns.length&&live.on?'…':'');if(soon.dataset.text!==text||!soon.firstChild&&text){soon.dataset.text=text;soon.replaceChildren(...(rest.length?rest:text?[el('p',t('listening'),{className:'listening'})]:[]))}
   // Follows the speech unless the user has scrolled up to read.
   if(now&&low&&!box.hidden)scrolls().scrollTop=scrolls().scrollHeight}
@@ -257,10 +300,10 @@ function correct(m,x,transcript){const body=$('form-body'),parts={},field=(tag,v
     $('form-yes').disabled=$('form-no').disabled=body.inert=true;try{await api('minutes',{id:m.id,version:x.version,minutes});d.close()}catch(e){$('form-why').textContent=e.message;$('form-why').hidden=false}$('form-yes').disabled=$('form-no').disabled=body.inert=false;refresh()};
   d.showModal();summary.focus()}
 async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&working(m);if(jump)tab=['notes','minutes'].includes(jump.part)?jump.part:'text';drawTabs(m);await drawLive(m);if(m&&open!==m.id)return;
-  if(!m){const k=lang+!!library.meetings.length;if(shown!==k){shown=k;loadNotes(null);$('text').replaceChildren();$('card').replaceChildren(el('p',t(library.meetings.length?'pick':'empty')))}return}
+  if(!m){const k=lang+!!library.meetings.length;if(shown!==k){shown=k;loadNotes(null);$('text').replaceChildren();const box=el('div',null,{className:'blank'}),some=!!library.meetings.length;box.append($(some?'tape':'turntable').content.cloneNode(true),el('p',t(some?'pick':'empty')));box.firstElementChild.setAttribute('aria-hidden','true');$('card').replaceChildren(box)}return}
   const busy=['processing','queued','importing'].includes(m.state)||inWork(m),{notes,sound,text:_,...rest}=m,key=JSON.stringify([lang,busy,rest]);loadNotes(m);
   if(shown!==key){const d=await api('meeting/'+m.id),{transcript,version,problem}=d,earlier=d.earlier.filter(e=>e.name.startsWith('text-'));if(open!==m.id)return;const names=transcript?.names||{},trash=!!m.deleted,fixed=busy||trash;
-    const box=[el('h1',m.title),el('div',[new Date(m.started).toLocaleString(lang,{dateStyle:'long',timeStyle:'short'}),m.seconds?hms(m.seconds):'',m.folder,transcript?.edited?t('edited'):''].filter(Boolean).join(' · '),{className:'soft'})];
+    const label=cassette(m.title),box=[label,el('h1',m.title),el('div',[new Date(m.started).toLocaleString(lang,{dateStyle:'long',timeStyle:'short'}),m.seconds?hms(m.seconds):'',m.folder,transcript?.edited?t('edited'):''].filter(Boolean).join(' · '),{className:'soft'})];
     for(const w of m.warnings||[])box.push(el('p',w,{className:'note'}));
     if(problem)box.push(el('p',problem,{className:'note'}));
     if(m.note)box.push(el('p',m.note,{className:'note'}));
@@ -276,12 +319,12 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&w
         if(m.has_audio)add('delAudio',async()=>{if(await ask(m.title+'\n\n'+t('askAudio'),t('delete')))await api('delete-audio',{id:m.id})},'danger');
         add('del',async()=>{await notesStored([m.id]);await many('trash',[m.id]);select(null)})}}
     box.push(row);let audio,playing=false;
-    if(m.has_listen&&transcript){audio=$('card').querySelector('audio');if(audio)playing=!audio.paused;else audio=el('audio',null,{controls:true,preload:'metadata',src:`/api/listen/${m.id}?secret=${secret}`});box.push(audio)}else if(transcript&&!m.has_audio)box.push(el('p',t('gone'),{className:'soft'}));
+    if(m.has_listen&&transcript){audio=$('card').querySelector('audio');if(audio)playing=!audio.paused;else audio=el('audio',null,{controls:true,preload:'metadata',src:`/api/listen/${m.id}?secret=${secret}`,onplay:room,onpause:room,ontimeupdate:room,onended:room});box.push(audio)}else if(transcript&&!m.has_audio)box.push(el('p',t('gone'),{className:'soft'}));
     const change=(index,what,value)=>api('edit',{id:m.id,version,index,change:what,value}),speakers=[...new Set(['me',...(transcript?.turns||[]).map(x=>x.speaker),'?'])];
-    const lines=(turns,part,into)=>{for(const [index,turn] of turns.entries()){const line=el('div',null,{className:'turn'}),side=el('div'),body=el('div'),n=Number(turn.speaker);line.dataset.at=part+index;
+    const lines=(turns,part,into)=>{for(const [index,turn] of turns.entries()){const line=el('div',null,{className:'turn'}),body=el('div');line.dataset.at=part+index;
       const who=el('button',name(names,turn.speaker),{type:'button',className:'who',title:t('askName'),disabled:fixed,onclick:act(async()=>{const v=await ask(t('askName'),t('ok'),names[turn.speaker]||'');if(v!==null)await api('speaker',{id:m.id,version,speaker:turn.speaker,name:v})})});
-      who.style.color=turn.speaker==='me'?'var(--ink)':`var(--s${((n||1)-1)%6+1})`;const at=el('button',hms(turn.start),{type:'button',className:'at',disabled:!audio,onclick:()=>{audio.currentTime=turn.start;audio.play()}});
-      side.append(who,el('br'),at);body.append(el('p',turn.text));line.append(side,body);const tools=el('div',null,{className:'tools'}),tool=(k,f)=>tools.append(el('button',t(k),{type:'button',onclick:act(f)}));body.append(tools);tool('copyTurn',()=>copied(turn.text));
+      who.style.color=ink(turn.speaker);const at=el('button',hms(turn.start),{type:'button',className:'at',disabled:!audio,onclick:()=>{audio.currentTime=turn.start;audio.play()}});
+      body.append(el('p',turn.text));line.append(by(turn.speaker,who,at),body);const tools=el('div',null,{className:'tools'}),tool=(k,f)=>tools.append(el('button',t(k),{type:'button',onclick:act(f)}));body.append(tools);tool('copyTurn',()=>copied(turn.text));
       if(part==='turns'&&!fixed){
         tool('edit',async()=>{let v=turn.text,why='';while(true){v=await ask(why+t('askEdit'),t('ok'),v,true);if(!v||v===turn.text)return;try{return await change(index,'text',v)}catch(e){why=e.message+'\n\n'}}});
         const s=el('select',null,{onchange:act(()=>change(index,'speaker',s.value))});s.setAttribute('aria-label',t('who'));
@@ -289,10 +332,10 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&w
         tool('remove',async()=>{if(await ask(t('askRemove')+'\n\n'+turn.text,t('remove')))await change(index,'remove')})}
       into(line)}};const said=[];lines(transcript?.turns||[],'turns',line=>said.push(line));
     if(transcript?.echo?.length){const more=el('details');more.append(el('summary',t('echo')+' '+transcript.echo.length));lines(transcript.echo,'echo',line=>more.append(line));said.push(more)}
-    const top=$('main').scrollTop;$('card').replaceChildren(...box);if(playing)audio.play().catch(()=>{});$('text').replaceChildren(...said);drawMinutes(m,d,fixed);if($('main').dataset.id===m.id)$('main').scrollTop=top;else $('main').scrollTop=0;$('main').dataset.id=m.id;shown=version==='unread'?'':key}
+    const top=$('main').scrollTop;$('card').replaceChildren(...box);label.write();starts=(transcript?.turns||[]).map(x=>x.start);if(playing)audio.play().catch(()=>{});$('text').replaceChildren(...said);drawMinutes(m,d,fixed);if($('main').dataset.id===m.id)$('main').scrollTop=top;else $('main').scrollTop=0;$('main').dataset.id=m.id;shown=version==='unread'?'':key}
   if(jump){const p=jump;jump=null;if(p.part==='notes')$('notes').focus();else if(p.part!=='minutes'){const line=$('text').querySelector(`[data-at="${p.part+p.index}"]`);if(line){line.closest('details')?.setAttribute('open','');line.classList.add('hit');line.scrollIntoView({block:'center'})}}}
   if(busy&&$('stage')){$('stage').textContent=stateText(m);if(now?.progress)$('bar').value=now.progress;else $('bar').removeAttribute('value')}}
-function draw(){drawHeader();drawFolders();drawList();return drawMain()}
+async function draw(){drawHeader();drawFolders();drawList();await drawMain();room()}
 // The state is asked often and is small. The list is read again only after a change.
 let refreshing=null,again=false;function refresh(){if(refreshing){again=true;return refreshing}return refreshing=(async()=>{try{do{again=false;try{status=await api('status');if(status.revision!==library.revision){library=await api('library');if(query)await search(false)}await draw()}catch(e){toast(e instanceof TypeError?t('lost'):e.message)}}while(again)}finally{refreshing=null}})()}
 let asked=0;async function search(redraw=true){const mine=++asked,text=query;const found=text?await api('search',{text}):null;if(mine!==asked)return;answer=found;if(redraw)await draw()}
@@ -300,7 +343,7 @@ let typing;$('find').oninput=()=>{clearTimeout(typing);typing=setTimeout(()=>{qu
 $('folder').onchange=()=>{folder=$('folder').value;marked.clear();headed='';draw()};
 $('folder-more').onclick=act(async()=>{const from=folder.slice(1),v=await ask(t('askRename'),t('ok'),from);if(v===null||v===from)return;const {failed}=await api('rename-folder',{from,to:v});await refresh();folder=v?'/'+v:'all';headed='';if(failed.length)throw new Error(t('failedSome')+' '+failed.map(f=>f.id+' – '+f.error).join('; '))});
 $('files').onclick=act(()=>api('open-folder',{}));
-function words(){document.documentElement.lang=lang;document.querySelectorAll('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));$('title').placeholder=t('title');$('title').setAttribute('aria-label',t('title'));$('find').placeholder=t('find');$('find').setAttribute('aria-label',t('find'));$('folder').setAttribute('aria-label',t('folder'));$('lang').textContent=lang==='en'?'Русский':'English';$('theme').setAttribute('aria-label',t('theme'))}
+function words(){document.documentElement.lang=lang;document.querySelectorAll('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));$('title').placeholder=t('title');$('title').setAttribute('aria-label',t('title'));$('find').placeholder=t('find');$('find').setAttribute('aria-label',t('find'));$('folder').setAttribute('aria-label',t('folder'));$('lang').textContent=lang==='en'?'Русский':'English';for(const k of ['computer','mic'])$('st-'+k+'-label').textContent=t(k+'Label');$('theme').setAttribute('aria-label',t('theme'))}
 function theme(v){document.documentElement.dataset.theme=v;$('theme').textContent=v==='dark'?'☀':'☾'}
 function autoTheme(){const h=new Date().getHours();let s=null;try{s=JSON.parse(keep('theme'))}catch{}return s&&s.until>Date.now()?s.value:h>=20||h<7?'dark':'light'}
 $('theme').onclick=()=>{const v=document.documentElement.dataset.theme==='dark'?'light':'dark',d=new Date(),h=d.getHours();d.setHours(h<7?7:h<20?20:31,0,0,0);keep('theme',JSON.stringify({value:v,until:+d}));theme(v)};

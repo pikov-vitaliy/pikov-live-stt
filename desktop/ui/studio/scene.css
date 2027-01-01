@@ -1,0 +1,16 @@
+.st-scene {
+  display:block;
+  width:100%;
+  height:100%;
+  overflow:hidden;
+  background:#693a27;
+}
+.st-scene .st-night, [data-theme="dark"] .st-scene .st-day,
+.st-scene[data-theme="dark"] .st-day { display:none }
+[data-theme="dark"] .st-scene .st-night, .st-scene[data-theme="dark"] .st-night { display:inline }
+.st-scene #st-signal { paint-order:stroke; stroke:#611408; stroke-width:.35 }
+.st-scene #st-signal, .st-scene #st-sheet text { white-space:pre }
+.st-scene[data-state="error"] #st-lightbox { fill:#84140a }
+@media (max-width:980px) {
+  .st-scene .st-mug, .st-scene .st-pencil { display:none }
+}

@@ -1,8 +1,10 @@
 # Pikov LiveSTT
 
+![Pikov LiveSTT: a record player, a tape recorder and a cat in headphones typing what it hears](https://raw.githubusercontent.com/pikov-vitaliy/pikov-live-stt/main/docs/cover.png)
+
 Records a meeting on Windows, shows who says what while people speak, and then prepares the transcript and the minutes. Everything happens on your computer: no account, no cloud, no bot in the call.
 
-![The window during a meeting: lines of speech with the speakers told apart](https://raw.githubusercontent.com/pikov-vitaliy/pikov-live-stt/main/npm/window.png)
+![The window during a meeting: lines of speech, each speaker with a portrait](https://raw.githubusercontent.com/pikov-vitaliy/pikov-live-stt/main/npm/window.png)
 
 ```
 npx pikov-live-stt
@@ -22,7 +24,9 @@ The command installs the program for the current user, puts shortcuts on the des
 - Saves Word, Markdown, plain text, subtitles and sound.
 - Opens recordings you already have: wav, mp3, m4a, ogg, opus, flac, mp4, webm, mkv.
 
-The program speaks English and Russian.
+The table at the top shows what is going on: the reels turn while a meeting is recorded, the record spins while you listen to one, and the cat types while the transcript is being prepared. Every meeting is a cassette.
+
+The window is in English and Russian, light and dark.
 
 ## What you need
 
