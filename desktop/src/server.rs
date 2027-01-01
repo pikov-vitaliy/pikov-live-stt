@@ -3,7 +3,7 @@
 //! pages cannot read or delete meetings.
 
 use crate::app::{App, Res};
-use crate::meetings::LISTEN;
+use crate::meetings::{Edit, LISTEN, TRANSCRIPT, Transcript, version};
 use serde_json::{Value, json};
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
@@ -60,6 +60,20 @@ fn answer(app: &Arc<App>, secret: &str, mut request: Request) {
         request.respond(Response::from_string("no access").with_status_code(403))
     } else if let Some(id) = path.strip_prefix("/api/listen/") {
         listen(app, id, request)
+    } else if path == "/api/export" {
+        match export(app, &mut request) {
+            Ok((name, bytes)) => request.respond(
+                Response::from_data(bytes)
+                    .with_header(header("Content-Type", "application/octet-stream"))
+                    .with_header(header("X-Name", &percent_encode(&name)))
+                    .with_header(header("Cache-Control", "no-store")),
+            ),
+            Err(error) => request.respond(
+                Response::from_string(json!({"error": error.to_string()}).to_string())
+                    .with_status_code(400)
+                    .with_header(header("Content-Type", "application/json")),
+            ),
+        }
     } else {
         let (status, body) = match call(app, path, &mut request) {
             Ok(value) => (200, value),
@@ -82,17 +96,22 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
         return match path.strip_prefix("/api/meeting/") {
             Some(id) => {
                 // Without a readable text the meeting can still be transcribed again.
-                let (transcript, problem) = match app.store.transcript(id) {
-                    Ok(transcript) => (transcript, None),
-                    Err(error) => (None, Some(error.to_string())),
+                // `version` names exactly this state, readable or not. Empty: there is no text.
+                let (transcript, version, problem) = match std::fs::read(app.store.dir(id)?.join(TRANSCRIPT)) {
+                    Ok(bytes) => match serde_json::from_slice::<Transcript>(&bytes) {
+                        Ok(transcript) => (Some(transcript), version(&bytes), None),
+                        Err(error) => (None, version(&bytes), Some(format!("{TRANSCRIPT}: {error}"))),
+                    },
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => (None, String::new(), None),
+                    // No version matches it, so nothing is written over a file that could not be seen.
+                    Err(error) => (None, "unread".into(), Some(format!("{TRANSCRIPT}: {error}"))),
                 };
-                Ok(json!({"transcript": transcript, "problem": problem}))
+                let earlier = app.store.earlier(id)?;
+                Ok(json!({"transcript": transcript, "version": version, "earlier": earlier, "problem": problem}))
             }
             None if path == "/api/status" => app.status(),
-            None => match path.strip_prefix("/api/markdown/") {
-                Some(id) => Ok(json!({"text": app.store.markdown(id)?})),
-                None => Err("unknown address".into()),
-            },
+            None if path == "/api/library" => app.library(),
+            None => Err("unknown address".into()),
         };
     }
     if path == "/api/import" {
@@ -105,6 +124,7 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
     let body: Value = serde_json::from_str(&body)?;
     let id = body["id"].as_str().unwrap_or("");
     let text = |name: &str| body[name].as_str().unwrap_or("").trim().to_string();
+    let whole = |name: &str| body[name].as_str().map(str::to_string).ok_or(format!("{name} is missing"));
     Ok(match path {
         "/api/start" => json!(app.start(&text("title"), body["microphone"] != false)?),
         "/api/stop" => json!(app.stop()?),
@@ -116,11 +136,82 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
             }
             json!(app.store.update(id, |m| m.title = title)?)
         }
-        "/api/speaker" => json!(app.store.name_speaker(id, &text("run"), &text("speaker"), &text("name"))?),
+        "/api/search" => json!(crate::library::search(&app.store, &text("text"))?),
+        "/api/open-folder" => json!(app.open_folder()?),
+        "/api/speaker" => {
+            json!(app.when_idle(id, |s| s.name_speaker(id, &text("version"), &text("speaker"), &text("name")))?)
+        }
+        "/api/edit" => {
+            let index = body["index"].as_u64().ok_or("index is missing")? as usize;
+            let edit = match text("change").as_str() {
+                "text" => Edit::Text(whole("value")?),
+                "speaker" => Edit::Speaker(text("value")),
+                "remove" => Edit::Remove,
+                _ => return Err("unknown change".into()),
+            };
+            json!(app.when_idle(id, |s| s.edit(id, &text("version"), index, edit))?)
+        }
+        "/api/bring-back" => json!(app.when_idle(id, |s| s.bring_back(id, &text("version"), &text("name")))?),
+        "/api/notes" => json!(app.store.write_notes(id, &whole("was")?, &whole("notes")?)?),
+        "/api/folder" => {
+            let folder = text("folder");
+            each(&body, |id| Ok(app.store.update(id, |m| m.folder = folder.clone()).map(drop)?))?
+        }
+        "/api/rename-folder" => {
+            let (from, to) = (text("from"), text("to"));
+            if from.is_empty() {
+                return Err("the folder has no name".into());
+            }
+            let ids: Vec<_> = app.store.list()?.into_iter().filter(|m| m.folder == from).map(|m| m.id).collect();
+            // One that was moved in the meantime stays where the user put it.
+            each(&json!({"ids": ids}), |id| {
+                app.store.update(id, |m| {
+                    if m.folder == from {
+                        m.folder = to.clone();
+                    }
+                })?;
+                Ok(())
+            })?
+        }
+        "/api/trash" => {
+            let now = chrono::Local::now().to_rfc3339();
+            each(&body, |id| app.when_idle(id, |s| s.update(id, |m| m.deleted = now.clone()).map(drop)))?
+        }
+        "/api/restore" => each(&body, |id| Ok(app.store.update(id, |m| m.deleted.clear()).map(drop)?))?,
+        "/api/purge" => each(&body, |id| app.when_idle(id, |s| s.purge(id)))?,
         "/api/delete-audio" => json!(app.when_idle(id, |store| store.delete_audio(id))?),
-        "/api/delete" => json!(app.when_idle(id, |store| store.delete(id))?),
         _ => return Err("unknown address".into()),
     })
+}
+
+fn ids(body: &Value) -> Res<Vec<String>> {
+    Ok(serde_json::from_value(body["ids"].clone()).map_err(|e| format!("ids: {e}"))?)
+}
+
+/// Do the same with several meetings. One that fails does not stop the others
+/// and is named in the answer.
+fn each(body: &Value, action: impl Fn(&str) -> Res<()>) -> Res<Value> {
+    let mut failed = Vec::new();
+    for id in ids(body)? {
+        if let Err(error) = action(&id) {
+            failed.push(json!({"id": id, "error": error.to_string()}));
+        }
+    }
+    Ok(json!({"failed": failed}))
+}
+
+fn export(app: &App, request: &mut Request) -> Res<(String, Vec<u8>)> {
+    let mut body = String::new();
+    request.as_reader().take(1 << 20).read_to_string(&mut body)?;
+    let body: Value = serde_json::from_str(&body)?;
+    let format = body["format"].as_str().unwrap_or("");
+    crate::export::export(&app.store, &ids(&body)?, format, body["language"] == "ru")
+}
+
+fn percent_encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
 }
 
 fn percent_decode(text: &str) -> String {
@@ -187,8 +278,21 @@ mod tests {
     }
 
     #[test]
+    fn one_failure_does_not_stop_the_others() {
+        let done = std::cell::RefCell::new(Vec::new());
+        let answer = each(&json!({"ids": ["a", "b", "c"]}), |id| {
+            done.borrow_mut().push(id.to_string());
+            if id == "b" { Err("busy".into()) } else { Ok(()) }
+        });
+        assert_eq!(*done.borrow(), ["a", "b", "c"]);
+        assert_eq!(answer.unwrap(), json!({"failed": [{"id": "b", "error": "busy"}]}));
+        assert!(each(&json!({"id": "a"}), |_| Ok(())).is_err());
+    }
+
+    #[test]
     fn file_names_survive_the_header() {
         assert_eq!(percent_decode("%D0%92%20a%2Emp3"), "В a.mp3");
         assert_eq!(percent_decode("100%"), "100%");
+        assert_eq!(percent_decode(&percent_encode("План 1/2 (б).md")), "План 1/2 (б).md");
     }
 }
