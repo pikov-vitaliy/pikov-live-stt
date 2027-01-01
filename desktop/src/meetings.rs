@@ -462,7 +462,9 @@ impl Store {
 
     pub fn edit(&self, id: &str, version: &str, index: usize, edit: Edit) -> io::Result<()> {
         self.rewrite(id, version, |transcript| {
-            let highest = transcript.turns.iter().filter_map(|t| t.speaker.parse::<u32>().ok()).max().unwrap_or(0);
+            // A name stays when the last turn of its speaker is gone.
+            let used = transcript.turns.iter().map(|t| &t.speaker).chain(transcript.names.keys());
+            let highest = used.filter_map(|s| s.parse::<u32>().ok()).max().unwrap_or(0);
             let turn = transcript.turns.get_mut(index).ok_or("there is no such turn")?;
             match edit {
                 Edit::Text(text) if text.trim().is_empty() => return Err("the text is empty".into()),
@@ -505,7 +507,13 @@ impl Store {
             return Err(io::Error::new(io::ErrorKind::NotFound, "there is no such text"));
         }
         let path = dir.join(TRANSCRIPT);
-        if version(&fs::read(&path)?) != version_seen {
+        // The present text may be damaged or gone: that is when this is needed most.
+        let present = match fs::read(&path) {
+            Ok(bytes) => version(&bytes),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error),
+        };
+        if present != version_seen {
             return Err(io::Error::other("the text has changed; look at it again"));
         }
         let bytes = fs::read(dir.join(name))?;
@@ -868,6 +876,16 @@ mod tests {
             ("new", 2)
         );
         assert!(store.bring_back(&id, &seen(&store, &id), "../meeting.json").is_err());
+        put(&store, &id, NEW_TRANSCRIPT, &text("half", &[("1", 0.0, 9.0)], &[]));
+        assert!(store.bring_back(&id, &seen(&store, &id), NEW_TRANSCRIPT).is_err());
+        // A damaged text and a lost one do not stand in the way.
+        let name = store.earlier(&id).unwrap()[0].name.clone();
+        fs::write(store.dir(&id).unwrap().join(TRANSCRIPT), b"{").unwrap();
+        store.bring_back(&id, &seen(&store, &id), &name).unwrap();
+        fs::remove_file(store.dir(&id).unwrap().join(TRANSCRIPT)).unwrap();
+        assert!(store.bring_back(&id, "x", &name).is_err());
+        store.bring_back(&id, "", &name).unwrap();
+        assert!(store.transcript(&id).unwrap().is_some());
     }
 
     #[test]
@@ -894,6 +912,10 @@ mod tests {
         assert!(found.edited);
         assert_eq!((found.turns[0].speaker.as_str(), found.turns[0].text.as_str()), ("3", "first\nsecond"));
         assert_eq!(found.turns[1].speaker, "me");
+        store.name_speaker(&id, &seen(&store, &id), "3", "Anna").unwrap();
+        store.edit(&id, &seen(&store, &id), 0, Edit::Speaker("1".into())).unwrap();
+        store.edit(&id, &seen(&store, &id), 0, Edit::Speaker("new".into())).unwrap();
+        assert_eq!(store.transcript(&id).unwrap().unwrap().turns[0].speaker, "4", "a new voice without the old name");
         // Only the text before the first correction was put aside.
         let earlier = store.earlier(&id).unwrap();
         assert_eq!(earlier.iter().map(|e| e.edited).collect::<Vec<_>>(), [false]);

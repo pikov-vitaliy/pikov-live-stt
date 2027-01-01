@@ -13,8 +13,9 @@ use app::{App, Res, Settings, data_dir};
 use std::fs::OpenOptions;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
 use wry::{WebContext, WebViewBuilder};
 
@@ -51,24 +52,39 @@ fn run() -> Res<()> {
         }
     }
     let address = server::serve(app.clone(), 0)?;
-    let events = EventLoop::new();
+    let events = EventLoopBuilder::<()>::with_user_event().build();
+    let saved = events.create_proxy();
     let window = WindowBuilder::new()
         .with_title("Pikov LiveSTT")
         .with_inner_size(tao::dpi::LogicalSize::new(1120.0, 760.0))
         .with_min_inner_size(tao::dpi::LogicalSize::new(420.0, 520.0))
         .build(&events)?;
     let mut context = WebContext::new(Some(home.join("window")));
-    let page = WebViewBuilder::new_with_web_context(&mut context).with_url(&address).build(&window)?;
+    let page = WebViewBuilder::new_with_web_context(&mut context)
+        .with_url(&address)
+        // The page says that everything typed in it is stored.
+        .with_ipc_handler(move |_| {
+            let _ = saved.send_event(());
+        })
+        .build(&window)?;
+    let mut asked: Option<Instant> = None;
     events.run(move |event, _, flow| {
-        let _keep = &page;
         *flow = ControlFlow::Wait;
-        if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event {
-            if app.is_recording() {
-                // Closing by accident must not end the recording of a meeting.
-                window.set_minimized(true);
-            } else {
-                *flow = ControlFlow::Exit;
+        match event {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                let again = asked.is_some_and(|at| at.elapsed() < Duration::from_secs(20));
+                if app.is_recording() {
+                    // Closing by accident must not end the recording of a meeting.
+                    window.set_minimized(true);
+                } else if again || page.evaluate_script("closing()").is_err() {
+                    // The page does not answer, or the user has seen why it stays.
+                    *flow = ControlFlow::Exit;
+                } else {
+                    asked = Some(Instant::now());
+                }
             }
+            Event::UserEvent(()) if !app.is_recording() => *flow = ControlFlow::Exit,
+            _ => {}
         }
     })
 }

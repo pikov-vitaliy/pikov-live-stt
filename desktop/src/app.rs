@@ -144,10 +144,11 @@ impl App {
                     }
                 }
             }
-            let (sound, text) = crate::library::sizes(&self.store, &meeting.id);
+            let (sound, text, whole) = crate::library::sizes(&self.store, &meeting.id);
             let mut value = json!(meeting);
             value["sound"] = sound.into();
             value["text"] = text.into();
+            value["counted"] = whole.into();
             value["stamp"] = self.store.stamp(&meeting.id).into();
             meetings.push(value);
         }
@@ -187,7 +188,8 @@ impl App {
         let mut work = self.work.lock().unwrap();
         work.held.remove(&id);
         work.finished.insert(id.clone(), result);
-        self.enqueue(&mut work, &id)
+        // The list changes even when the result cannot be stored.
+        self.enqueue(&mut work, &id).inspect_err(|_| self.store.announce())
     }
 
     fn enqueue(&self, work: &mut Work, id: &str) -> Res<Meeting> {
@@ -275,7 +277,7 @@ impl App {
         let mut work = self.work.lock().unwrap();
         work.held.remove(&id);
         match copied {
-            Ok(()) => self.enqueue(&mut work, &id),
+            Ok(()) => self.enqueue(&mut work, &id).inspect_err(|_| self.store.announce()),
             Err(error) => {
                 // Only the unfinished copy goes; the user still has the file.
                 self.store.discard(&id)?;

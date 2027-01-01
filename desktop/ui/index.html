@@ -49,7 +49,7 @@ aside input[type=search],select,textarea{border:1px solid var(--line);border-rad
 .pick{display:flex;gap:4px}.pick .plain{padding:7px 8px}aside footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:8px 12px;border-top:1px solid var(--line);font-size:13px;color:var(--soft)}
 nav h2{font-size:12px;font-weight:600;color:var(--soft);margin:14px 12px 4px}nav h2:first-child{margin-top:4px}nav .item{display:flex;align-items:start}nav .item input{margin:15px 2px 0 6px;accent-color:var(--accent)}nav .item button{flex:1;min-width:0;overflow-wrap:anywhere}
 nav .place{display:block;font-size:13px;color:var(--soft);padding:4px 12px 4px 34px}mark{background:var(--pick);color:inherit;font-weight:600;border-radius:3px}
-#bulk{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;border:1px solid var(--accent);border-radius:8px;font-size:13px}#bulk button{padding:4px 9px}#bulk span{flex-basis:100%}
+#bulk{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;border:1px solid var(--accent);border-radius:8px;font-size:13px}#bulk button,#bulk select{padding:4px 9px;flex:0 0 auto}#bulk span{flex-basis:100%}
 #notes-box{margin:18px 0}#notes-box label{display:block;font-weight:600;margin-bottom:4px}#notes-state{color:var(--soft)}.turn .tools{display:flex;gap:2px;opacity:0;margin-top:2px}.turn:hover .tools,.turn:focus-within .tools{opacity:1}.turn .tools button{border:0;background:none;padding:2px 6px;font-size:13px;color:var(--soft)}.turn .tools button:hover{color:var(--accent)}
 .turn.hit{background:var(--pick);border-radius:8px}.turn p{white-space:pre-wrap;overflow-wrap:anywhere}.row select{flex:0 1 auto}@media(hover:none){.turn .tools{opacity:1}}
 @media(max-width:760px){body{grid-template:auto auto 1fr/1fr;height:auto;min-height:100vh}aside{border:0;border-bottom:1px solid var(--line);max-height:50vh}main{padding:18px 16px 60px}.turn{grid-template-columns:1fr}}
@@ -87,8 +87,8 @@ empty:'No meetings yet. Press Record before a call: computer sound and your micr
 importing:'Copying',recording:'Recording',recorded:'Not transcribed',queued:'Waiting',processing:'Transcribing',done:'Ready',failed:'Failed',again:'Transcribe again',make:'Transcribe',rename:'Rename',copy:'Copy text',saveAs:'Save as…',
 delAudio:'Delete the audio',del:'Move to trash',askAudio:'Delete the audio of this meeting? The text stays. This cannot be undone.',askAll:'Delete forever, with the audio and the text? This cannot be undone.',
 askName:'Who is this?',me:'Me',speaker:'Speaker',unknown:'Unknown speaker',copied:'Copied',delete:'Delete',ok:'Save',echo:'Repeated from the loudspeakers:',gone:'The audio was deleted.',live:'Sound is being saved. The text appears after you press Stop.',
-'starting':'Starting','preparing':'Preparing the audio','loading the model':'Loading the model','recognising the meeting':'Recognising the meeting','recognising the microphone':'Recognising the microphone','telling speakers apart':'Telling speakers apart',lost:'The program does not answer. Start it again.',theme:'Change theme',find:'Search titles, notes and texts',all:'All meetings',none:'Without a folder',trash:'Trash',folder:'Folder',renameFolder:'Rename',askFolder:'Folder. Leave it empty to take the meeting out.',askRename:'New name of the folder. Leave it empty to remove the folder; its meetings stay.',
-files:'Open the files',sound:'sound',text:'text',today:'Today',yesterday:'Yesterday',notes:'Notes',saving:'Saving…',saved:'Saved',selected:'Selected',clear:'Clear',restore:'Take out of the trash',purge:'Delete forever',emptyTrash:'Empty the trash',move:'Folder…',
+'starting':'Starting','preparing':'Preparing the audio','loading the model':'Loading the model','recognising the meeting':'Recognising the meeting','recognising the microphone':'Recognising the microphone','telling speakers apart':'Telling speakers apart',lost:'The program does not answer. Start it again.',theme:'Change theme',find:'Search meetings',all:'All meetings',none:'Without a folder',trash:'Trash',folder:'Folder',renameFolder:'Rename',askFolder:'Folder. Leave it empty to take the meeting out.',askRename:'New name of the folder. Leave it empty to remove the folder; its meetings stay.',
+files:'Open the files',sound:'sound',text:'text',today:'Today',yesterday:'Yesterday',notes:'Notes',saving:'Saving…',saved:'Saved',unsaved:'The notes are not saved yet.',stays:'The notes could not be saved. Copy them, then close the window again.',askAgain:'This text has corrections. Make a new one? The corrected text stays among the earlier ones.',selected:'Selected',clear:'Clear',restore:'Take out of the trash',purge:'Delete forever',emptyTrash:'Empty the trash',move:'Folder…',
 edit:'Edit',who:'Speaker',remove:'Delete',askEdit:'Correct the words',askRemove:'Delete this turn from the text?',newSpeaker:'New speaker',earlier:'Earlier texts…',edited:'corrected',original:'as recognised',bringBack:'Earlier text is back. The one you had is in the same list.',
 nothing:'Nothing found.',noneHere:'Nothing here.',more:'more',unread:'Could not read:',failedSome:'Not done for:',inTitle:'title',inNotes:'notes',inEcho:'repeated from the loudspeakers',
 md:'Markdown (.md)',txt:'Text (.txt)',docx:'Word (.docx)',srt:'Subtitles (.srt)',ogg:'Sound (.ogg)'},
@@ -97,8 +97,8 @@ empty:'Встреч пока нет. Нажмите «Записать» пер�
 importing:'Копируется',recording:'Идёт запись',recorded:'Без текста',queued:'В очереди',processing:'Распознаётся',done:'Готово',failed:'Не получилось',again:'Распознать заново',make:'Распознать',rename:'Переименовать',copy:'Скопировать текст',saveAs:'Сохранить как…',
 delAudio:'Удалить звук',del:'В корзину',askAudio:'Удалить звук этой встречи? Текст останется. Вернуть звук будет нельзя.',askAll:'Удалить навсегда вместе со звуком и текстом? Вернуть будет нельзя.',
 askName:'Кто это?',me:'Я',speaker:'Говорящий',unknown:'Неизвестный',copied:'Скопировано',delete:'Удалить',ok:'Сохранить',echo:'Повтор из колонок:',gone:'Звук удалён.',live:'Звук сохраняется. Текст появится после остановки.',
-'starting':'Запуск','preparing':'Подготовка звука','loading the model':'Загрузка модели','recognising the meeting':'Распознавание встречи','recognising the microphone':'Распознавание микрофона','telling speakers apart':'Разделение говорящих',lost:'Программа не отвечает. Запустите её снова.',theme:'Сменить тему',find:'Поиск по названиям, заметкам и текстам',all:'Все встречи',none:'Без папки',trash:'Корзина',folder:'Папка',renameFolder:'Переименовать',askFolder:'Папка. Оставьте поле пустым, чтобы убрать встречу из папки.',askRename:'Новое название папки. Если оставить поле пустым, папка исчезнет, а встречи останутся.',
-files:'Открыть файлы',sound:'звук',text:'текст',today:'Сегодня',yesterday:'Вчера',notes:'Заметки',saving:'Сохраняется…',saved:'Сохранено',selected:'Отмечено',clear:'Снять',restore:'Вернуть из корзины',purge:'Удалить навсегда',emptyTrash:'Очистить корзину',move:'Папка…',
+'starting':'Запуск','preparing':'Подготовка звука','loading the model':'Загрузка модели','recognising the meeting':'Распознавание встречи','recognising the microphone':'Распознавание микрофона','telling speakers apart':'Разделение говорящих',lost:'Программа не отвечает. Запустите её снова.',theme:'Сменить тему',find:'Поиск по встречам',all:'Все встречи',none:'Без папки',trash:'Корзина',folder:'Папка',renameFolder:'Переименовать',askFolder:'Папка. Оставьте поле пустым, чтобы убрать встречу из папки.',askRename:'Новое название папки. Если оставить поле пустым, папка исчезнет, а встречи останутся.',
+files:'Открыть файлы',sound:'звук',text:'текст',today:'Сегодня',yesterday:'Вчера',notes:'Заметки',saving:'Сохраняется…',saved:'Сохранено',unsaved:'Заметки ещё не сохранены.',stays:'Заметки не удалось сохранить. Скопируйте их и закройте окно ещё раз.',askAgain:'В этом тексте есть правки. Распознать заново? Правленый текст останется среди прежних.',selected:'Отмечено',clear:'Снять',restore:'Вернуть из корзины',purge:'Удалить навсегда',emptyTrash:'Очистить корзину',move:'Папка…',
 edit:'Исправить',who:'Кто говорит',remove:'Удалить',askEdit:'Исправьте слова',askRemove:'Удалить эту реплику из текста?',newSpeaker:'Новый говорящий',earlier:'Прежние тексты…',edited:'с правками',original:'как распознано',bringBack:'Прежний текст возвращён. Тот, что был, остался в этом же списке.',
 nothing:'Ничего не найдено.',noneHere:'Здесь пусто.',more:'ещё',unread:'Не удалось прочитать:',failedSome:'Не получилось для:',inTitle:'название',inNotes:'заметки',inEcho:'повтор из колонок',
 md:'Markdown (.md)',txt:'Текст (.txt)',docx:'Word (.docx)',srt:'Субтитры (.srt)',ogg:'Звук (.ogg)'}};
@@ -131,7 +131,7 @@ function drawFolders(){const key=JSON.stringify([lang,library.revision]);if(key=
   const count=f=>{const was=folder;folder=f;const n=library.meetings.filter(inFolder).length;folder=was;return n};
   $('folder').replaceChildren(...['all',...names.map(n=>'/'+n),...(names.length?['none']:[]),'trash'].map(f=>el('option',(f[0]==='/'?f.slice(1):t(f))+' ('+count(f)+')',{value:f})));$('folder').value=folder;
   $('folders').replaceChildren(...names.map(n=>el('option',null,{value:n})));$('folder-more').hidden=folder[0]!=='/';
-  const sum=k=>library.meetings.reduce((a,m)=>a+m[k],0);$('size').textContent=t('sound')+' '+size(sum('sound'))+' · '+t('text')+' '+size(sum('text'))}
+  const sum=k=>library.meetings.reduce((a,m)=>a+m[k],0);$('size').textContent=(library.meetings.every(m=>m.counted)?'':'≥ ')+t('sound')+' '+size(sum('sound'))+' · '+t('text')+' '+size(sum('text'))}
 function day(m){const d=new Date(m.started),now=new Date();if(isNaN(d))return '';const at=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime(),ago=Math.round((at(now)-at(d))/864e5);
   return ago===0?t('today'):ago===1?t('yesterday'):d.toLocaleString(lang,{month:'long',year:'numeric'})}
 // The words of the query stand out; the text itself is never read as markup.
@@ -152,7 +152,8 @@ function drawList(){for(const id of marked)if(!library.meetings.some(m=>m.id===i
   $('list').replaceChildren(...rows);if(focus)$('list').querySelector(`[data-id="${focus[0]}"][data-kind="${focus[1]}"]`)?.focus();drawBulk()}
 // Several meetings at once. What was not done is named.
 async function many(path,ids,body={}){const {failed}=await api(path,{ids,...body}),title=id=>library.meetings.find(m=>m.id===id)?.title||id;if(failed.length)throw new Error(t('failedSome')+' '+failed.map(f=>title(f.id)+' – '+f.error).join('; '))}
-async function download(ids,format){const r=await fetch('/api/export',{method:'POST',headers:{'X-Secret':secret},body:JSON.stringify({ids,format,language:lang})});if(!r.ok)throw new Error((await r.json()).error);
+async function exported(ids,format){await notesStored(ids);const r=await fetch('/api/export',{method:'POST',headers:{'X-Secret':secret},body:JSON.stringify({ids,format,language:lang})});if(!r.ok)throw new Error((await r.json()).error);return r}
+async function download(ids,format){const r=await exported(ids,format);
   const a=el('a',null,{href:URL.createObjectURL(await r.blob()),download:decodeURIComponent(r.headers.get('X-Name'))});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}
 function formats(list,f){const s=el('select',null,{onchange:act(async()=>{const k=s.value;s.value='';await f(k)})});s.append(el('option',t('saveAs'),{value:''}),...list.map(k=>el('option',t(k),{value:k})));s.setAttribute('aria-label',t('saveAs'));return s}
 const names=ids=>ids.length===1?library.meetings.find(m=>m.id===ids[0])?.title:t('selected')+': '+ids.length;
@@ -160,19 +161,23 @@ async function purge(ids){if(ids.length&&await ask(names(ids)+'\n\n'+t('askAll')
 async function move(ids,now){const v=await ask(t('askFolder'),t('ok'),now);if(v!==null)await many('folder',ids,{folder:v})}
 function drawBulk(){const trash=folder==='trash',ids=[...marked],b=$('bulk'),here=visible().map(m=>m.id);b.hidden=!ids.length&&!(trash&&here.length);if(b.hidden)return;const button=(k,f,c='')=>el('button',t(k),{type:'button',className:c,onclick:act(f)});
   if(!ids.length){b.replaceChildren(button('emptyTrash',()=>purge(here),'danger'));return}
-  b.replaceChildren(el('span',t('selected')+': '+ids.length),...(trash?[button('restore',()=>many('restore',ids)),button('purge',()=>purge(ids),'danger')]:[button('move',()=>move(ids,'')),formats(['md','docx','txt'],k=>download(ids,k)),button('del',async()=>{await flush();await many('trash',ids)})]),button('clear',async()=>marked.clear()))}
+  b.replaceChildren(el('span',t('selected')+': '+ids.length),...(trash?[button('restore',()=>many('restore',ids)),button('purge',()=>purge(ids),'danger')]:[button('move',()=>move(ids,'')),formats(['md','docx','txt'],k=>download(ids,k)),button('del',async()=>{await notesStored(ids);await many('trash',ids)})]),button('clear',async()=>marked.clear()))}
 // Notes live apart from the card: redrawing it must not touch what is being typed.
-// `known` is what the program has on disk, `draft` what could not be stored.
+// `known` is what the program has on disk, `draft` what it has not confirmed yet.
 const known=new Map(),draft=new Map();let noted=null,timer=0,saving=Promise.resolve();
 function loadNotes(m){const box=$('notes');$('notes-box').hidden=!m||m.damaged||m.state==='importing'||(!!m.deleted&&!m.notes);if(!m)return;box.readOnly=!!m.deleted;
-  const typing=timer||document.activeElement===box||box.value!==known.get(m.id);if(noted===m.id&&typing)return;
-  if(noted!==m.id){noted=m.id;$('notes-state').textContent=''}known.set(m.id,m.notes);box.value=draft.get(m.id)??m.notes}
-function flush(){clearTimeout(timer);timer=0;const id=noted,text=$('notes').value;if(!id||$('notes').readOnly)return saving;
-  const say=x=>{if(noted===id)$('notes-state').textContent=x};
-  // One after another, so an older text never lands on a newer one.
-  return saving=saving.then(async()=>{const was=known.get(id);if(text===was)return say('');try{await api('notes',{id,was,notes:text});known.set(id,text);draft.delete(id);const m=library.meetings.find(x=>x.id===id);if(m)m.notes=text;say($('notes').value===text?t('saved'):'')}
-    catch(e){draft.set(id,text);say(e.message);toast(e.message)}})}
-$('notes').oninput=()=>{$('notes-state').textContent=t('saving');clearTimeout(timer);timer=setTimeout(flush,700)};$('notes').onblur=()=>{if(timer)flush()};
+  if(noted===m.id&&document.activeElement===box)return;if(noted!==m.id)$('notes-state').textContent=draft.has(m.id)?t('unsaved'):'';
+  noted=m.id;if(!draft.has(m.id))known.set(m.id,m.notes);const text=draft.get(m.id)??m.notes;if(box.value!==text)box.value=text}
+async function store(id){const text=draft.get(id),say=x=>{if(noted===id)$('notes-state').textContent=x};if(text===undefined)return;
+  const m=library.meetings.find(x=>x.id===id);if(!m){draft.delete(id);return}
+  try{if(text!==known.get(id))await api('notes',{id,was:known.get(id),notes:text});known.set(id,text);m.notes=text;if(draft.get(id)===text){draft.delete(id);say(t('saved'))}}catch(e){say(t('unsaved')+' '+e.message);toast(e.message)}}
+// One after another, so an older text never lands on a newer one.
+function flush(){clearTimeout(timer);timer=0;return saving=saving.then(async()=>{for(const id of [...draft.keys()])await store(id)})}
+// Before anything that uses the notes from the disk.
+async function notesStored(ids){await flush();if(ids.some(id=>draft.has(id)))throw new Error(t('unsaved'))}
+$('notes').oninput=()=>{draft.set(noted,$('notes').value);$('notes-state').textContent=t('saving');clearTimeout(timer);timer=setTimeout(flush,700)};$('notes').onblur=()=>{if(timer)flush()};
+// The window is being closed. It stays open if something typed could not be stored.
+async function closing(){await flush();if(!draft.size)window.ipc.postMessage('saved');else toast(t('stays'))}
 // The buttons of the previous meeting must not outlive the choice.
 function select(id){if(open===id)return;if(timer)flush();open=id;shown='';jump=null;$('card').replaceChildren();$('text').replaceChildren();$('notes-box').hidden=true}
 async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=status.transcribing;
@@ -188,14 +193,14 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=stat
     const row=el('div',null,{className:'row'}),add=(k,f,c='')=>{const b=el('button',t(k),{type:'button',className:c,onclick:act(f)});row.append(b)};
     if(m.damaged)add('purge',()=>purge([m.id]),'danger');
     else if(trash){add('restore',()=>many('restore',[m.id]));add('purge',()=>purge([m.id]),'danger')}
-    else{if(transcript)add('copy',async()=>{const r=await fetch('/api/export',{method:'POST',headers:{'X-Secret':secret},body:JSON.stringify({ids:[m.id],format:'md',language:lang})});if(!r.ok)throw new Error((await r.json()).error);await navigator.clipboard.writeText(await r.text());toast(t('copied'))});
-      const list=[...(transcript?['docx','md','txt','srt']:[]),...(m.has_listen?['ogg']:[])];if(list.length)row.append(formats(list,async k=>{await flush();await download([m.id],k)}));
-      if(!busy&&m.state!=='recording'){if(m.has_source)add(m.has_text?'again':'make',()=>api('transcribe',{id:m.id}));
+    else{if(transcript)add('copy',async()=>{await navigator.clipboard.writeText(await (await exported([m.id],'md')).text());toast(t('copied'))});
+      const list=[...(transcript?['docx','md','txt','srt']:[]),...(m.has_listen?['ogg']:[])];if(list.length)row.append(formats(list,k=>download([m.id],k)));
+      if(!busy&&m.state!=='recording'){if(m.has_source)add(m.has_text?'again':'make',async()=>{if(!transcript?.edited||await ask(t('askAgain'),t('again')))await api('transcribe',{id:m.id})});
         add('rename',async()=>{const v=await ask(t('title'),t('ok'),m.title);if(v)await api('rename',{id:m.id,title:v})});add('move',()=>move([m.id],m.folder));
         if(earlier.length){const s=el('select',null,{onchange:act(async()=>{const v=s.value;s.value='';await api('bring-back',{id:m.id,version,name:v});toast(t('bringBack'))})});s.setAttribute('aria-label',t('earlier'));
-          s.append(el('option',t('earlier'),{value:''}),...earlier.map(e=>el('option',e.name.replace(/^text-(....)(..)(..)-(..)(..).*/,'$1-$2-$3 $4:$5')+' · '+t(e.edited?'edited':'original'),{value:e.name})));row.append(s)}
+          s.append(el('option',t('earlier'),{value:''}),...earlier.map(e=>el('option',e.name.replace(/^text-(....)(..)(..)-(..)(..)(..)(-\d+)\.json$/,'$1-$2-$3 $4:$5:$6$7').replace(/-0*(\d+)$/,(_,n)=>+n?' ('+(+n+1)+')':'')+' · '+t(e.edited?'edited':'original'),{value:e.name})));row.append(s)}
         if(m.has_audio)add('delAudio',async()=>{if(await ask(m.title+'\n\n'+t('askAudio'),t('delete')))await api('delete-audio',{id:m.id})},'danger');
-        add('del',async()=>{await flush();await many('trash',[m.id]);select(null)})}}
+        add('del',async()=>{await notesStored([m.id]);await many('trash',[m.id]);select(null)})}}
     box.push(row);let audio,playing=false;
     if(m.has_listen&&transcript){audio=$('card').querySelector('audio');if(audio)playing=!audio.paused;else audio=el('audio',null,{controls:true,preload:'metadata',src:`/api/listen/${m.id}?secret=${secret}`});box.push(audio)}else if(transcript&&!m.has_audio)box.push(el('p',t('gone'),{className:'soft'}));
     const change=(index,what,value)=>api('edit',{id:m.id,version,index,change:what,value}),speakers=[...new Set(['me',...(transcript?.turns||[]).map(x=>x.speaker),'?'])];
@@ -204,7 +209,7 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=stat
       who.style.color=turn.speaker==='me'?'var(--ink)':`var(--s${((n||1)-1)%6+1})`;const at=el('button',hms(turn.start),{type:'button',className:'at',disabled:!audio,onclick:()=>{audio.currentTime=turn.start;audio.play()}});
       side.append(who,el('br'),at);body.append(el('p',turn.text));line.append(side,body);
       if(part==='turns'&&!fixed){const tools=el('div',null,{className:'tools'}),tool=(k,f)=>tools.append(el('button',t(k),{type:'button',onclick:act(f)}));
-        tool('edit',async()=>{const v=await ask(t('askEdit'),t('ok'),turn.text,true);if(v&&v!==turn.text)await change(index,'text',v)});
+        tool('edit',async()=>{let v=turn.text,why='';while(true){v=await ask(why+t('askEdit'),t('ok'),v,true);if(!v||v===turn.text)return;try{return await change(index,'text',v)}catch(e){why=e.message+'\n\n'}}});
         const s=el('select',null,{onchange:act(()=>change(index,'speaker',s.value))});s.setAttribute('aria-label',t('who'));
         tool('who',()=>{if(!s.options.length){s.append(...speakers.map(x=>el('option',name(names,x),{value:x})),el('option',t('newSpeaker'),{value:'new'}));s.value=turn.speaker;tools.children[1].replaceWith(s);s.focus()}});
         tool('remove',async()=>{if(await ask(t('askRemove')+'\n\n'+turn.text,t('remove')))await change(index,'remove')});body.append(tools)}
@@ -227,10 +232,10 @@ function autoTheme(){const h=new Date().getHours();let s=null;try{s=JSON.parse(k
 $('theme').onclick=()=>{const v=document.documentElement.dataset.theme==='dark'?'light':'dark',d=new Date(),h=d.getHours();d.setHours(h<7?7:h<20?20:31,0,0,0);keep('theme',JSON.stringify({value:v,until:+d}));theme(v)};
 $('lang').onclick=()=>{lang=lang==='en'?'ru':'en';keep('lang',lang);words();draw()};
 // What is made while a folder is open belongs to it.
-async function added(m){if(folder[0]==='/')await many('folder',[m.id],{folder:folder.slice(1)});else folder='all';headed='';$('find').value=query='';answer=null;select(m.id)}
-$('record').onclick=act(async()=>{$('record').disabled=true;try{if(status.recording)select((await api('stop',{})).id);else{await added(await api('start',{title:$('title').value,microphone:$('mic').checked}));$('title').value=''}}finally{$('record').disabled=false}});
+async function added(m,into){clearTimeout(typing);asked++;$('find').value=query='';answer=null;if(into[0]==='/')await many('folder',[m.id],{folder:into.slice(1)});if(folder!==into||into[0]!=='/')folder='all';headed='';select(m.id)}
+$('record').onclick=act(async()=>{$('record').disabled=true;try{if(status.recording)select((await api('stop',{})).id);else{{const into=folder;await added(await api('start',{title:$('title').value,microphone:$('mic').checked}),into)};$('title').value=''}}finally{$('record').disabled=false}});
 $('import').onclick=()=>$('file').click();
-$('file').onchange=act(async()=>{const f=$('file').files[0];$('file').value='';if(f)await added(await api('import',f,{'X-Name':encodeURIComponent(f.name)}))});
+$('file').onchange=act(async()=>{const f=$('file').files[0];$('file').value='';const into=folder;if(f)await added(await api('import',f,{'X-Name':encodeURIComponent(f.name)}),into)});
 theme(autoTheme());words();refresh();setInterval(refresh,400);
 </script>
 </body>

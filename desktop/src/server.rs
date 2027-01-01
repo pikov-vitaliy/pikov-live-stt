@@ -3,7 +3,7 @@
 //! pages cannot read or delete meetings.
 
 use crate::app::{App, Res};
-use crate::meetings::{Edit, LISTEN, Store, TRANSCRIPT, version};
+use crate::meetings::{Edit, LISTEN, TRANSCRIPT, Transcript, version};
 use serde_json::{Value, json};
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
@@ -96,11 +96,16 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
         return match path.strip_prefix("/api/meeting/") {
             Some(id) => {
                 // Without a readable text the meeting can still be transcribed again.
-                let (text, problem) = match read_text(&app.store, id) {
-                    Ok(text) => (text, None),
-                    Err(error) => (None, Some(error.to_string())),
+                let bytes = match std::fs::read(app.store.dir(id)?.join(TRANSCRIPT)) {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                    other => Some(other?),
                 };
-                let (transcript, version) = text.unzip();
+                // The name of exactly this state, readable or not. Empty: there is no text.
+                let version = bytes.as_deref().map(version).unwrap_or_default();
+                let (transcript, problem) = match bytes.map(|b| serde_json::from_slice::<Transcript>(&b)).transpose() {
+                    Ok(transcript) => (transcript, None),
+                    Err(error) => (None, Some(format!("{TRANSCRIPT}: {error}"))),
+                };
                 let earlier = app.store.earlier(id)?;
                 Ok(json!({"transcript": transcript, "version": version, "earlier": earlier, "problem": problem}))
             }
@@ -158,7 +163,15 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
                 return Err("the folder has no name".into());
             }
             let ids: Vec<_> = app.store.list()?.into_iter().filter(|m| m.folder == from).map(|m| m.id).collect();
-            each(&json!({"ids": ids}), |id| Ok(app.store.update(id, |m| m.folder = to.clone()).map(drop)?))?
+            // One that was moved in the meantime stays where the user put it.
+            each(&json!({"ids": ids}), |id| {
+                app.store.update(id, |m| {
+                    if m.folder == from {
+                        m.folder = to.clone();
+                    }
+                })?;
+                Ok(())
+            })?
         }
         "/api/trash" => {
             let now = chrono::Local::now().to_rfc3339();
@@ -169,18 +182,6 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
         "/api/delete-audio" => json!(app.when_idle(id, |store| store.delete_audio(id))?),
         _ => return Err("unknown address".into()),
     })
-}
-
-/// The text together with the name of exactly this state of it.
-fn read_text(store: &Store, id: &str) -> std::io::Result<Option<(Value, String)>> {
-    match std::fs::read(store.dir(id)?.join(TRANSCRIPT)) {
-        Ok(bytes) => {
-            let transcript: crate::meetings::Transcript = serde_json::from_slice(&bytes)?;
-            Ok(Some((json!(transcript), version(&bytes))))
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
 }
 
 fn ids(body: &Value) -> Res<Vec<String>> {
@@ -274,6 +275,18 @@ mod tests {
         assert_eq!(range("bytes=100-", 100), None);
         assert_eq!(range("bytes=0-", 0), None);
         assert_eq!(range("items=0-1", 100), None);
+    }
+
+    #[test]
+    fn one_failure_does_not_stop_the_others() {
+        let done = std::cell::RefCell::new(Vec::new());
+        let answer = each(&json!({"ids": ["a", "b", "c"]}), |id| {
+            done.borrow_mut().push(id.to_string());
+            if id == "b" { Err("busy".into()) } else { Ok(()) }
+        });
+        assert_eq!(*done.borrow(), ["a", "b", "c"]);
+        assert_eq!(answer.unwrap(), json!({"failed": [{"id": "b", "error": "busy"}]}));
+        assert!(each(&json!({"id": "a"}), |_| Ok(())).is_err());
     }
 
     #[test]

@@ -93,7 +93,7 @@ fn look(meeting: &Meeting, dir: &Path, words: &[String]) -> Result<Found, String
             }
         }
     };
-    check("title", 0, 0.0, &meeting.folder, &meeting.title);
+    check("title", 0, 0.0, "", &meeting.title);
     check("notes", 0, 0.0, "", &meeting.notes);
     if meeting.has_text {
         let bytes = std::fs::read(dir.join(TRANSCRIPT)).map_err(|e| e.to_string())?;
@@ -148,16 +148,20 @@ pub fn search(store: &Store, query: &str) -> std::io::Result<Answer> {
     Ok(answer)
 }
 
-/// Bytes taken by sound and by everything else.
-pub fn sizes(store: &Store, id: &str) -> (u64, u64) {
-    let (mut sound, mut other) = (0, 0);
-    let Some(entries) = store.dir(id).ok().and_then(|dir| std::fs::read_dir(dir).ok()) else { return (0, 0) };
-    for entry in entries.flatten() {
-        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-        let name = entry.file_name().to_string_lossy().into_owned();
-        *(if name.ends_with(".json") { &mut other } else { &mut sound }) += size;
+/// Bytes taken by sound and by everything else, and whether every file was counted.
+pub fn sizes(store: &Store, id: &str) -> (u64, u64, bool) {
+    let (mut sound, mut other, mut whole) = (0, 0, true);
+    let Some(entries) = store.dir(id).ok().and_then(|dir| std::fs::read_dir(dir).ok()) else {
+        return (0, 0, false);
+    };
+    for entry in entries {
+        match entry.and_then(|entry| Ok((entry.file_name(), entry.metadata()?.len()))) {
+            Ok((name, size)) if name.to_string_lossy().ends_with(".json") => other += size,
+            Ok((_, size)) => sound += size,
+            Err(_) => whole = false,
+        }
     }
-    (sound, other)
+    (sound, other, whole)
 }
 
 #[cfg(test)]
@@ -200,6 +204,8 @@ mod tests {
         assert!(found(&store, "  ").is_empty());
         store.write_notes(&a, "", "спросить про лифт").unwrap();
         assert_eq!(found(&store, "лифт"), [(a.clone(), 1, "notes", 0)]);
+        store.update(&a, |m| m.folder = "Проект".into()).unwrap();
+        assert!(found(&store, "проект бюджет").is_empty());
         store.update(&a, |m| m.deleted = "now".into()).unwrap();
         assert!(found(&store, "лифт").is_empty());
     }
@@ -233,7 +239,8 @@ mod tests {
         let before = sizes(&store, &id);
         std::fs::write(store.dir(&id).unwrap().join("system.wav"), [0; 1000]).unwrap();
         std::fs::write(store.dir(&id).unwrap().join("text-1.json"), [0; 10]).unwrap();
-        assert_eq!(sizes(&store, &id), (1000, before.1 + 10));
+        assert_eq!(sizes(&store, &id), (1000, before.1 + 10, true));
+        assert_eq!(sizes(&store, "20000101-000000"), (0, 0, false));
     }
 
     /// Run with `cargo test --release -- --ignored --nocapture`.
