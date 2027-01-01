@@ -7,8 +7,10 @@ mod export;
 mod library;
 mod meetings;
 mod minutes;
+mod only;
 mod server;
 mod track;
+mod tray;
 
 use app::{App, Res, Settings, data_dir};
 use std::fs::OpenOptions;
@@ -18,8 +20,21 @@ use std::time::{Duration, Instant};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::windows::IconExtWindows;
-use tao::window::WindowBuilder;
+use tao::window::{Icon, Window, WindowBuilder};
+use tray::Asked;
 use wry::{WebContext, WebViewBuilder};
+
+/// What the user has chosen in the window, as the page wrote it down.
+fn choices(home: &std::path::Path) -> serde_json::Value {
+    let text = std::fs::read(home.join("window.json")).unwrap_or_default();
+    serde_json::from_slice(&text).ok().filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}))
+}
+
+/// What the event loop hears besides the window itself.
+enum Said {
+    Page(String),
+    Tray(Asked),
+}
 
 /// The recognition scripts lie next to the program. One that was just built is
 /// in the `target` folder of the source, and `cargo run` names that folder.
@@ -68,13 +83,13 @@ fn run() -> Res<()> {
     let home = data_dir();
     std::fs::create_dir_all(&home)?;
     // A second copy would take the recording in progress for a broken one.
-    let _only = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .share_mode(0)
-        .open(home.join("running.lock"))
-        .map_err(|_| "Pikov LiveSTT is already running")?;
+    let only =
+        OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(home.join("running.lock"));
+    let _only = match only {
+        Ok(file) => file,
+        Err(_) if only::show_the_other(&home) => return Ok(()),
+        Err(_) => return Err("Pikov LiveSTT is already running".into()),
+    };
     let app = App::new(Settings::load(&home)?, engine()?)?;
     if let [flag, port] = arguments.as_slice()
         && *flag == "--no-window"
@@ -85,41 +100,78 @@ fn run() -> Res<()> {
         }
     }
     let address = server::serve(app.clone(), 0)?;
-    let events = EventLoopBuilder::<()>::with_user_event().build();
-    let saved = events.create_proxy();
+    let events = EventLoopBuilder::<Said>::with_user_event().build();
+    let sender = events.create_proxy();
+    let say = move |what| {
+        let _ = sender.send_event(what);
+    };
+    let (typed, clicked, started) = (say.clone(), say.clone(), say);
     let window = WindowBuilder::new()
         .with_title("Pikov LiveSTT")
-        // The number build.rs gives to the icon.
-        .with_window_icon(tao::window::Icon::from_resource(1, None).ok())
+        .with_window_icon(Icon::from_resource(tray::ICON, None).ok())
         .with_inner_size(tao::dpi::LogicalSize::new(1120.0, 760.0))
         .with_min_inner_size(tao::dpi::LogicalSize::new(420.0, 520.0))
         .build(&events)?;
     let mut context = WebContext::new(Some(home.join("window")));
     let page = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(&address)
-        // The page says that everything typed in it is stored.
-        .with_ipc_handler(move |_| {
-            let _ = saved.send_event(());
-        })
+        .with_initialization_script(format!("window.choices = {};", choices(&home)))
+        .with_ipc_handler(move |request| typed(Said::Page(request.into_body())))
         .build(&window)?;
+    let mut tray = tray::Tray::new(move |asked| clicked(Said::Tray(asked)))?;
+    only::listen(&home, move || started(Said::Tray(Asked::Show)));
+    let show = |window: &Window| {
+        // Shown while still minimised, it would go back to the clock at once.
+        window.set_minimized(false);
+        window.set_visible(true);
+        window.set_focus();
+    };
     let mut asked: Option<Instant> = None;
+    let kept = home.join("window.json");
     events.run(move |event, _, flow| {
-        *flow = ControlFlow::Wait;
-        match event {
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                let again = asked.is_some_and(|at| at.elapsed() < Duration::from_secs(20));
-                if app.is_recording() {
-                    // Closing by accident must not end the recording of a meeting.
-                    window.set_minimized(true);
-                } else if again {
-                    // The page does not answer, or the user has seen why it stays.
-                    *flow = ControlFlow::Exit;
-                } else {
-                    let _ = page.evaluate_script("closing()");
-                    asked = Some(Instant::now());
-                }
+        // The icon follows the recording, whoever has started or stopped it.
+        *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(500));
+        if tray.recording(app.is_recording()) {
+            let icon = if app.is_recording() { tray::RECORDING } else { tray::ICON };
+            window.set_window_icon(Icon::from_resource(icon, None).ok());
+        }
+        let mut close = || {
+            let again = asked.is_some_and(|at| at.elapsed() < Duration::from_secs(20));
+            if app.is_recording() {
+                // Closing by accident must not end the recording of a meeting.
+                window.set_visible(false);
+            } else if again {
+                // The page does not answer, or the user has seen why it stays.
+                *flow = ControlFlow::Exit;
+            } else {
+                let _ = page.evaluate_script("closing()");
+                asked = Some(Instant::now());
             }
-            Event::UserEvent(()) if !app.is_recording() => *flow = ControlFlow::Exit,
+        };
+        match event {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => close(),
+            Event::UserEvent(Said::Tray(Asked::Exit)) => close(),
+            // A minimised window lives near the clock.
+            Event::WindowEvent { event: WindowEvent::Resized(_), .. } if window.is_minimized() => {
+                window.set_visible(false)
+            }
+            Event::UserEvent(Said::Tray(Asked::Show)) => show(&window),
+            Event::UserEvent(Said::Tray(Asked::Record)) => {
+                let _ = page.evaluate_script(&format!("fromTray({})", !app.is_recording()));
+            }
+            Event::UserEvent(Said::Page(text)) => match text.as_str() {
+                // Everything typed in the page is stored.
+                "saved" if !app.is_recording() => *flow = ControlFlow::Exit,
+                // The page has something to say.
+                "show" => show(&window),
+                "en" | "ru" => tray.russian(text == "ru"),
+                // The language and the theme. Losing them is not worth a message.
+                text => {
+                    if let Some(choices) = text.strip_prefix("keep ") {
+                        let _ = meetings::write_whole(&kept, choices.as_bytes());
+                    }
+                }
+            },
             _ => {}
         }
     })

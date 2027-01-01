@@ -18,6 +18,7 @@ The command installs the program for the current user, puts shortcuts on the des
 
 - Hears every calling app: Zoom, Teams, a browser, a softphone. It records what the computer plays, and your microphone as a separate track.
 - Shows live text with the speakers told apart. Any line can be copied at once.
+- Starts a recording from the icon near the clock: right-click, **Start recording**. A red dot on the icon means that a recording is running.
 - After **Stop** it transcribes the whole recording again, more accurately. Name a speaker once, and the name appears everywhere.
 - Drafts the minutes with a language model on your computer (Ollama): summary, decisions, action items with owners and due dates, open questions.
 - Keeps a library: search through everything that was said, folders, notes, corrections with the earlier text kept, trash.

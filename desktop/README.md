@@ -19,7 +19,7 @@ The list on the left is the library:
 
 **Open a recording** does the same for a file: wav, mp3, m4a, ogg, opus, flac, mp4, webm, mkv.
 
-Closing the window during a recording only minimises it.
+A minimised window stays as an icon near the clock. Right-click the icon to start or stop a recording at once; a red dot on it means that a recording is running. Closing the window during a recording hides it there as well.
 
 ## Set up
 
