@@ -1,5 +1,6 @@
-//! Records what Windows plays and what the microphone hears.
+//! Records what Windows plays and what the microphone hears, or what the extension sends from a tab.
 
+use crate::tab::Feed;
 use crate::track::{RATE, TOLERANCE, Track};
 use std::error::Error;
 use std::path::Path;
@@ -85,7 +86,7 @@ impl Meter {
         self.problem.lock().unwrap().clone()
     }
 
-    fn set_problem(&self, problem: Option<String>) {
+    pub fn set_problem(&self, problem: Option<String>) {
         *self.problem.lock().unwrap() = problem;
     }
 
@@ -95,7 +96,7 @@ impl Meter {
         heard.map(|time| (clock() - time).max(0) as f64 / SECOND as f64)
     }
 
-    fn hear(&self, samples: &[i16], time: i64) {
+    pub fn hear(&self, samples: &[i16], time: i64) {
         let peak = samples.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
         if peak >= QUIET {
             *self.heard.lock().unwrap() = Some(time);
@@ -203,9 +204,14 @@ impl Times {
     }
 }
 
+/// Where the sound of a recording comes from.
+enum From {
+    Windows(Arc<Times>, Vec<(Source, JoinHandle<Closed>)>),
+    Tab(Arc<Feed>),
+}
+
 pub struct Recorder {
-    times: Arc<Times>,
-    threads: Vec<(Source, JoinHandle<Closed>)>,
+    from: From,
     pub system: Arc<Meter>,
     pub calls: Arc<Meter>,
     pub microphone: Arc<Meter>,
@@ -224,36 +230,62 @@ impl Recorder {
                 (source, thread::spawn(move || record(tape)))
             })
             .collect();
-        Self { times, threads, system, calls, microphone }
+        Self { from: From::Windows(times, threads), system, calls, microphone }
+    }
+
+    pub fn of_tab(feed: Arc<Feed>) -> Self {
+        let (system, microphone) = (feed.system.clone(), feed.microphone.clone());
+        Self { from: From::Tab(feed), system, calls: Arc::default(), microphone }
     }
 
     /// The length of the recording so far, without the pauses.
     pub fn seconds(&self) -> f64 {
-        self.times.position(clock()) as f64 / RATE as f64
+        match &self.from {
+            From::Windows(times, _) => times.position(clock()) as f64 / RATE as f64,
+            From::Tab(feed) => feed.seconds(),
+        }
     }
 
     pub fn switch(&self, side: Side, on: bool) {
-        self.times.switch(side, on, clock);
+        match &self.from {
+            From::Windows(times, _) => times.switch(side, on, clock),
+            From::Tab(feed) => feed.switch(side, on),
+        }
     }
 
     pub fn pause(&self, on: bool) {
-        self.times.pause(on, clock);
+        match &self.from {
+            From::Windows(times, _) => times.pause(on, clock),
+            From::Tab(feed) => feed.pause(on),
+        }
     }
 
     pub fn is_on(&self, side: Side) -> bool {
-        self.times.spans.lock().unwrap().off[side as usize].last().is_none_or(|(_, to)| *to != i64::MAX)
+        match &self.from {
+            From::Windows(times, _) => {
+                times.spans.lock().unwrap().off[side as usize].last().is_none_or(|(_, to)| *to != i64::MAX)
+            }
+            From::Tab(feed) => feed.is_on(side),
+        }
     }
 
     pub fn is_paused(&self) -> bool {
-        self.times.spans.lock().unwrap().pauses.last().is_some_and(|(_, to)| *to == i64::MAX)
+        match &self.from {
+            From::Windows(times, _) => times.spans.lock().unwrap().pauses.last().is_some_and(|(_, to)| *to == i64::MAX),
+            From::Tab(feed) => feed.is_paused(),
+        }
     }
 
     /// Stop every track at the same moment and wait until the files are
     /// complete.
     pub fn finish(self) -> Recorded {
-        let end = self.times.finish(clock);
+        let (times, threads) = match self.from {
+            From::Windows(times, threads) => (times, threads),
+            From::Tab(feed) => return feed.finish(),
+        };
+        let end = times.finish(clock);
         let (mut warnings, mut calls) = (Vec::new(), false);
-        for (source, thread) in self.threads {
+        for (source, thread) in threads {
             match thread.join() {
                 Ok((exists, found)) => {
                     calls |= exists && source == Source::Calls;
@@ -262,7 +294,7 @@ impl Recorder {
                 Err(_) => warnings.push(format!("{}: recording stopped unexpectedly.", source.name())),
             }
         }
-        Recorded { seconds: self.times.position(end) as f64 / RATE as f64, calls, warnings }
+        Recorded { seconds: times.position(end) as f64 / RATE as f64, calls, warnings }
     }
 }
 
@@ -284,7 +316,7 @@ unsafe extern "system" {
 type Closed = (bool, Vec<String>);
 
 /// The clock Windows stamps audio packets with.
-fn clock() -> i64 {
+pub fn clock() -> i64 {
     let (mut ticks, mut frequency) = (0i64, 1i64);
     // SAFETY: both calls only write one i64 through a valid pointer.
     unsafe {

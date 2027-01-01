@@ -10,6 +10,7 @@ mod minutes;
 mod model;
 mod only;
 mod server;
+mod tab;
 mod track;
 mod tray;
 
@@ -100,6 +101,7 @@ fn run() -> Res<()> {
         Err(_) => return Err("Pikov LiveSTT is already running".into()),
     };
     let app = App::new(Settings::load(&home)?, engine()?)?;
+    app.open_to_extension();
     if let [flag, port] = arguments.as_slice()
         && *flag == "--no-window"
     {

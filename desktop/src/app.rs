@@ -3,6 +3,7 @@
 use crate::capture::{Recorded, Recorder, Side};
 use crate::meetings::{CALLS, KINDS, MICROPHONE, Meeting, State, Store};
 use crate::model::{Group, Model};
+use crate::tab::Feed;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -46,6 +47,8 @@ pub struct Settings {
     pub minutes_at_once: bool,
     /// The user has agreed to the download of the model for the minutes.
     pub minutes_download: bool,
+    /// Where the Chrome extension finds the program. The same number stands in the extension.
+    pub extension_port: u16,
 }
 
 fn first_model() -> String {
@@ -76,6 +79,7 @@ impl Default for Settings {
             minutes_model: "gemma4:12b-it-qat".into(),
             minutes_at_once: false,
             minutes_download: false,
+            extension_port: 47610,
         }
     }
 }
@@ -237,6 +241,8 @@ pub struct App {
     pub model: Mutex<Model>,
     /// Turning the minutes on and off and deleting the model, one after another.
     pub switching: Mutex<()>,
+    /// Why the Chrome extension cannot reach the program.
+    extension: Mutex<Option<String>>,
 }
 
 impl App {
@@ -252,6 +258,7 @@ impl App {
             }),
             model: Mutex::default(),
             switching: Mutex::default(),
+            extension: Mutex::default(),
             settings,
             engine,
             work: Mutex::new(Work { queue, ..Work::default() }),
@@ -266,6 +273,13 @@ impl App {
             eprintln!("{error}");
         }
         Ok(app)
+    }
+
+    /// Let the Chrome extension in. Without it the program works as usual.
+    pub fn open_to_extension(self: &Arc<Self>) {
+        let port = self.settings.extension_port;
+        let problem = crate::tab::open(self, port).err().map(|error| format!("port {port}: {error}"));
+        *self.extension.lock().unwrap() = problem;
     }
 
     pub fn choices(&self) -> Choices {
@@ -312,7 +326,7 @@ impl App {
         Ok(
             json!({"recording": recording, "working": current, "waiting": waiting, "live": self.live.lock().unwrap().version, "revision": self.store.revision(),
                 "free": free_space(self.store.root()),
-                "settings": self.choices(), "model": self.model_state()}),
+                "settings": self.choices(), "extension": *self.extension.lock().unwrap(), "model": self.model_state()}),
         )
     }
 
@@ -435,6 +449,18 @@ impl App {
 
     /// `on`: the computer sound, the microphone. Both can be switched later.
     pub fn start(self: &Arc<Self>, title: &str, on: [bool; 2]) -> Res<Meeting> {
+        self.begin(title, on, |dir| Recorder::start(dir, on))
+    }
+
+    /// Record a tab: the sound comes into the feed.
+    pub fn start_tab(self: &Arc<Self>, title: &str, on: [bool; 2]) -> Res<(Meeting, Arc<Feed>)> {
+        let mut feed = None;
+        let meeting =
+            self.begin(title, on, |dir| Recorder::of_tab(feed.insert(Arc::new(Feed::new(dir, on))).clone()))?;
+        Ok((meeting, feed.expect("the recording has begun")))
+    }
+
+    fn begin(self: &Arc<Self>, title: &str, on: [bool; 2], recorder: impl FnOnce(&Path) -> Recorder) -> Res<Meeting> {
         let mut work = self.work.lock().unwrap();
         if work.recording.is_some() {
             return Err("a recording is already running".into());
@@ -445,7 +471,7 @@ impl App {
             m.audio = vec!["system.wav".into()];
             m.audio.extend(on[1].then(|| MICROPHONE.into()));
         })?;
-        let recorder = Recorder::start(&self.store.dir(&id)?, on);
+        let recorder = recorder(&self.store.dir(&id)?);
         work.recording = Some((id.clone(), recorder));
         self.start_live(&id);
         Ok(meeting)
@@ -534,6 +560,15 @@ impl App {
             silent: [latest, r.microphone.silent_for()],
             broken: [&r.system, &r.calls, &r.microphone].map(|source| source.problem().is_some()),
         })
+    }
+
+    /// This meeting is being recorded.
+    pub fn records(&self, id: &str) -> bool {
+        running(&self.work.lock().unwrap(), id).is_ok()
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.choices().live
     }
 
     /// True while closing the program would lose a part of a recording. A result that
