@@ -57,6 +57,17 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           python -m unittest discover -s engine -p "test_*.py"
 
+      - name: Setup names what is missing and changes nothing
+        shell: powershell
+        run: |
+          $env:LIVE_STT_HOME = Join-Path $env:RUNNER_TEMP 'home'
+          $said = .\setup.ps1 -Folder (Join-Path $env:RUNNER_TEMP 'data') 6>&1 | Out-String
+          $said
+          if ($LASTEXITCODE -ne 1) { throw "exit code $LASTEXITCODE" }
+          if ($said -notmatch '\[missing\] Recognition model GigaAM-v3') { throw 'the missing model was not named' }
+          if ((Test-Path $env:LIVE_STT_HOME) -or (Test-Path (Join-Path $env:RUNNER_TEMP 'data'))) { throw 'the check wrote to the disk' }
+          exit 0
+
   lint:
     name: Lint and lockfile
     runs-on: ubuntu-latest

@@ -1,0 +1,194 @@
+<#
+.SYNOPSIS
+Checks what the Windows program needs, and with -Download installs what is missing.
+
+.DESCRIPTION
+Without -Download nothing is changed: the script says what is there, what is
+missing and how much would be downloaded. With -Download it creates two Python
+environments and fetches two models into -Folder, then writes their places to
+settings.json. Settings that already work are left as they are.
+
+.EXAMPLE
+.\setup.ps1
+.\setup.ps1 -Download
+#>
+[CmdletBinding()]
+param(
+    [switch] $Download,
+    # Environments and models go here: about 6 GB with an NVIDIA card, 2.5 GB without.
+    [string] $Folder = (Join-Path $env:LOCALAPPDATA 'Pikov LiveSTT\engine-data')
+)
+$ErrorActionPreference = 'Stop'
+# Invoke-WebRequest and pip are much slower with a progress bar in Windows PowerShell.
+$ProgressPreference = 'SilentlyContinue'
+
+$Home_ = if ($env:LIVE_STT_HOME) { $env:LIVE_STT_HOME } else { Join-Path $env:LOCALAPPDATA 'Pikov LiveSTT' }
+$SettingsFile = Join-Path $Home_ 'settings.json'
+
+# The versions the program was tested with.
+$Recognition = 'onnx-asr==0.14.0', 'onnxruntime==1.32.0', 'numpy==2.4.6'
+$Torch = 'torch==2.11.0'
+$Speakers = 'transformers==5.25.1', 'numpy'
+$SpeakerModel = 'nvidia/Nemotron-3-Diarization'
+$GigaAM = 'https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2'
+$GigaAMFiles = [ordered]@{
+    'LICENSE.txt'               = 'f00de6715714c7a63d08639cdbfaa40224eefc407302614bd19f1a8b98c875aa'
+    'config.json'               = 'a1f7fafb2f1c5ebc540390e9236370bbb2cdf38eb3b680c6981f10fd35bd2899'
+    'v3_e2e_rnnt.yaml'          = 'd23270a1f327e365ebc4554b7ceee69ac12898e21092c18085151516aa58f91b'
+    'v3_e2e_rnnt_vocab.txt'     = '39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7'
+    'v3_e2e_rnnt_joint.onnx'    = '602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c'
+    'v3_e2e_rnnt_decoder.onnx'  = '7b0a16d67fd2cb37061decc93c69e364a9ab27afee3c57495d55b1c974cf7231'
+    'v3_e2e_rnnt_encoder.onnx'  = 'cd60b3764a832e8560ae6d3ad0b10adc1a42ffae412b9476f25620aae4f4a508'
+}
+
+# Runs a program and returns its exit code; its messages go to the screen only when asked.
+function Invoke-Program([string] $Program, [string[]] $Arguments, [switch] $Show) {
+    # Windows PowerShell turns every line of stderr into an error that would stop the script.
+    $ErrorActionPreference = 'Continue'
+    if ($Show) { & $Program @Arguments 2>&1 | ForEach-Object { Write-Host "    $_" } }
+    else { & $Program @Arguments 2>&1 | Out-Null }
+    $LASTEXITCODE
+}
+
+function Test-Python([string] $Python, [string] $Modules) {
+    if (-not $Python -or -not (Get-Command $Python -ErrorAction Ignore)) { return $false }
+    (Invoke-Program $Python @('-c', "import $Modules")) -eq 0
+}
+
+function Find-Python {
+    foreach ($version in '3.13', '3.12', '3.11', '3.14') {
+        if ((Get-Command py -ErrorAction Ignore) -and (Invoke-Program 'py' @("-$version", '-c', 'pass')) -eq 0) {
+            return 'py', "-$version"
+        }
+    }
+    if ((Get-Command python -ErrorAction Ignore) -and
+        (Invoke-Program 'python' @('-c', 'import sys; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 14))')) -eq 0) {
+        return , 'python'
+    }
+}
+
+# A new environment; one that was left half made is completed.
+function Install-Environment([string] $Path, [object[]] $Steps) {
+    $python = Join-Path $Path 'Scripts\python.exe'
+    if (-not (Test-Path $python)) {
+        $base = @(Find-Python)
+        if (-not $base) { throw 'Python 3.11 to 3.14 was not found. Install it from https://www.python.org/downloads/windows/ and start this script again.' }
+        $arguments = @($base | Select-Object -Skip 1) + @('-m', 'venv', $Path)
+        if ((Invoke-Program $base[0] $arguments -Show) -ne 0) { throw "The environment $Path could not be created." }
+    }
+    foreach ($step in $Steps) {
+        $arguments = @('-m', 'pip', 'install', '--disable-pip-version-check', '--progress-bar', 'off') + $step
+        if ((Invoke-Program $python $arguments -Show) -ne 0) { throw "pip could not install: $step. Start the script again to continue." }
+    }
+    $python
+}
+
+# Get-FileHash is missing when Windows PowerShell is started from PowerShell 7.
+function Get-Sha256([string] $Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-' } finally { $stream.Dispose(); $sha.Dispose() }
+}
+
+# Continues a file that was cut off, and keeps it only when it is the right one.
+function Save-Verified([string] $Url, [string] $Target, [string] $Sha256) {
+    if ((Test-Path $Target) -and (Get-Sha256 $Target) -eq $Sha256) { return }
+    $part = "$Target.part"
+    Write-Host "    $(Split-Path $Target -Leaf)"
+    $code = Invoke-Program 'curl.exe' @('--silent', '--show-error', '--fail', '--location', '--retry', '3', '--continue-at', '-', '--output', $part, $Url) -Show
+    # A finished file cannot be continued, and the server says so; the checksum decides.
+    if (-not (Test-Path $part)) { throw "$Url was not downloaded (curl: $code). Start the script again." }
+    $hash = Get-Sha256 $part
+    if ($hash -ne $Sha256) {
+        if ($code -eq 0) { Remove-Item -LiteralPath $part }
+        throw "$Target is incomplete or not the expected file (curl: $code, SHA-256 $hash). Start the script again."
+    }
+    Move-Item -LiteralPath $part -Destination $Target -Force
+}
+
+function Test-GigaAM([string] $Path) {
+    if (-not $Path) { return $false }
+    -not ($GigaAMFiles.Keys | Where-Object { $_ -ne 'LICENSE.txt' -and -not (Test-Path (Join-Path $Path $_)) })
+}
+
+# The snapshot of a model in a Hugging Face cache, where the program looks for it.
+function Find-Cached([string] $Cache, [string] $Model, [string] $File) {
+    if (-not $Cache) { $Cache = if ($env:HF_HOME) { $env:HF_HOME } else { Join-Path $env:USERPROFILE '.cache\huggingface' } }
+    $pattern = Join-Path $Cache "hub\models--$($Model -replace '/', '--')\snapshots\*\$File"
+    [bool](Get-ChildItem $pattern -ErrorAction Ignore)
+}
+
+$settings = if (Test-Path $SettingsFile) { Get-Content $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json } else { [pscustomobject]@{} }
+function Get-Setting([string] $Name, [string] $Default) {
+    if ($settings.PSObject.Properties[$Name]) { [string] $settings.$Name } else { $Default }
+}
+# Every finished part is written at once, so a stop later loses nothing.
+function Set-Setting([string] $Name, [string] $Value) {
+    $settings | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force
+    # Through a file next to it: a cut-off write must not damage the settings. No byte order mark, the program does not expect one.
+    [IO.File]::WriteAllText("$SettingsFile.new", ($settings | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+    Move-Item -LiteralPath "$SettingsFile.new" -Destination $SettingsFile -Force
+}
+$missing = 0
+# Says how one part is, and with -Download puts it right.
+function Resolve-Part([string] $Name, [bool] $Ready, [string] $Need, [scriptblock] $Install) {
+    if ($Ready) { Write-Host "[ok]      $Name"; return }
+    if (-not $Download -or -not $Install) {
+        Write-Host "[missing] $Name - $Need"
+        $script:missing++
+        return
+    }
+    Write-Host "[install] $Name - $Need"
+    . $Install
+    Write-Host "[ok]      $Name"
+}
+
+$nvidia = [bool](Get-Command nvidia-smi -ErrorAction Ignore)
+if ($Download) { New-Item -ItemType Directory -Force $Folder, $Home_ | Out-Null }
+
+Resolve-Part 'ffmpeg' ([bool](Get-Command ffmpeg -ErrorAction Ignore)) 'run: winget install Gyan.FFmpeg, then open a new window'
+
+$model = Get-Setting 'model' 'gigaam-v3'
+if ($model -like 'gigaam*') {
+    Resolve-Part 'Recognition libraries' (Test-Python (Get-Setting 'python' 'python') 'onnx_asr, onnxruntime, numpy') 'about 40 MB' {
+        Set-Setting 'python' (Install-Environment (Join-Path $Folder 'recognition') (, $Recognition))
+    }
+    $ready = (Test-GigaAM (Get-Setting 'model_folder' '')) -or
+        (-not (Get-Setting 'model_folder' '') -and (Find-Cached '' 'istupakov/gigaam-v3-onnx' 'v3_e2e_rnnt_encoder.onnx'))
+    Resolve-Part 'Recognition model GigaAM-v3' $ready '890 MB' {
+        $target = Join-Path $Folder 'gigaam-v3'
+        New-Item -ItemType Directory -Force $target | Out-Null
+        foreach ($file in $GigaAMFiles.Keys) { Save-Verified "$GigaAM/$file" (Join-Path $target $file) $GigaAMFiles[$file] }
+        Set-Setting 'model_folder' $target
+    }
+}
+else {
+    Resolve-Part "Recognition libraries for $model" (Test-Python (Get-Setting 'python' 'python') 'faster_whisper, numpy') 'this script installs only GigaAM-v3; see desktop\README.md'
+}
+
+$index = if ($nvidia) { 'https://download.pytorch.org/whl/cu128' } else { 'https://download.pytorch.org/whl/cpu' }
+$size = if ($nvidia) { 'about 3 GB, for the NVIDIA card' } else { 'about 200 MB, for the processor' }
+Resolve-Part 'Speaker libraries' (Test-Python (Get-Setting 'speakers_python' 'python') 'torch, transformers, numpy') $size {
+    Set-Setting 'speakers_python' (Install-Environment (Join-Path $Folder 'speakers') @(@($Torch, '--index-url', $index), $Speakers))
+}
+Resolve-Part 'Speaker model' (Find-Cached (Get-Setting 'speakers_cache' '') $SpeakerModel 'model.safetensors') '400 MB' {
+    $python = Get-Setting 'speakers_python' 'python'
+    $cache = Join-Path $Folder 'models'
+    $before = $env:HF_HOME
+    $env:HF_HOME = $cache
+    try {
+        $code = "from huggingface_hub import snapshot_download as get; get('$SpeakerModel', allow_patterns=['config.json', 'processor_config.json', 'model.safetensors'])"
+        if ((Invoke-Program $python @('-c', $code) -Show) -ne 0) { throw 'The speaker model was not downloaded. Start the script again to continue.' }
+    }
+    finally { $env:HF_HOME = $before }
+    Set-Setting 'speakers_cache' $cache
+}
+
+if ($missing) {
+    Write-Host ''
+    Write-Host "Missing parts: $missing."
+    if (-not $Download) { Write-Host "To install them into $Folder start: .\setup.ps1 -Download" }
+    exit 1
+}
+Write-Host ''
+Write-Host 'Everything is in place. Start pikov-live-stt.exe.'

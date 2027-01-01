@@ -21,7 +21,9 @@ Closing the window during a recording only minimises it.
 
 ## Set up
 
-Needed: Windows 11, `ffmpeg` in `PATH`, and two Python environments, because the two models want different libraries:
+Start with [Record and transcribe meetings on Windows](../docs/windows-program.md). In short: `.\setup.ps1` says what is missing, and `.\setup.ps1 -Download` installs it. Settings that already work are left alone.
+
+To set it up by hand you need `ffmpeg` in `PATH` and two Python environments, because the two models want different libraries:
 
 - recognition: `onnx-asr`, `onnxruntime`, `numpy`. For Whisper models `faster-whisper` instead, and for an NVIDIA card `nvidia-cublas-cu12` and `nvidia-cudnn-cu12`;
 - speakers: `torch`, `transformers`, `numpy`. Without it the text is still produced, with "Unknown speaker".
