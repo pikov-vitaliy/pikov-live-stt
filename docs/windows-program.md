@@ -181,6 +181,8 @@ To record a meeting, open its tab, click the icon and then **Record**. Opening t
 
 After **Finish** the program transcribes the whole recording again. The panel then shows the final text, which you can copy or save, and the meeting with its sound is in the library of the program. To record once more, click **Record** again. To record another tab, finish the current recording, go to that tab, click the icon there and then **Record**: Chrome hands over the sound of a tab only after a click on the icon. Click **Finish** before you close the browser. If the browser stops answering, the program ends the recording after about 30 seconds and keeps the sound it has received.
 
+The format of the text, its size and **Write to file…** are under **Settings and help** at the bottom of the panel. The moon or the sun next to it switches between the light and the dark look, and the button to the left of it changes the language between recordings.
+
 If the panel says that some of the sound is missing, the browser could not keep up. Close the programs you do not need; the library tells how many seconds were lost.
 
 During the recording the extension saves a draft in the browser from time to time. If the recording breaks off, open the panel again before you start a new one: it offers the last saved copy, if there is one.
