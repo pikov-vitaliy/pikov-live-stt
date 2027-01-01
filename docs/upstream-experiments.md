@@ -1,3 +1,5 @@
+> Notes of the upstream WhisperLiveKit project, kept as they were. They are about its server, not about the Windows program.
+
 # 1. Simulstreaming: Decouple the encoder for faster inference
 
 Simulstreaming encoder time (whisperlivekit/simul_whisper/simul_whisper.py l. 397) experimentations :

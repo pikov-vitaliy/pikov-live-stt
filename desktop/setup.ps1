@@ -201,7 +201,7 @@ if ($model -clike 'gigaam*') {
     }
 }
 else {
-    $see = 'this script installs only GigaAM-v3; see docs\windows-program.md, "Another language"'
+    $see = 'this script installs only GigaAM-v3; see "Another language" in the Help of the program'
     Resolve-Part 'Recognition libraries for Whisper' { Test-Python (Get-Setting 'python' 'python') 'import faster_whisper, numpy' } $see
     $load = "import sys; from faster_whisper import WhisperModel; WhisperModel(sys.argv[1], device='cpu', compute_type='int8', local_files_only=True)"
     Resolve-Part "Recognition model $model" { Test-Python (Get-Setting 'python' 'python') $load @(@(& $modelFolder) + $model)[0] } $see
@@ -226,15 +226,7 @@ Resolve-Part 'Speaker model' { Test-Python (Get-Setting 'speakers_python' 'pytho
     Set-Setting 'speakers_cache' $cache
 }
 
-# The minutes are an addition: without them everything else works, so nothing here counts as missing.
-$server = Get-Setting 'minutes_server' 'http://127.0.0.1:11434'
-$name = Get-Setting 'minutes_model' 'gemma4:12b-it-qat'
-$run = "import runpy, sys; del sys.argv[0]; runpy.run_path(sys.argv[0], run_name='__main__')"
-$problem = Test-Python (Get-Setting 'python' 'python') $run @((Join-Path $Engine 'minutes.py'), '--server', $server, '--model', $name)
-if ($problem) {
-    Write-Host "[extra]   Meeting minutes - optional; see docs\windows-program.md, `"Minutes`"`n          ($problem)"
-}
-else { Write-Host "[ok]      Meeting minutes" }
+Write-Host '[extra]   Meeting minutes - turn them on in the Settings of the program'
 
 if ($missing) {
     Write-Host ''

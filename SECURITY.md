@@ -5,8 +5,8 @@
 
 ## Supported versions
 
-Before the first Pikov LiveSTT release, only the current `main` branch is
-supported. After releases begin, this section will list their support status.
+Security fixes go into the latest release of the Windows program on npm and into
+the current `main` branch. Please update before you report a problem, if you can.
 
 The upstream WhisperLiveKit engine follows its own support policy. Reports that
 affect unchanged upstream code may be coordinated privately with the upstream

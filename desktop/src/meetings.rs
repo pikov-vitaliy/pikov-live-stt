@@ -216,8 +216,8 @@ impl Store {
     }
 
     pub fn create(&self, title: &str) -> io::Result<Meeting> {
-        let now = chrono::Local::now();
-        let stamp = now.format("%Y%m%d-%H%M%S").to_string();
+        let now = jiff::Zoned::now();
+        let stamp = now.strftime("%Y%m%d-%H%M%S").to_string();
         let mut id = stamp.clone();
         for copy in 2..100 {
             match fs::create_dir(self.dir(&id)?) {
@@ -229,10 +229,10 @@ impl Store {
             }
         }
         let title = match title.trim() {
-            "" => now.format("Meeting %Y-%m-%d %H:%M").to_string(),
+            "" => now.strftime("Meeting %Y-%m-%d %H:%M").to_string(),
             given => given.to_string(),
         };
-        let meeting = Meeting { id, title, started: now.to_rfc3339(), ..Meeting::default() };
+        let meeting = Meeting { id, title, started: moment(&now), ..Meeting::default() };
         self.save(&meeting)?;
         Ok(meeting)
     }
@@ -607,10 +607,15 @@ pub(crate) fn keep_earlier(dir: &Path, file: &str) -> io::Result<()> {
             return Ok(());
         }
     }
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let stamp = jiff::Zoned::now().strftime("%Y%m%d-%H%M%S").to_string();
     let begin = prefix(file);
     let name = (0..).map(|n| format!("{begin}{stamp}-{n:03}.json")).find(|name| !names.contains(name)).unwrap();
     write_whole(&dir.join(name), &bytes)
+}
+
+/// 2027-01-31T10:00:00+01:00
+pub fn moment(time: &jiff::Zoned) -> String {
+    time.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
 }
 
 fn no_transcript() -> io::Error {

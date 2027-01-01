@@ -6,6 +6,7 @@ proposes. What it says about people, dates and places is kept when the
 transcript has it, and left out otherwise.
 """
 import argparse
+import http.client
 import json
 import os
 import re
@@ -17,6 +18,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+import local_model
+from local_model import Problem, report
 
 PART = 20000
 """Characters of the meeting given to the model at once."""
@@ -67,12 +71,16 @@ dropped: the numbers of earlier tasks that are called off in this part, are no l
 Empty lists are normal."""
 
 
-class Problem(Exception):
-    """Something to tell the user in one line."""
+class Silent(Problem):
+    """The server does not answer, or no longer does."""
 
 
-def report(**event):
-    print(json.dumps(event, ensure_ascii=False), flush=True)
+class Missing(Problem):
+    """Something has to be installed: "ollama", "model" or "server"."""
+
+    def __init__(self, what, text):
+        super().__init__(text)
+        self.what = what
 
 
 def label(speaker):
@@ -139,6 +147,12 @@ def was_said(words, said):
 def check_due(due, said):
     """The deadline, if all of it was said there."""
     due = due.strip().strip(".")
+    # "After Friday" is not "by Friday".
+    after = [set(re.findall(r"\b(?:после|after)\s+(?:the\s+)?(\w+)", text.lower())) for text in (due, said)]
+    late, late_said = (stems(" ".join(words)) for words in after)
+    told = len(due.split()) > 1 and due.lower() in said.lower()
+    if late - late_said or stems(due) & late_said and not late and not told:
+        return ""
     return due if was_said(due, said) else ""
 
 
@@ -164,14 +178,16 @@ def check_who(who, turns, names, said):
 
 
 class Model:
-    def __init__(self, server, name):
-        self.server, self.name = server.rstrip("/"), name
+    def __init__(self, server, name, key=""):
+        self.server, self.name, self.key = server.rstrip("/"), name, key
         self.openai = self.server.endswith("/v1")
 
-    def send(self, path, body=None, timeout=900):
+    def send(self, path, body=None, timeout=3600):
         request = urllib.request.Request(
-            self.server + path, body and json.dumps(body).encode(), {"Content-Type": "application/json"}
+            self.server + path, body and json.dumps(body).encode(), {"Content-Type": "application/json"},
         )
+        if self.key:
+            request.add_header("Authorization", f"Bearer {self.key}")
         # The server is on this computer: a proxy would only get in the way.
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
@@ -184,11 +200,12 @@ class Model:
                 said = said["message"] if isinstance(said, dict) else said
             except (ValueError, KeyError, TypeError):
                 pass
-            advice = f" To install the model, run: ollama pull {self.name}" if error.code == 404 and not self.openai else ""
-            raise Problem(f"The model server refused: {said}.{advice}") from error
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            if error.code == 404 and not self.openai:
+                raise Missing("model", f"The model is not installed. Run: ollama pull {self.name}") from error
+            raise Problem(f"The model server refused: {said}.") from error
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError) as error:
             reason = getattr(error, "reason", error)
-            raise Problem(f"The model server {self.server} does not answer ({reason}).") from error
+            raise Silent(f"The model server {self.server} does not answer ({reason}).") from error
 
     def ask(self, system, text, schema):
         messages = [{"role": "system", "content": system}, {"role": "user", "content": text}]
@@ -246,7 +263,7 @@ def draw_up(transcript, model, progress):
             known = "\n".join(f"{key}: {task['text']} ({task['said_who']}; {task['due']})" for key, task in tasks.items())
             text = (
                 f"The part before, in short: {summaries[-1]}\n\nTasks so far; do not list them again:\n{known or 'none'}\n\n"
-                f"The first {OVERLAP} lines below were in the part before.\n\n{text}"
+                f"The first {ranges[index - 1][1] - first} lines below were in the part before.\n\n{text}"
             )
         found = model.ask(rules, text, ANSWER)
         inside = range(lines[first][0], lines[last - 1][0] + 1)
@@ -291,10 +308,15 @@ def start_ollama(model):
         program = shutil.which("ollama")
         # Windows looks in the current folder first; what lies there is not the installed one.
         program = program if program and os.path.isabs(program) else None
+        # Installed while this program was open: PATH does not have it yet.
+        usual = Path(os.environ.get("LOCALAPPDATA", "/"), "Programs", "Ollama", "ollama.exe")
+        program = program or (str(usual) if usual.is_file() else None)
         address = urllib.parse.urlsplit(model.server)
         if not program or address.hostname not in ("127.0.0.1", "localhost"):
-            raise Problem(
-                f"The model server {model.server} does not answer. Start it, or install Ollama from https://ollama.com."
+            here = address.hostname in ("127.0.0.1", "localhost")
+            raise Missing(
+                "ollama" if here else "server",
+                f"The model server {model.server} does not answer. Start it, or install Ollama from https://ollama.com.",
             ) from None
     environment = {**os.environ, "OLLAMA_HOST": address.netloc}
     started = subprocess.Popen(
@@ -314,35 +336,54 @@ def start_ollama(model):
     raise Problem("Ollama did not start.")
 
 
+def finished(options, found):
+    found |= {"run": options.run, "model": options.model}
+    (options.folder / "minutes.new").write_text(json.dumps(found, ensure_ascii=False), encoding="utf-8")
+
+
+def with_own_model(options, transcript, tell):
+    """The graphics card may be too small or its driver too old: then the processor does the work."""
+    for processor_only in (False, True):
+        try:
+            with local_model.server(options.own, CONTEXT, processor_only) as (address, key):
+                return draw_up(transcript, Model(address, options.model, key), tell)
+        except (local_model.NotStarted, Silent):
+            if processor_only:
+                raise
+
+
 def main():
     options = argparse.ArgumentParser()
-    options.add_argument("folder", type=Path, nargs="?", help="without it only the server and the model are checked")
-    for name in ("server", "model"):
+    options.add_argument("folder", type=Path)
+    for name in ("server", "model", "run"):
         options.add_argument(f"--{name}", required=True)
-    options.add_argument("--run")
+    options.add_argument("--own", type=Path, help="folder of the model the program keeps itself; used if it is there")
     options = options.parse_args()
-    model, started = Model(options.server, options.model), None
+
+    def tell(share):
+        report(stage="minutes", progress=share)
+
+    started = None
     try:
         report(stage="starting", progress=0)
-        started = None if model.openai else start_ollama(model)
-        if not options.folder:
-            if model.openai:
-                known = [one.get("id") for one in model.send("/models", timeout=5).get("data", [])]
-                if model.name not in known:
-                    raise Problem(f"The model server has no model {model.name}.")
-            else:
-                model.send("/api/show", {"model": model.name}, timeout=30)
-            return
-        bytes_ = (options.folder / "transcript.json").read_bytes()
-        found = draw_up(json.loads(bytes_), model, lambda share: report(stage="minutes", progress=share))
-        model.unload()
+        transcript = json.loads((options.folder / "transcript.json").read_bytes())
+        if options.own and local_model.ready(options.own):
+            finished(options, with_own_model(options, transcript, tell))
+        else:
+            model = Model(options.server, options.model)
+            started = None if model.openai else start_ollama(model)
+            finished(options, draw_up(transcript, model, tell))
+            try:
+                model.unload()
+            except Problem as problem:
+                print(f"The model stays in memory for a while: {problem}", file=sys.stderr)
     except Problem as problem:
+        if isinstance(problem, Missing):
+            report(missing=problem.what)
         sys.exit(str(problem))
     finally:
         if started:
             started.kill()
-    found |= {"run": options.run, "model": options.model}
-    (options.folder / "minutes.new").write_text(json.dumps(found, ensure_ascii=False), encoding="utf-8")
     report(done=True)
 
 

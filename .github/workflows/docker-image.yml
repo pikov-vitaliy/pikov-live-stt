@@ -1,11 +1,9 @@
 # Modified in 2026 by Vitaly Pikov for Pikov LiveSTT; based on WhisperLiveKit.
 name: docker-image
 
-# Prebuilt images for #125: pushed on release tags and manual dispatch.
+# Prebuilt images, built only by hand: releases belong to the Windows program.
 # ghcr.io/pikov-vitaliy/pikov-live-stt:<tag>[-qwen3] (+ :latest aliases)
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:

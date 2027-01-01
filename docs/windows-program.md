@@ -1,21 +1,14 @@
-# Record and transcribe meetings on Windows
+# Pikov LiveSTT for Windows: guide
 
-Pikov LiveSTT for Windows records your computer's audio and your microphone, shows the text while people speak, then creates a transcript with speaker labels and, if you like, the minutes: a summary, decisions and action items. It does not depend on the calling app: Zoom, Teams and calls in a browser all work. Recording and transcription happen on your computer. The internet is needed only once, for the setup.
+The program records your computer's sound and your microphone, shows who says what while people speak, and after the meeting prepares an accurate transcript and the minutes. It works with any calling app: Zoom, Teams, a call in the browser. Recording and transcription happen on your computer; the internet is needed only to install the program and to download the model for the minutes.
 
-If you need only one browser tab, there is also a [Chrome extension](browser-transcription.md). Both can be installed side by side.
+![The window of the program with an open meeting; the numbers are explained below](help/en/window.webp)
 
-## What you need
-
-| | |
-|---|---|
-| System | Windows 11 |
-| Disk | about 6 GB for the models and Python libraries with an NVIDIA card, 2.5 GB without |
-| Graphics card | optional; an NVIDIA card makes telling speakers apart faster |
-| Language | Russian out of the box; [other languages](#another-language) need a different model |
+This guide is also in the program: press **Help** or F1. Also in [Russian](windows-program.ru.md).
 
 ## Install
 
-You need [Node.js](https://nodejs.org/) 20 or later. Open **Terminal** from the Start menu and run:
+You need Windows 11 on an x64 computer, [Node.js](https://nodejs.org/) 20 or later for x64, and 2.5 GB of free disk space, or about 6 GB with an NVIDIA card. Such a card is not required; it makes telling speakers apart faster. Open **Terminal** from the Start menu and run:
 
 ```powershell
 npx pikov-live-stt
@@ -26,124 +19,107 @@ If PowerShell answers that running scripts is disabled, type `npx.cmd` instead o
 The command
 
 1. puts the program into `%LOCALAPPDATA%\Programs\Pikov LiveSTT`, with shortcuts on the desktop and in the Start menu;
-2. says what transcription still needs and how much would be downloaded, and asks before it downloads. If Python or ffmpeg is missing, winget installs it;
+2. says what transcription still needs and how much would be downloaded, and asks `Download the missing parts now? [Y/n]`. Press Enter to agree. If you answer `n`, only the program and the shortcuts are installed: you can record, but not transcribe. If Python or ffmpeg is missing, winget installs it;
 3. starts the program.
 
-If the connection drops, run the same command again and it continues. `npx pikov-live-stt check` tells what is installed and what is missing.
+If the connection drops, run the same command again and it continues. `npx pikov-live-stt check` tells what is installed and what is missing. To build the program from the source, see its [README](../desktop/README.md#build-it-yourself).
 
-### Build it yourself
+## Your first recording
 
-1. Install the tools. Skip the ones you have.
+Try it on a test call before the first important meeting. It takes two minutes.
 
-   ```powershell
-   winget install Git.Git
-   winget install Rustlang.Rustup
-   winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-   ```
+![The window after the first start: the record button, the title and the microphone](help/en/first.webp)
 
-   Close the terminal and open it again, otherwise the new commands are not found.
+1. Start a test call in the app you use for meetings, or play a video with speech. The model that is installed understands Russian, so use Russian speech, or set up [another language](#another-language) first. The language of the window does not matter.
+2. Type a title, leave **My microphone** checked and press **Record**.
+3. Say a few sentences. The **Computer sound** meter moves when the others speak, the **Microphone** meter when you do.
+4. Press **Stop**. The final text is ready soon after and replaces the live one.
 
-2. Get the source and build the program. This takes a few minutes.
+If a meter does not move, the sound goes through another device. The program records the devices that Windows uses by default: for playback and for communications, and the default microphone for communications. Choose your headset for both in **Settings > System > Sound**, or choose the default devices in the calling app.
 
-   ```powershell
-   git clone https://github.com/pikov-vitaliy/pikov-live-stt.git
-   cd pikov-live-stt\desktop
-   cargo build --release
-   ```
+## The window
 
-3. See what is missing, then install it. The first command changes nothing.
+The numbers are those in the first picture.
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\setup.ps1
-   powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Download
-   ```
+| | |
+|---|---|
+| 1 | **Record** starts and stops a recording |
+| 2 | The title of the next meeting, and whether to record your microphone |
+| 3 | **Open a recording** transcribes a file you already have: wav, mp3, m4a, ogg, opus, flac, mp4, webm, mkv |
+| 4 | Settings, the language of the window, light or dark |
+| 5 | The studio shows what is going on: the reels turn while a meeting is recorded, the record spins while you listen, the cat types while the text or the minutes are being prepared |
+| 6 | Search and folders |
+| 7 | The meetings. Each one is a cassette |
+| 8 | Help, and the version of the program with the commit it was built from. Mention the version when you report a problem |
+| 9 | The open meeting: **Transcript**, **Minutes**, **Notes** |
 
-4. Start the program.
+## During the meeting
 
-   ```powershell
-   .\target\release\pikov-live-stt.exe
-   ```
+![Live text: each speaker has a portrait, the last words may still change](help/en/live.webp)
 
-To keep the program somewhere else, copy `pikov-live-stt.exe` and the `engine` folder there together.
-
-## Try it on a short recording
-
-The program records the default playback and communications devices of Windows, and the default communications microphone. If your calling app uses another headset, choose that headset in **Settings > System > Sound** as well.
-
-1. Play any video with speech, or better, start a test call in the app you use for meetings.
-2. Press **Record** and say a few sentences yourself. Both level meters, **Computer sound** and **Microphone**, should move. Press **Stop** after half a minute.
-3. The text appears while people speak, a few seconds behind them. After **Stop** the whole recording is transcribed once more, and the final text replaces the live one. Your lines are marked **Me**; the voices from the video are numbered, and a click on a number gives it a name.
-
-## Record from the icon near the clock
-
-A minimised window goes to the notification area. If you do not see the icon, it is under the arrow there; drag it next to the clock to keep it in sight.
-
-- Right-click the icon: **Start recording**, **Stop recording**, **Open Pikov LiveSTT**, **Exit**. The recording starts at once, without the window. If a device does not work, the window opens and says so.
-- Click it to open the window. Starting the program a second time does the same.
-- A red dot on the icon means that a recording is running.
-- Closing the window during a recording hides it here, and the recording goes on. **Exit** is not available until the recording is stopped.
-
-## Read along during the meeting
-
-The **Transcript** tab shows who says what while the recording goes on.
+The **Transcript** tab follows the conversation, a few seconds behind.
 
 - Words in italics may still change. The other lines rarely change: a speaker number may be corrected a little later, or a line may turn out to be your microphone hearing the loudspeakers.
 - **Copy** next to a line copies that line, **Copy all** the whole conversation so far.
 - Scroll up to read, and the text stops following the speech. Scroll back to the end, and it follows again.
-- The **Notes** tab works during the recording as well.
+- Write in **Notes** at any time.
 
-The live text is a draft, and the recording does not depend on it. It keeps the processor busy; if the computer is too slow for it, set `live` to `false` in `settings.json`. With Whisper models an NVIDIA card is recommended: on the processor the text can fall far behind.
+The live text is a draft and is not stored. The recording does not depend on it: if the live text stops, the sound is still recorded.
+
+**Tell people that you are recording.** The law and the rules of your workplace may require it.
+
+## The icon near the clock
+
+![The icon without a recording, with a red dot during a recording, and its menu](help/en/tray.webp)
+
+When you minimize the window, it goes to the notification area. If you do not see the icon, it is under the arrow there; drag it next to the clock to keep it in sight.
+
+- Right-click the icon and choose **Start recording** or **Stop recording**. You do not need to open the window. If a device does not work, the window opens and says so.
+- Click the icon to open the window. Starting the program a second time does the same.
+- A red dot means that a recording is running.
+- Closing the window during a recording hides it here, and the recording goes on. **Exit** is not available until the recording is stopped.
+
+## After the meeting
+
+![A finished transcript: playing a line, naming a speaker, correcting words](help/en/transcript.webp)
+
+- **Listen to any line:** click its time. The line that is playing is highlighted.
+- **Name the speakers:** click a name or a number, and the new name appears throughout the transcript and next to the action items of that speaker. Names in the summary, in the decisions and those you typed yourself are ordinary text. In a call your own lines are marked **Me**; when only the microphone hears speech, all speakers get numbers.
+- **Correct a line:** point at it and choose **Edit**. Product names in English are often misspelled by the model for Russian. **Speaker** assigns the line to somebody else.
+- **Go back:** the text before your first correction and the texts replaced by a new transcription are under **Earlier texts…**.
+- **Wear headphones.** Otherwise your microphone hears the other side as well. The program moves the repeats it finds below the transcript, but short ones may remain.
 
 ## Minutes
 
-The **Minutes** tab of a meeting holds a summary, decisions, action items with owners and due dates, and open questions. A language model on your computer drafts them from the transcript; nothing leaves the computer.
+![Minutes: a summary, decisions, action items with owners and due dates, open questions](help/en/minutes.webp)
 
-Set it up once:
+A language model on your computer drafts the minutes from the transcript. Open **Settings**, check **Minutes on this computer**, and the program downloads the model once, in the background. The model takes about 7 GB, and the download needs 9.2 GB of free space. You can record in the meantime. If the connection breaks or you close the program, the download resumes later.
 
-1. Install [Ollama](https://ollama.com/download) and download the model, about 7 GB. It needs a graphics card with at least 10 GB of memory to be quick; without one it works, slowly.
+![Settings: the model for the minutes is being downloaded](help/en/settings.webp)
 
-   ```powershell
-   winget install Ollama.Ollama
-   ```
+When the model is ready, open a meeting with a finished transcript, go to **Minutes** and press **Create minutes**. You can also begin there: without the model the tab has the button **Turn on minutes**, and the minutes of this meeting follow the download if the program stays open. If the download stops with an error, the reason is shown with the button **Try again**. With a graphics card this is quick; without one the processor does the work, and an hour-long meeting can take many minutes.
 
-   Close the terminal and Pikov LiveSTT, then open a new terminal:
+Name the speakers first: the names appear in the action items at once.
 
-   ```powershell
-   ollama pull gemma4:12b-it-qat
-   ```
+**Read the draft before you send it.** A model can miss a task or misunderstand one. The time next to each point opens the place in the transcript it comes from. Check every owner and due date: the model may pick the wrong person or take a nearby date for the deadline. An empty cell means that nothing suitable was found.
 
-2. Start Pikov LiveSTT again, open a meeting, go to **Minutes** and press **Create minutes**. The program starts Ollama if it is not running.
+Click **Edit** to correct the draft. **Save minutes as…** saves the minutes as a Word, Markdown or plain text file, without the transcript and the times. New minutes never erase the old ones: they stay under **Earlier minutes…**.
 
-Good to know:
-
-- **Read the draft before you send it.** A model can miss a task or misunderstand one. The time next to each point opens the place in the transcript it comes from. **Edit** corrects everything in one window.
-- Check every owner and due date against the transcript. The model may name anyone who took part in the meeting. Other names and dates are looked up in the lines nearby, and a similar word can mislead the check. An empty cell means that nothing suitable was found there.
-- Name the speakers, yourself included: the names appear in the action items at once.
-- **Save minutes as** writes Word, Markdown or plain text with the minutes only: no transcript, no times.
-- New minutes never erase the old ones: they stay under **Earlier minutes**.
-
-To have the minutes created after every meeting, set `minutes_at_once` to `true` in `settings.json`. The model is set there too, in `minutes_model`.
-
-## Get a better transcript
-
-- **Wear headphones.** Otherwise your microphone hears the other side as well. The program finds such repeats and moves them below the transcript, but headphones avoid them.
-- **Enter a meeting title, then press Record before the call starts.** You can rename the meeting later.
-- **Correct names and terms in the text.** The model for Russian often misspells English product names. Open **Edit** next to a line; the recognised text stays available under **Earlier texts**.
-- **Tell people that you are recording.** The law and the rules of your workplace may require it.
+To get the minutes automatically after every meeting, also check **Create the minutes after every meeting** in **Settings**. Another model or server, such as Ollama, is set in [`settings.json`](../desktop/README.md#settings).
 
 ## Keep meetings in order
 
-- Search looks through titles, notes, minutes and everything that was said, and opens the meeting at the right line.
-- Organize meetings into folders, add notes, or move meetings to the trash.
-- Save transcripts as Markdown, plain text or Word. For a single meeting, you can also save subtitles or the audio.
-- Nothing is deleted without your command. **Delete the audio** frees most of the space and keeps the text.
-- To make a backup, copy `%LOCALAPPDATA%\Pikov LiveSTT\meetings`. Each meeting is a folder with ordinary files.
+![Search: the meetings found and the lines where the words were said](help/en/search.webp)
 
-One hour takes about 250 MB, almost all of it sound.
+- **Search meetings** looks through titles, notes, minutes and everything that was said. Click a line from the transcript to jump to it; matches in the minutes or notes open their tab.
+- **Folders:** open a meeting and choose **Folder…**. To move, save or delete several meetings, point at them in the list and check the boxes.
+- **Save transcript as…** writes Word, Markdown or plain text; for a single meeting also subtitles or the sound.
+- **Move to trash** hides a meeting. In the trash you can restore it or delete it for good. Nothing is deleted without your command.
+- **Delete the audio** frees most of the space and keeps the text. Do it only when the meeting has its final text.
 
 ### Let an assistant or a script read the meetings
 
-This writes the transcripts and minutes of all meetings since a day as Markdown files. The program may stay open, even while it records.
+This writes the transcripts and minutes of all meetings on or after a given date as Markdown files. The program may stay open, even while it records.
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\Pikov LiveSTT\pikov-live-stt.exe" --export C:\Notes\meetings 2027-01-31 | Out-Host
@@ -151,7 +127,21 @@ This writes the transcripts and minutes of all meetings since a day as Markdown 
 
 - Each meeting gets `<id>.md` with the title, notes and transcript, and `<id>-minutes.md` if it has minutes. The id begins with the date and never changes. Running the command again writes the files anew, so keep nothing of your own in them.
 - The command prints one JSON line per meeting: id, title, start, length, state and files. A meeting without text yet is listed with no files. One that could not be read has `problem`, and the exit code is 1.
-- Without the day it writes all meetings. The trash is left out.
+- Without a date it writes all meetings. The trash is left out.
+
+## Your files
+
+Everything is in `%LOCALAPPDATA%\Pikov LiveSTT`. **Open the files** in the window shows the meetings.
+
+| | |
+|---|---|
+| `meetings` | a folder with ordinary files for each meeting. One hour takes about 250 MB, and the same again for a while when the final text is prepared |
+| `settings.json` | the settings, described in the [program's README](../desktop/README.md#settings) |
+| `engine-data` | the downloaded models and Python libraries |
+
+- **Backup:** stop the recording, choose **Exit** and copy `meetings`. To restore it or to move to another computer, install the program there, close it and put the folder in the same place.
+- **Who can read it:** the files are not encrypted. Anyone who can sign in as you, or who takes the disk, can read them. BitLocker protects the whole disk.
+- **What leaves the computer:** nothing. The program has no servers of its own; it only downloads the models and the libraries they need, and only when you agree. If you enter the address of another computer for the minutes in `settings.json`, the transcript is sent there.
 
 ## Another language
 
@@ -182,25 +172,30 @@ The default model knows Russian. For other languages use Whisper, preferably wit
    if ($settings) { [IO.File]::WriteAllText($file, ($settings | ConvertTo-Json)) }
    ```
 
-4. Run `setup.ps1` as in step 3 of the installation: it checks the new settings. Then start the program again.
-
-All settings are described in the [program's README](../desktop/README.md).
+4. Run `npx pikov-live-stt check`: it checks the new settings. Then start the program again.
 
 ## When something goes wrong
 
 | What you see | What to do |
 |---|---|
+| The live text lags behind or the computer is slow | Before the next recording, turn off **Show the text during the recording** in **Settings**: the text then appears after the meeting. With Whisper models an NVIDIA card is recommended |
 | The meeting says that recognition failed | The audio is still there. Close the program and run the installation again: it finds what is missing. Then open the meeting and press **Transcribe**, or **Transcribe again** if it already has a text |
-| "No speech was found" | Listen to the recording in the meeting. If it is silent, check that the call plays through the default device of Windows and that the right microphone is selected |
+| "No speech was found" | Listen to the recording in the meeting. If it is silent, check the devices as described in [Your first recording](#your-first-recording) |
 | All lines say "Unknown speaker" | The part that tells speakers apart did not work. Run `npx pikov-live-stt check`: it checks that part too |
+| Two people have one number | The model tells up to eight voices apart. Name the speakers, then use **Speaker** next to the lines that are wrong |
 | The window has disappeared | It is the icon near the clock, perhaps under the arrow there. Click it, or start the program once more: the same window comes back |
-| "The minutes were not created" | The reason is next to it. Most often Ollama or its model is missing: see [Minutes](#minutes). The transcript is not affected |
+| "The minutes were not created" | The reason is next to it. The transcript is not affected |
 | A warning that a track ended early | The track is shorter than the meeting: a device was disconnected, or the disk was full. Listen to the recording to see where it ends, and read the other warnings of the meeting |
+
+Something else? [Open an issue](https://github.com/pikov-vitaliy/pikov-live-stt/issues) and name the version from the lower left corner. Do not attach recordings or texts of meetings.
 
 ## Update and remove
 
-To update, right-click the icon of the program near the clock, choose **Exit** (version 1.0.0 has no icon there: close the window), and run `npx pikov-live-stt@latest`. Meetings and settings stay as they are.
+Before an update, stop the recording, right-click the icon near the clock and choose **Exit**. Version 1.0.0 has no icon there: close the window.
 
-To remove it, run `npx pikov-live-stt uninstall`. The program and its shortcuts go; the meetings, the settings and the downloaded models stay in `%LOCALAPPDATA%\Pikov LiveSTT`. Delete that folder as well if you do not need them.
+| Command | What it does |
+|---|---|
+| `npx pikov-live-stt@latest` | installs the newest version. Meetings and settings stay as they are |
+| `npx pikov-live-stt uninstall` | removes the program and its shortcuts. Meetings, settings and the downloaded models stay in `%LOCALAPPDATA%\Pikov LiveSTT` |
 
-If you built it yourself: run `git pull` and `cargo build --release` to update. To remove it, delete the program folder and `%LOCALAPPDATA%\Pikov LiveSTT`. The second folder also holds your meetings: copy `meetings` first if you need them.
+If you want to remove the meetings as well, delete that folder.

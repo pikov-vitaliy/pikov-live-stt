@@ -1,5 +1,9 @@
+import contextlib
+import io
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import minutes
@@ -129,6 +133,81 @@ class MinutesTest(unittest.TestCase):
             minutes.Model("http://127.0.0.1:1/", "m").send("/api/version")
         with self.assertRaisesRegex(minutes.Problem, "no speech"):
             draw_up(meeting())
+
+    def run_main(self, *options, **patches):
+        """The whole program; gives (events, the last words, the minutes)."""
+        out, last = io.StringIO(), ""
+        with tempfile.TemporaryDirectory() as folder, contextlib.ExitStack() as stack:
+            Path(folder, "transcript.json").write_text(json.dumps(meeting(("1", "Hello there."))), encoding="utf-8")
+            for name, value in patches.items():
+                stack.enter_context(mock.patch(name.replace("__", "."), value))
+            stack.enter_context(mock.patch("sys.argv", ["minutes.py", folder, "--server", "http://127.0.0.1:1", "--model", "m", "--run", "1", *options]))
+            stack.enter_context(contextlib.redirect_stdout(out))
+            stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+            try:
+                minutes.main()
+            except SystemExit as stopped:
+                last = str(stopped)
+            made = Path(folder, "minutes.new")
+            made = json.loads(made.read_text(encoding="utf-8")) if made.exists() else None
+        return [json.loads(row) for row in out.getvalue().splitlines()], last, made
+
+    def test_minutes_survive_a_model_that_cannot_be_unloaded(self):
+        def send(model, path, body=None, timeout=0):
+            if path == "/api/generate":
+                raise minutes.Silent("timed out")
+            return {"message": {"content": json.dumps(answer(summary="Done."))}}
+
+        events, last, made = self.run_main(minutes__start_ollama=lambda model: None, minutes__Model__send=send)
+        self.assertEqual((events[-1], last, made["summary"]), ({"done": True}, "", "Done."))
+
+    def test_a_graphics_card_that_fails_is_replaced_by_the_processor(self):
+        tried = []
+
+        @contextlib.contextmanager
+        def server(folder, context, processor_only):
+            tried.append(processor_only)
+            if not processor_only and len(tried) == 1:
+                raise minutes.local_model.NotStarted("no memory")
+            yield "http://127.0.0.1:1/v1", "secret"
+
+        def send(model, path, body=None, timeout=0):
+            self.assertEqual(model.key, "secret")
+            return {"choices": [{"message": {"content": json.dumps(answer(summary="Done."))}}]}
+
+        ours = {"local_model__ready": lambda folder: True, "local_model__server": server, "minutes__Model__send": send}
+        _, last, made = self.run_main("--own", "x", **ours)
+        self.assertEqual((tried, last, made["summary"]), ([False, True], "", "Done."))
+
+    def test_what_is_missing_reaches_the_window(self):
+        def missing(model):
+            raise minutes.Missing("ollama", "no")
+
+        events, last, made = self.run_main("--own", "nowhere", minutes__start_ollama=missing)
+        self.assertEqual((events[-1], last, made), ({"missing": "ollama"}, "no", None))
+
+    def test_the_next_part_is_told_how_much_of_it_is_old(self):
+        endless = meeting(("1", "x" * (minutes.PART * 2)))
+        ranges = list(minutes.parts(list(minutes.written(endless["turns"], {}))))
+        _, model = draw_up(endless, *[answer() for _ in ranges], {"summary": "Whole."})
+        for (_, before), (after, _), asked in zip(ranges, ranges[1:], model.asked[1:], strict=False):
+            self.assertIn(f"The first {before - after} lines below", asked)
+
+    def test_after_a_day_is_not_by_that_day(self):
+        said = "Отправлю после пятницы."
+        for due, kept in (("до пятницы", ""), ("после пятницы", "после пятницы"), ("пятница", "")):
+            self.assertEqual(minutes.check_due(due, said), kept, due)
+        self.assertEqual(minutes.check_due("до пятницы", "Сдаём до пятницы. После пятницы уйду в отпуск."), "до пятницы")
+        self.assertEqual(minutes.check_due("after Friday", "by Friday"), "")
+        self.assertEqual(minutes.check_due("до среды", "до среды, а после пятницы отпуск"), "до среды")
+
+    def test_what_has_to_be_installed_is_told(self):
+        with mock.patch.object(minutes.shutil, "which", return_value=None), mock.patch.dict(minutes.os.environ, {"LOCALAPPDATA": "/nowhere"}):
+            for server, what in (("http://127.0.0.1:1", "ollama"), ("http://192.0.2.1:1", "server")):
+                model = minutes.Model(server, "m")
+                with mock.patch.object(model, "send", side_effect=minutes.Problem("no")), self.assertRaises(minutes.Missing) as missing:
+                    minutes.start_ollama(model)
+                self.assertEqual(missing.exception.what, what)
 
 
 if __name__ == "__main__":
