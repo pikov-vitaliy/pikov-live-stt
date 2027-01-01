@@ -1,10 +1,10 @@
 # Pikov LiveSTT for Windows
 
-Records what the computer plays and what the microphone hears, then turns the meeting into text with speakers. Everything happens on this computer. Audio stays until you delete it in the program.
+Records what the computer plays and what the microphone hears, then creates a transcript with speaker labels. Everything happens on this computer. Audio stays until you delete it in the program.
 
 ## Use
 
-1. Start `pikov-live-stt.exe` and press **Record** before the call. Any program that plays through Windows is heard: desktop clients, browsers, players.
+1. Start `pikov-live-stt.exe` and press **Record** before the call. It hears every program that plays through the default playback or communications device of Windows: desktop clients, browsers, players.
 2. Press **Stop**. Transcription starts by itself; the next meeting can be recorded meanwhile.
 3. Read, listen from any line, name the speakers, correct a line, add notes. A corrected text never replaces the recognised one: it is under **Earlier texts**.
 
@@ -12,7 +12,7 @@ The list on the left is the library:
 
 - the search looks through titles, notes and everything that was said, and opens the meeting at the line it found;
 - a meeting can lie in a folder; tick several to move, save or remove them together;
-- **Save as** writes Markdown, plain text, Word, subtitles or the sound; several meetings become one ZIP;
+- **Save as** writes Markdown, plain text or Word, and for a single meeting also subtitles or the sound; several meetings become one ZIP;
 - **Move to trash** hides a meeting. There it can be taken out again or deleted from the disk for good, alone or with everything else in the trash. **Delete the audio** keeps the text.
 
 **Open a recording** does the same for a file: wav, mp3, m4a, ogg, opus, flac, mp4, webm, mkv.
@@ -21,7 +21,9 @@ Closing the window during a recording only minimises it.
 
 ## Set up
 
-Needed: Windows 11, `ffmpeg` in `PATH`, and two Python environments, because the two models want different libraries:
+Start with [Record and transcribe meetings on Windows](../docs/windows-program.md). In short: `.\setup.ps1` says what is missing, and `.\setup.ps1 -Download` installs it. Settings that already work are left alone.
+
+To set it up by hand you need `ffmpeg` in `PATH` and two Python environments, because the two models want different libraries:
 
 - recognition: `onnx-asr`, `onnxruntime`, `numpy`. For Whisper models `faster-whisper` instead, and for an NVIDIA card `nvidia-cublas-cu12` and `nvidia-cudnn-cu12`;
 - speakers: `torch`, `transformers`, `numpy`. Without it the text is still produced, with "Unknown speaker".
