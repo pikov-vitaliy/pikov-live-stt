@@ -777,6 +777,7 @@ restoreButton.addEventListener("click", () => {
         setStatus("", t("A recording is running. Stop it first, or its transcript would be replaced."));
         return;
     }
+    hiddenTextByKey.clear();
     restoreTranscript(recoveryCandidate.snapshot);
     hideRecovery();
     setStatus(t("Transcript restored. Save the .md to keep it."));
@@ -788,6 +789,7 @@ discardButton.addEventListener("click", () => {
     hideRecovery();
     if (id) {
         void chrome.runtime.sendMessage({ target: "background", type: "delete-saved-transcript", id }).catch(() => {});
+        void chrome.runtime.sendMessage({ target: "offscreen", type: "discard-unsaved", id }).catch(() => {});
     }
     setStatus(t("Saved transcript deleted."));
 });
@@ -847,17 +849,27 @@ async function initialize() {
             setStatus(t("Ready. Open the meeting tab and click the extension icon."));
         }
         renderNow();
+    }
 
+    if (!isCapturing() && !isPaused()) {
         const stored = await chrome.runtime
             .sendMessage({ target: "background", type: "list-saved-transcripts" })
             .catch(() => null);
         // Broken off, or left for another tab: the user has not seen its end.
-        const unseen = (stored?.sessions || []).find(({ id, finalized, offered, snapshot }) =>
+        const unsaved = (live?.unsaved || []).map((snapshot) => ({
+            id: snapshot.sessionId,
+            title: snapshot.title,
+            savedAt: snapshot.endedAt,
+            offered: true,
+            snapshot,
+            summary: { lineCount: snapshot.lines.length, preview: snapshot.lines.map(({ text }) => text).join(" ") },
+        }));
+        const earlier = [...unsaved, ...(stored?.sessions || [])].find(({ id, finalized, offered, snapshot }) =>
             (offered || !finalized)
             && id !== transcriptMetadata.sessionId
             && (snapshot?.lines?.length || snapshot?.bufferTranscription));
-        if (unseen) {
-            showRecovery(unseen);
+        if (earlier) {
+            showRecovery(earlier);
         }
     }
 

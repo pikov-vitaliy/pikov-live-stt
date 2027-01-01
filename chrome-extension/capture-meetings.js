@@ -1,3 +1,5 @@
+const hasText = (transcript) => Boolean(transcript.lines.length || transcript.bufferTranscription);
+
 /**
  * One recording at a time, and every meeting to its own end.
  *
@@ -15,13 +17,13 @@ export class CaptureMeetings {
         this.notify = notify;
         /** Meetings the user has left that still wait for their last words. */
         this.finishing = new Set();
-        /** Set once a transcript could not be stored: this copy is the last one. */
-        this.unsaved = false;
+        /** Transcripts that could not be stored, by session. These are the last copies. */
+        this.unsaved = new Map();
         this.current = this.open();
     }
 
     open() {
-        const meeting = { writer: this.createWriter(), file: { attached: false, error: null } };
+        const meeting = { used: false, title: "", writer: this.createWriter(), file: { attached: false, error: null } };
         meeting.session = this.createSession({
             publish: (update) => {
                 // The panel shows the current meeting, and failures of any.
@@ -40,21 +42,25 @@ export class CaptureMeetings {
 
     start(request) {
         const previous = this.current;
-        if (previous.session.state !== "idle") {
-            this.finishing.add(previous);
+        if (previous.used) {
             this.current = this.open();
             // Its file stays with it. The next meeting starts without one.
             void this.forget();
+        }
+        if (previous.session.state !== "idle") {
+            this.finishing.add(previous);
             const transcript = previous.session.exportSnapshot();
-            if (transcript.lines.length || transcript.bufferTranscription) {
+            if (hasText(transcript)) {
                 void this.notify({ type: "transcript-preempted", completedTranscript: transcript });
             }
             void previous.session.stop();
         }
+        Object.assign(this.current, { used: true, title: request.title || "", tabId: request.sourceTabId });
         return this.current.session.start(request);
     }
 
     async ended(meeting, transcript) {
+        this.finishing.add(meeting);
         // Last write first, then release the file: it belongs to this meeting
         // and must not be inherited, and rewritten, by the next one.
         await this.write(meeting, transcript);
@@ -63,21 +69,39 @@ export class CaptureMeetings {
         if (meeting === this.current) {
             meeting.file = { attached: false, error: null };
             await this.forget();
-            const answer = await this.notify({
+            await this.save({
                 type: "session-ended",
                 completedTranscript: transcript,
-                keepOffscreen: this.finishing.size > 0,
+                sourceTabId: meeting.tabId,
+                // closeWhenDone asks for that once every meeting is complete.
+                keepOffscreen: true,
             });
-            this.unsaved ||= answer?.saved === false;
-            return;
-        }
-
-        if (transcript.lines.length) {
-            const answer = await this.notify({ type: "meeting-finished", completedTranscript: transcript });
-            this.unsaved ||= answer?.saved === false;
+        } else if (hasText(transcript)) {
+            await this.save({ type: "meeting-finished", completedTranscript: transcript });
         }
         this.finishing.delete(meeting);
-        if (!this.finishing.size && !this.unsaved && this.current.session.state === "idle") {
+        await this.closeWhenDone();
+    }
+
+    async save(message) {
+        const transcript = message.completedTranscript;
+        const answer = await this.notify(message);
+        if (answer?.saved === true || !hasText(transcript)) {
+            this.unsaved.delete(transcript.sessionId);
+        } else {
+            this.unsaved.set(transcript.sessionId, transcript);
+        }
+    }
+
+    async closeWhenDone() {
+        const busy = () => this.finishing.size > 0 || this.current.session.state !== "idle";
+        if (busy()) {
+            return;
+        }
+        for (const transcript of [...this.unsaved.values()]) {
+            await this.save({ type: "meeting-finished", completedTranscript: transcript });
+        }
+        if (!this.unsaved.size && !busy()) {
             await this.notify({ type: "close-offscreen" });
         }
     }
@@ -104,6 +128,11 @@ export class CaptureMeetings {
         const meeting = this.current;
         try {
             const attached = await meeting.writer.attach();
+            for (const earlier of attached ? this.finishing : []) {
+                if (earlier !== meeting && earlier.writer.isAttached && await meeting.writer.handle.isSameEntry?.(earlier.writer.handle)) {
+                    earlier.writer.detach(); // The user has just replaced that file.
+                }
+            }
             meeting.file = { attached, error: attached ? null : "No file is chosen for live saving." };
         } catch (error) {
             // The File System Access API is a web API rather than an extension
@@ -128,7 +157,7 @@ export class CaptureMeetings {
         if (meeting === this.current) {
             this.publish({ type: "file-status", status: { ...meeting.file } });
         } else if (meeting.file.error) {
-            this.publish({ type: "background-failure", what: "live file", error: meeting.file.error });
+            this.publish({ type: "background-failure", what: "live file", error: `${meeting.title}: ${meeting.file.error}` });
         }
     }
 

@@ -6,6 +6,8 @@ const OFFSCREEN_DOCUMENT_PATH = "offscreen.html";
 const SIDEPANEL_PATH = "sidepanel.html";
 
 let creatingOffscreenDocument;
+/** Captures on their way to the offscreen document, which must not close now. */
+let startingCaptures = 0;
 
 const store = new TranscriptStore({ storage: chrome.storage.local });
 
@@ -159,8 +161,11 @@ async function finishCapture(message) {
         publishPersistenceError(error);
     }
 
-    showRecordingBadge(false);
-    await chrome.storage.session.remove("activeCaptureTabId");
+    const { activeCaptureTabId } = await chrome.storage.session.get({ activeCaptureTabId: null });
+    if (message.sourceTabId === undefined || message.sourceTabId === activeCaptureTabId) {
+        showRecordingBadge(false);
+        await chrome.storage.session.remove("activeCaptureTabId");
+    }
     if (!keepOffscreen) {
         await chrome.offscreen.closeDocument();
     }
@@ -183,20 +188,23 @@ async function finishEarlierMeeting(transcript) {
     }
 }
 
-/** The last earlier meeting is done and nothing was recording when it ended. */
+/** Every meeting is complete and nothing was recording when the last one ended. */
 async function closeOffscreenIfIdle() {
     const { activeCaptureTabId } = await chrome.storage.session.get({ activeCaptureTabId: null });
-    if (activeCaptureTabId === null) {
+    if (activeCaptureTabId === null && !startingCaptures) {
         await chrome.offscreen.closeDocument();
     }
 }
 
 chrome.action.onClicked.addListener(async (tab) => {
+    startingCaptures += 1;
     try {
         await startCaptureForTab(tab);
     } catch (error) {
         console.error("Could not start tab transcription:", error);
         publishError(error instanceof Error ? error.message : String(error));
+    } finally {
+        startingCaptures -= 1;
     }
 });
 

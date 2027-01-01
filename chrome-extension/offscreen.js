@@ -195,10 +195,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         // offscreen document from a live one, instead of guessing from whether
         // sendMessage rejected.
         const { session, file } = meetings.current;
-        sendResponse({ snapshot: session.snapshot, file: { ...file } });
+        sendResponse({ snapshot: session.snapshot, file: { ...file }, unsaved: [...meetings.unsaved.values()] });
         return true;
     } else if (message.type === "file-attached") {
         void meetings.attachFile();
+    } else if (message.type === "discard-unsaved") {
+        meetings.unsaved.delete(message.id);
+        void meetings.closeWhenDone();
     } else if (message.type === "file-detached") {
         void meetings.detachFile();
     }

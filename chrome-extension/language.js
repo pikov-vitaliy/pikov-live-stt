@@ -233,8 +233,8 @@ const RUSSIAN = {
         "Сервер распознавания должен быть локальным адресом ws://.",
     "The transcription server path must be /asr.":
         "Путь сервера распознавания должен быть /asr.",
-    "There is a transcript you have not opened yet":
-        "Есть стенограмма, которую вы ещё не открывали",
+    "An earlier transcript is available":
+        "Есть стенограмма прошлой встречи",
     "There is no permission to write to the chosen file.":
         "Нет разрешения на запись в выбранный файл.",
     "There is no text to copy.":

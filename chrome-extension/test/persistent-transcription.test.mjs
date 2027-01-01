@@ -120,7 +120,7 @@ async function createBackgroundHarness() {
   };
 }
 
-async function createSidePanelHarness(saved = {}, { lastTranscript = null, stored = [] } = {}) {
+async function createSidePanelHarness(saved = {}, { lastTranscript = null, stored = [], live = null } = {}) {
   let panelMessageHandler;
   const elements = new Map();
   const downloads = [];
@@ -190,6 +190,7 @@ async function createSidePanelHarness(saved = {}, { lastTranscript = null, store
       onMessage: { addListener(handler) { panelMessageHandler = handler; } },
       sendMessage: async (message) => {
         messages.push(message);
+        if (message.type === "get-state") return live;
         return message.type === "list-saved-transcripts" ? { sessions: stored } : undefined;
       },
     },
@@ -837,6 +838,25 @@ test("the panel offers an earlier meeting next to the latest one, and opens it",
   }
 });
 
+test("a transcript that could not be stored is offered from the offscreen document", async () => {
+  const transcript = (id) => ({ sessionId: id, title: id, finalized: true, endedAt: "2026-08-16T12:00:00Z", lines: [{ start: "0:00:01", end: "0:00:02", speaker: 1, text: `text of ${id}` }] });
+  const live = { snapshot: { state: "idle", status: "Finished processing audio.", transcript: transcript("shown") }, file: { attached: false }, unsaved: [transcript("only copy")] };
+  const harness = await createSidePanelHarness({}, { live });
+  try {
+    await settleRender();
+    assert.match(harness.elements.get("recoveryText").textContent, /only copy/);
+    const rows = () => JSON.stringify(harness.elements.get("transcript").children.map((row) => row.children?.map((part) => part.textContent)));
+    await harness.elements.get("clearScreenButton").trigger("click");
+    await settleRender();
+    assert.doesNotMatch(rows(), /text of shown/);
+    await harness.elements.get("restoreButton").trigger("click");
+    await settleRender();
+    assert.match(rows(), /text of only copy/, "clearing the screen concerned the other meeting");
+  } finally {
+    harness.restore();
+  }
+});
+
 test("the offscreen document writes the live file in the language of the panel", () => {
   const source = readExtensionFile("offscreen.js").replaceAll("\r\n", "\n");
   assert.match(source, /if \(message\.type === "start"\) \{\n(?:\s*\/\/.*\n)*\s*setLanguage\(message\.language\);/);
@@ -1073,8 +1093,34 @@ test("an earlier meeting replaces its own copy and stays offered", async () => {
   await close();
   assert.equal(closed(), 0, "a recording is running");
   delete harness.sessionStorage.activeCaptureTabId;
+  const { chrome } = globalThis;
+  const streamId = chrome.tabCapture.getMediaStreamId;
+  let release;
+  chrome.tabCapture.getMediaStreamId = (options) => new Promise((resolve) => { release = () => resolve(streamId(options)); });
+  const starting = harness.getActionClickHandler()({ id: 9, windowId: 7 });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await close();
+  assert.equal(closed(), 0, "a recording is on its way to the document");
+  release();
+  await starting;
+  delete harness.sessionStorage.activeCaptureTabId;
   await close();
   assert.equal(closed(), 1);
+
+  chrome.storage.local.set = async () => { throw new Error("quota"); };
+  assert.deepEqual(await ask({ type: "session-ended", keepOffscreen: true, completedTranscript: earlier("whole") }), { saved: false });
+});
+
+test("an ending meeting leaves the registration of the next one alone", async () => {
+  const harness = await createBackgroundHarness();
+  harness.sessionStorage.activeCaptureTabId = 2;
+  const end = (sourceTabId) => new Promise((resolve) => {
+    harness.getRuntimeMessageHandler()({ target: "background", type: "session-ended", sourceTabId, keepOffscreen: true }, {}, resolve);
+  });
+  assert.deepEqual(await end(1), { saved: true });
+  assert.equal(harness.sessionStorage.activeCaptureTabId, 2);
+  await end(2);
+  assert.equal(harness.sessionStorage.activeCaptureTabId, undefined);
 });
 
 test("a meeting cut off by a lost connection stays offered for recovery", async () => {
