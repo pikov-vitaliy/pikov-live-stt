@@ -19,7 +19,7 @@ The installer adds shortcuts to your desktop and Start menu. If prompted,
 accept the downloads to set up transcription and launch the app.
 If PowerShell blocks scripts, use `npx.cmd` in place of `npx`.
 
-**[Guide with pictures](docs/windows-program.md)** · [Руководство на русском](docs/windows-program.ru.md)
+**[Guide with pictures](docs/windows-program.md)** · [Руководство на русском](docs/windows-program.ru.md) · [Video tour in Russian](https://pikov-live-stt.pikov.expert/)
 
 ## Record your first call
 
