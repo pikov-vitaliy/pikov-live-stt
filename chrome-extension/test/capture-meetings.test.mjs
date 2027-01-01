@@ -94,6 +94,28 @@ test("a meeting left for another tab still gets its last words, in its own file"
   assert.equal(room.meetings.current.writer.isAttached, false, "a finished meeting holds no file");
 });
 
+test("a start that was called off keeps the document open until the program knows", async () => {
+  const room = setup();
+  let answer;
+  const begun = room.meetings.start(request(1));
+  const [program] = room.programs, start = program.start.bind(program);
+  program.start = (about) => new Promise((resolve) => { answer = async () => resolve(await start(about)); });
+  await settle();
+  void room.meetings.current.session.stop();
+  await settle();
+  const next = room.meetings.start(request(2));
+  await settle();
+  assert.deepEqual(room.programs[1].calls, [], "one recording at a time");
+  void room.meetings.current.session.stop();
+  await settle();
+  assert.ok(!room.types().includes("close-offscreen"));
+  await answer();
+  await Promise.allSettled([begun, next]);
+  await settle();
+  assert.deepEqual(program.orders, [{ order: "finish", lost: 0 }]);
+  assert.equal(room.types().at(-1), "close-offscreen");
+});
+
 test("the document stays open until the earlier meeting is complete too", async () => {
   for (const saved of [true, false, "lost"]) {
     const room = setup({ saved: ({ completedTranscript }) => (completedTranscript?.sessionId === "s1" ? saved : true) });

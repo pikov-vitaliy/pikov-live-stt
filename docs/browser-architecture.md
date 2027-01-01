@@ -40,18 +40,22 @@ extension are accepted, so a web page cannot start a recording.
 |---|---|
 | `/hello` | the version of the protocol |
 | `/start` | starts a recording and returns its key |
-| `/sound` | 16-bit samples of the tab, then of the microphone. `X-From` is the number of samples sent before |
+| `/sound` | 16-bit samples of the tab, then of the microphone. `X-From` is the number of samples sent before, `X-At` is the moment when the last one was heard |
 | `/alive` | sent every second when there is no sound: during a pause or after the end |
 | `/order` | pause, microphone, finish |
 | `/text` | the live text, or the final one |
 
-Every answer says where the recording is: recording, ending, working, ready or
-failed. This is how the extension learns what was clicked in the program.
+The answers to `/start`, `/sound`, `/alive` and `/order` say where the recording is:
+recording, ending, working, ready, failed, or gone if the program was started again.
+This is how the extension learns what was clicked in the program. They also carry the
+clock of the program, so that the extension can name moments on it.
 
 - A piece that arrives twice is stored once, and a missing piece is an error, so a
   lost answer neither doubles nor shifts the sound.
-- Sound and orders share one queue. A pause takes effect exactly where the user asked
-  for it, and what was recorded before it is sent first.
+- Sound and orders share one queue, so a pause in the panel takes effect exactly where
+  the user asked for it. A switch in the program counts from its own moment: sound that
+  was heard before and arrives later is stored as it was meant then.
+- The last click counts, in the panel or in the program.
 - If the program does not answer, the sound waits in the browser for up to 30 seconds.
   If the browser is silent for 30 seconds, the program ends the recording and says so
   in the meeting.

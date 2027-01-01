@@ -52,7 +52,7 @@ export class CaptureMeetings {
             // Its file stays with it. The next meeting starts without one.
             void this.forget();
         }
-        if (previous.session.state !== "idle") {
+        if (previous.session.state !== "idle" || previous.session.letting) {
             this.finishing.add(previous);
             const transcript = previous.session.exportSnapshot();
             if (hasText(transcript)) {

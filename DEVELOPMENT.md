@@ -18,6 +18,7 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 python -m unittest discover -s engine -p "test_*.py"
+cd ..
 
 node --test "chrome-extension/test/*.test.mjs"
 pytest -q tests/ --ignore=tests/test_pipeline.py

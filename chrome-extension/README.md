@@ -3,8 +3,8 @@
 > Modified in 2026 and 2027 by Vitaly Pikov for Pikov LiveSTT, based on WhisperLiveKit.
 > See [MODIFICATIONS.md](../MODIFICATIONS.md) for the project's history.
 
-Records one browser tab, and the microphone if the user wants it, into the
-[Windows program](../desktop/README.md). The program stores the sound and makes the text;
+Sends the sound of one browser tab, and of the microphone if the user wants it, to the
+[Windows program](../desktop/README.md). The program stores and transcribes it;
 the extension shows the text in a side panel and saves it as Markdown.
 
 **[How to install and use it, with pictures](../docs/windows-program.md#the-chrome-extension)** ·
@@ -40,8 +40,8 @@ node --test "chrome-extension/test/*.test.mjs"
 
 - During a recording the text is saved in `chrome.storage.local` at most once every 15 seconds.
   The panel offers it after a crash. Up to 10 sessions are kept, for 7 days.
-- **Write to file…** rewrites the chosen `.md` file whenever the text changes. Choosing an
-  existing file replaces its contents.
+- **Write to file…** updates the chosen `.md` file every 15 seconds during the recording and
+  again at the end. Choosing an existing file replaces its contents.
 - **Clear screen** hides the text only on the screen.
 - The language can be switched between recordings, so that one meeting is written in one language.
 - The sound is not kept in the browser. It waits there for up to 30 seconds if the program is busy.

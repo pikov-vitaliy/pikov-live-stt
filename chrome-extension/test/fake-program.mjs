@@ -14,17 +14,18 @@ export class FakeProgram {
   }
 
   async start(request) {
-    this.now = { phase: "recording", seconds: 0, paused: false, on: [true, request.microphone], text: 0 };
+    this.now = { phase: "recording", seconds: 0, paused: false, on: [true, request.microphone], text: 0, clock: 5000 };
     return this.answer(["start", request]);
   }
 
-  async sound(pieces, age) {
-    this.age = age;
+  async sound(pieces, at) {
+    this.at = at;
     const answer = this.answer(["sound", pieces[0].from, pieces.reduce((sum, { tab }) => sum + tab.length, 0), Boolean(pieces[0].microphone)]);
     return answer;
   }
 
-  async order(order) {
+  async order(order, at) {
+    this.orderedAt = at;
     const answer = this.answer(["order", order], null);
     if (order.order === "pause") this.now.paused = order.on;
     if (order.order === "microphone") this.now.on[1] = order.on;

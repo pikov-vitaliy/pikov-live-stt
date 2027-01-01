@@ -65,7 +65,11 @@ export class Program {
     /** Where the recording is now. */
     async askState(...request) {
         const state = await this.ask(...request);
-        if (typeof state.phase !== "string") {
+        const { phase, on, paused, seconds } = state;
+        const complete = phase === "recording"
+            ? Array.isArray(on) && on.length === 2 && typeof paused === "boolean" && Number.isFinite(seconds)
+            : ["ending", "working", "ready", "failed", "gone"].includes(phase);
+        if (!complete) {
             throw new Error(NOT_RUNNING);
         }
         return state;
@@ -79,23 +83,26 @@ export class Program {
                 : "This program is older than the extension. Update Pikov LiveSTT.");
         }
         const state = await this.askState("/start", JSON.stringify({ title, system: true, microphone }));
+        if (!state.key) {
+            throw new Error(NOT_RUNNING);
+        }
         this.key = state.key;
         return state;
     }
 
     /**
      * `pieces` follow one another; all of them have a microphone, or none has.
-     * `age` tells how many milliseconds ago the last one was heard: what the user
-     * has switched in the program since does not concern it.
+     * `at` is when the end of the last one was heard, on the clock of the program:
+     * what the user has switched there since does not concern it.
      */
-    sound(pieces, age = 0) {
+    sound(pieces, at) {
         const { from, microphone } = pieces[0];
         const samples = [...pieces.map((piece) => piece.tab), ...(microphone ? pieces.map((piece) => piece.microphone) : [])];
-        return this.askState("/sound", new Blob(samples), { "X-From": String(from), "X-Age": String(Math.round(age)), ...(microphone ? { "X-Microphone": "1" } : {}) });
+        return this.askState("/sound", new Blob(samples), { "X-From": String(from), "X-At": String(at), ...(microphone ? { "X-Microphone": "1" } : {}) });
     }
 
-    order(order, age = 0) {
-        return this.askState("/order", JSON.stringify(order), { "X-Age": String(Math.round(age)) });
+    order(order, at) {
+        return this.askState("/order", JSON.stringify(order), { "X-At": String(at) });
     }
 
     alive() {

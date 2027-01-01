@@ -150,15 +150,16 @@ test("what is clicked in the window of the program happens here too", async () =
   assert.equal(session.state, "stopping");
 });
 
-test("the program hears how old a sound is that had to wait", async () => {
+test("the program hears when a sound was heard that had to wait, on its own clock", async () => {
   const { program, browser, beat, later } = await recording();
+  later(1000);
   program.error = OFFLINE;
   browser.input.play(4000);
   await settle();
   later(3000);
   program.error = null;
   await beat();
-  assert.equal(program.age, 3000);
+  assert.equal(program.at, 6000, "five seconds at the start, one more since");
 });
 
 test("the program switches the microphone off while the browser is still opening it", async () => {
@@ -175,7 +176,7 @@ test("the program switches the microphone off while the browser is still opening
   assert.equal(session.diagnostics.microphoneActive, false);
   assert.equal(browser.microphone.stopped, 1);
   assert.equal(browser.input.microphone, null);
-  assert.ok(!program.orders.some(({ order, on }) => order === "microphone" && on));
+  assert.deepEqual(program.orders, [], "it was its own click");
 });
 
 test("what the microphone heard before it was switched off is kept", async () => {
@@ -230,6 +231,11 @@ test("a new section begins after the sound that is still on its way", async () =
   await session.pause();
   await session.resume({ title: "Next" });
   assert.equal(session.snapshot.transcript.segments[1].fromServerTime, "0:00:11.000");
+  // Half of that second was a pause in the program.
+  program.error = null;
+  program.now.seconds = 10.5;
+  await beat();
+  assert.equal(session.snapshot.transcript.segments[1].fromServerTime, "0:00:10.500");
 });
 
 test("a final text that cannot be read ends the session and keeps the draft", async () => {
@@ -239,7 +245,7 @@ test("a final text that cannot be read ends the session and keeps the draft", as
   await beat();
   await session.stop();
   program.now = { phase: "ready" };
-  program.text = async () => { throw new Refused("transcript.json: broken"); };
+  program.text = async () => { throw new Error("a broken answer"); };
   for (let second = 0; second < 4; second += 1) await beat();
   assert.equal(session.snapshot.state, "idle");
   assert.match(session.snapshot.status, /could not be read/);
@@ -260,10 +266,21 @@ test("a start that was called off is called off in the program before the sessio
   await settle();
   void session.stop();
   await settle();
-  assert.deepEqual([ended, session.letting], [[], true]);
+  assert.deepEqual([ended, Boolean(session.letting)], [[], true]);
   await answer();
   await settle();
-  assert.deepEqual([ended, session.letting], [[1], false]);
+  assert.deepEqual([ended, Boolean(session.letting)], [[1], false]);
+});
+
+test("a click on the microphone counts from the click, not from the opened device", async () => {
+  let open;
+  const { session, program, browser, later } = await recording({ createMicrophoneStream: () => new Promise((resolve) => { open = resolve; }) });
+  void session.setMicrophone(true);
+  await settle();
+  later(4000);
+  open(browser.microphone.stream);
+  await settle();
+  assert.deepEqual([program.orders, program.orderedAt], [[{ order: "microphone", on: true }], 5000]);
 });
 
 test("another computer can switch the microphone off but not on", async () => {
@@ -302,7 +319,7 @@ test("the microphone is switched during a recording and sound of both kinds is n
 });
 
 test("a microphone that is refused does not cost the meeting", async () => {
-  const { session, program, published } = await recording({
+  const { session, program, published, beat } = await recording({
     start: { withMicrophone: true },
     createMicrophoneStream: async () => { throw new Error("NotAllowedError"); },
   });
@@ -311,6 +328,9 @@ test("a microphone that is refused does not cost the meeting", async () => {
   assert.ok(published.some(({ type, what }) => type === "background-failure" && what === "microphone"));
   await session.setMicrophone(true);
   await settle();
+  assert.deepEqual(program.orders, [], "the program shows it as off already");
+  program.now.on[1] = true;
+  await beat();
   assert.deepEqual(program.orders, [{ order: "microphone", on: false }], "the program shows what is really there");
 });
 
@@ -324,7 +344,7 @@ test("a microphone switched off while it is still opening stays off", async () =
   await settle();
   assert.equal(session.diagnostics.microphoneActive, false);
   assert.equal(browser.microphone.stopped, 1);
-  assert.deepEqual(program.orders, [{ order: "microphone", on: false }]);
+  assert.deepEqual(program.orders, []);
 });
 
 test("a microphone switched off while the recording starts is not recorded", async () => {

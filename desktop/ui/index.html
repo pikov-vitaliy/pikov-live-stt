@@ -196,7 +196,7 @@ async function readStatus(){const seen=moves;status=await api('status');if(waits
 function switchSide(n){const on=!sides[n];take(n,on);if(!ofTab)tell('sides '+sides.map(Number).join(''));mine();drawHeader();act(()=>order(async()=>{const id=current??(await api('status')).recording?.id;if(id)await api('switch',{id,side:SIDES[n],on})}))()}
 SIDES.forEach((k,n)=>$('m-'+k).onclick=()=>switchSide(n));
 $('pause').onclick=()=>{const id=status.recording?.id,on=!halted;if(!id)return;halted=on;mine();drawHeader();act(()=>order(()=>api('pause',{id,on})))()};
-function fromMenu(...on){moves++;on.forEach((x,n)=>take(n,x));mine();drawHeader()}
+function fromMenu(...on){moves++;keep('sides',on.map(Number).join(''));if(!ofTab)on.forEach((x,n)=>take(n,x));mine();drawHeader()}
 const places={all:m=>!m.deleted,none:m=>!m.deleted&&!m.folder,trash:m=>!!m.deleted},inFolder=m=>places[folder]?places[folder](m):!m.deleted&&'/'+m.folder===folder;
 const folders=()=>[...new Set(library.meetings.map(m=>m.folder).filter(Boolean))].sort((a,b)=>a.localeCompare(b,lang));
 const size=b=>b>=1e9?(b/1e9).toFixed(1)+(lang==='ru'?' ГБ':' GB'):Math.ceil(b/1e6)+(lang==='ru'?' МБ':' MB');

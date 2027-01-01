@@ -19,7 +19,7 @@ If PowerShell answers that running scripts is disabled, type `npx.cmd` instead o
 The command
 
 1. puts the program into `%LOCALAPPDATA%\Programs\Pikov LiveSTT`, with shortcuts on the desktop and in the Start menu;
-2. says what transcription still needs and how much would be downloaded, and asks `Download the missing parts now? [Y/n]`. Press Enter to agree. If you answer `n`, only the program and the shortcuts are installed: you can record, but not transcribe. If Python or ffmpeg is missing, winget installs it;
+2. says what transcription still needs and how much would be downloaded, and asks `Download the missing parts now? [Y/n]`. Press Enter to agree. If you answer `n`, only the program and the shortcuts are installed: open the program from the Start menu, it can record but not transcribe. If Python or ffmpeg is missing, winget installs it;
 3. starts the program.
 
 If the connection drops, run the same command again and it continues. `npx pikov-live-stt check` tells what is installed and what is missing. To build the program from the source, see its [README](../desktop/README.md#build-it-yourself).
@@ -77,7 +77,7 @@ The **Transcript** tab follows the conversation, a few seconds behind.
 - Scroll up to read, and the text stops following the speech. Scroll back to the end, and it follows again.
 - Write in **Notes** at any time.
 
-The live text is a draft and is not stored. The recording does not depend on it: if the live text stops, the sound is still recorded.
+The live text is a draft, and the program does not store it. The recording does not depend on it: if the live text stops, the sound is still recorded.
 
 **Tell people that you are recording.** The law and the rules of your workplace may require it.
 
@@ -165,23 +165,25 @@ The program records a meeting in any browser, so you rarely need the extension. 
 
 The extension sends the sound of the tab to the program on your computer. The program stores it, shows the live text in the panel, and after the recording makes the final transcript, as with any other meeting. Keep the program running; its window may be closed. You need Google Chrome 116 or later, or Brave based on Chromium 116 or later.
 
-**1. Find the folder.** The extension comes with the program. Open **Settings** and click **Show the folder** under **Chrome extension**. The folder is called `chrome-extension`; after a normal installation it is `%LOCALAPPDATA%\Programs\Pikov LiveSTT\chrome-extension`.
+**1. Find the folder.** Its files come with the program. Open **Settings** and click **Show the folder** under **Chrome extension**. The folder is called `chrome-extension`; after a normal installation it is `%LOCALAPPDATA%\Programs\Pikov LiveSTT\chrome-extension`.
 
 ![Settings: the Chrome extension, the button that shows its folder, and the switch for other computers](help/en/extension-settings.webp)
 
-**2. Add it to Chrome.** Type `chrome://extensions` in the address bar (`brave://extensions` in Brave). Turn on **Developer mode** in the upper right corner: only then does the **Load unpacked** button appear. Click it and select the `chrome-extension` folder. The card **Pikov LiveSTT** appears on the page.
+**2. Add it to Chrome.** Type `chrome://extensions` in the address bar (`brave://extensions` in Brave). Turn on **Developer mode** in the upper right corner: only then does the **Load unpacked** button appear. Click it and select the `chrome-extension` folder, the one with the file `manifest.json` in it. The card **Pikov LiveSTT** appears on the page.
 
-![The chrome://extensions page: the Load unpacked button and the Pikov LiveSTT card that appears after the installation](help/en/extension-install.webp)
+![The chrome://extensions page: the Developer mode switch, the Load unpacked button and the Pikov LiveSTT card that appears after the installation](help/en/extension-install.webp)
 
 **3. Pin the icon.** Click the puzzle piece next to the address bar and then the pin next to **Pikov LiveSTT**.
 
-**4. Try it once.** Open any tab with a video and click the icon: the panel opens and the recording starts at once. Click **Finish**.
+**4. Try it once.** Play a video with speech and click the icon: the panel opens and the recording starts at once. After a few sentences click **Finish** and wait for the final text.
 
-To record a meeting, open its tab and click the icon. Use **Pause** and **Finish** in the panel or the buttons in the program: both show the same recording. Check **Record my microphone** to record your own words; the first time, allow access on the page that opens. You can switch the microphone at any moment. Muting yourself in the meeting does not mute the recording.
+To record a meeting, open its tab and click the icon. Pause and stop in the panel or in the program: both show the same recording. Check **Record my microphone** to record your own words; the first time, allow access on the page that opens. You can switch the microphone at any moment. Muting yourself in the meeting does not mute the recording.
 
-After **Finish** the program transcribes the whole recording again. The panel then shows the final text, which you can copy or save, and the meeting with its sound is in the library of the program. Clicking the icon in another tab finishes the current recording and starts a new one. If the browser closes, the recording ends 30 seconds later and everything recorded so far is kept.
+After **Finish** the program transcribes the whole recording again. The panel then shows the final text, which you can copy or save, and the meeting with its sound is in the library of the program. Clicking the icon in another tab finishes the current recording and starts a new one. Click **Finish** before you close the browser. If the browser stops answering, the program ends the recording after about 30 seconds and keeps the sound it has received.
 
-**Updating.** After you update the program, click the round arrow on the card of the extension.
+During the recording the panel also keeps a copy of the live text in the browser and offers it if the recording breaks off.
+
+**Updating.** After you update the program, click the round arrow on the card of the extension. In a virtual machine first replace the `chrome-extension` folder with the new one.
 
 **If you used the extension before 1.4.0.** It needed Docker; this one does not. Save the texts you still need from the old panel, because they do not move to the new extension. Then click **Remove** on the old card and install the new one as described above. If you set up the recognition server only for the extension, [you can remove it](docker-server.md#manage-the-service).
 
@@ -194,8 +196,12 @@ There are three ways.
 **The program on the physical computer, the extension in the virtual machine.** The browser in the machine sends the sound of a tab to the program over the network:
 
 1. On the physical computer open **Settings** in the program and check **Accept the extension from other computers**. Windows may ask whether to let the program through the firewall: allow it for the kind of network that connects the two machines.
-2. Copy the `chrome-extension` folder into the virtual machine and install it there as described in [The Chrome extension](#the-chrome-extension).
-3. In the machine open the panel, then **Settings and help**. Enter the address and the key that the program shows. If it shows several addresses, take the one from the network that the machine is connected to. Chrome asks for permission to reach this address.
+2. Copy the `chrome-extension` folder into the virtual machine and add it to Chrome there: steps 2 and 3 of [The Chrome extension](#the-chrome-extension).
+3. In the machine open a tab with a video and click the icon of the extension. The panel opens and says that Pikov LiveSTT does not answer: it does not know the address yet.
+4. Open **Settings and help** in the panel. Put the address that the program shows into **Address of Pikov LiveSTT** and press Tab. If the program shows several addresses, choose the one in the network of the virtual machine. Allow Chrome to reach it.
+5. The **Key** field appears. Paste the key from the program and press Tab. Click the icon in the tab with the video again: the recording starts.
+
+Switch the microphone on in the panel, with **Record my microphone**. The program on the physical computer can only switch it off.
 
 The sound goes through the network without encryption, and whoever has the key can send recordings to the program. Use this only in a network you trust, and turn it off when you no longer need it.
 

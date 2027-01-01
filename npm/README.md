@@ -10,7 +10,7 @@ Records a meeting on Windows, shows who says what while people speak, and then p
 npx pikov-live-stt
 ```
 
-The command installs the program for the current user, puts shortcuts on the desktop and in the Start menu, asks before it downloads the models, and starts the program.
+The command installs the program for the current user, puts shortcuts on the desktop and in the Start menu, asks before it downloads the models, and starts the program. If you decline the download, open the program from the Start menu: it can record but not transcribe.
 
 [На русском](https://github.com/pikov-vitaliy/pikov-live-stt/blob/main/npm/README.ru.md)
 
@@ -25,7 +25,7 @@ The command installs the program for the current user, puts shortcuts on the des
 - Keeps a library: search through everything that was said, folders, notes, corrections with the earlier text kept, trash.
 - Saves Word, Markdown, plain text, subtitles and sound.
 - Opens recordings you already have: wav, mp3, m4a, ogg, opus, flac, mp4, webm, mkv.
-- Records a single browser tab with the [Chrome extension](https://github.com/pikov-vitaliy/pikov-live-stt/blob/main/docs/windows-program.md#the-chrome-extension) that comes with the program, also from a virtual machine.
+- Records a single browser tab, also in a virtual machine, with a [Chrome extension](https://github.com/pikov-vitaliy/pikov-live-stt/blob/main/docs/windows-program.md#the-chrome-extension). Its files come with the program; you add it to Chrome yourself.
 
 The animated studio at the top shows what the program is doing: the reels turn while a meeting is recorded, the record spins while you listen to one, and the cat types while the transcript is being prepared. Every meeting is a cassette.
 

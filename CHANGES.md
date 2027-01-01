@@ -1,13 +1,13 @@
 # Changelog
 
-Release notes for Pikov LiveSTT for Windows. Since 1.4.0 the Chrome extension has the version of the program. The WhisperLiveKit server has its own; see [Changes from upstream](docs/changes-from-upstream.md).
+Release notes for Pikov LiveSTT for Windows. Starting with 1.4.0, the Chrome extension and the program share one version number. The WhisperLiveKit server is versioned separately; see [Changes from upstream](docs/changes-from-upstream.md).
 
 ## 1.4.0
 
-- The Chrome extension records a tab into the program. Docker, an NVIDIA card and a separate recognition server are no longer needed. The sound is kept in the library, and the panel gets the final transcript with speakers.
-- The extension comes with the program. **Settings** show its folder. Remove the earlier extension first; its saved texts do not move to the new one.
-- Pause, microphone and finish work in the panel and in the program alike. The microphone can be switched during a recording.
-- The extension can work in a virtual machine or on a second computer and send the sound to the program. This is off by default and needs a key.
+- The Chrome extension now sends the sound of a tab straight to the program. The program saves the recording in your library and returns the final transcript with speaker labels to the side panel. You no longer need Docker, an NVIDIA card or a separate recognition server.
+- The files of the extension come with the program: **Settings** opens their folder. The earlier extension stays in Chrome until you remove it. Save the transcripts you still need first, because they do not move to the new one.
+- Pause or stop the recording in the side panel or in the program. Switch the microphone on or off during the recording.
+- The extension can run in a virtual machine or on a second computer and send the sound to the program on this one. This is off by default and needs a key.
 
 ## 1.3.0 (2027-01-01)
 

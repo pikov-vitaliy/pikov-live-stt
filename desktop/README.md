@@ -83,7 +83,7 @@ The minutes: as long as `minutes_server` and `minutes_model` have their default 
    .\target\release\pikov-live-stt.exe
    ```
 
-To keep the program somewhere else, copy `pikov-live-stt.exe` and the `engine` folder there together.
+To keep the program somewhere else, copy `pikov-live-stt.exe`, the `engine` folder and, for Chrome, the `chrome-extension` folder from the root of the repository into one folder.
 
 To update, run `git pull` and `cargo build --release`. To remove the program, delete its folder and `%LOCALAPPDATA%\Pikov LiveSTT`. The second folder also holds your meetings: copy `meetings` first if you need them.
 

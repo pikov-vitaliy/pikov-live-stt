@@ -89,10 +89,11 @@ impl Track {
     /// Drop everything after `position`.
     pub fn cut_to(&mut self, position: i64) -> io::Result<()> {
         if let Some(file) = &self.file
-            && self.written > position
+            && file.metadata()?.len() > HEADER + position as u64 * 2
         {
+            // A write that failed halfway has left more than `written` knows.
             file.set_len(HEADER + position as u64 * 2)?;
-            self.written = position;
+            self.written = self.written.min(position);
             self.heard = self.heard.min(position);
         }
         Ok(())

@@ -22,19 +22,21 @@ async function server(...answers) {
   return { asked, address: `http://127.0.0.1:${listening.address().port}`, close: () => new Promise((resolve) => { listening.close(resolve); listening.closeAllConnections(); }) };
 }
 
+const RECORDING = { phase: "recording", paused: false, on: [true, true], seconds: 0 };
+
 test("a recording is opened and its sound carries the key, the place and both sides", async () => {
-  const there = await server([200, { protocol: PROTOCOL }], [200, { key: "k", phase: "recording" }], [200, { phase: "recording" }], [200, { phase: "recording" }]);
+  const there = await server([200, { protocol: PROTOCOL }], [200, { key: "k", ...RECORDING }], [200, RECORDING], [200, RECORDING]);
   try {
     const program = new Program({ address: there.address, access: "secret" });
     await program.start({ title: "Plan", microphone: true });
     assert.equal(there.asked[0].headers["x-access"], "secret");
     const piece = (from, tab, microphone) => ({ from, tab: new Int16Array([tab]), microphone: microphone && new Int16Array([microphone]) });
-    await program.sound([piece(5, 1, 3), piece(6, 2, 4)], 1200.4);
+    await program.sound([piece(5, 1, 3), piece(6, 2, 4)], 1200);
     await program.sound([piece(7, 9, null)]);
     assert.deepEqual(there.asked.map(({ method, url }) => `${method} ${url}`), ["POST /hello", "POST /start", "POST /sound", "POST /sound"]);
     assert.deepEqual(JSON.parse(there.asked[1].body), { title: "Plan", system: true, microphone: true });
     const [, , both, tab] = there.asked;
-    assert.deepEqual([both.headers["x-key"], both.headers["x-from"], both.headers["x-microphone"], both.headers["x-age"]], ["k", "5", "1", "1200"]);
+    assert.deepEqual([both.headers["x-key"], both.headers["x-from"], both.headers["x-microphone"], both.headers["x-at"]], ["k", "5", "1", "1200"]);
     assert.deepEqual([...both.body], [1, 0, 2, 0, 3, 0, 4, 0]);
     assert.deepEqual([tab.headers["x-from"], tab.headers["x-microphone"], ...tab.body], ["7", undefined, 9, 0]);
   } finally {
@@ -53,7 +55,7 @@ test("another version, a refusal and a program that is not there are told apart"
 });
 
 test("a broken answer does not count as a stored sound", async () => {
-  const there = await server([200, {}], [200, null], [200, { ready: true }]);
+  const there = await server([200, { phase: "recording", paused: false }], [200, null], [200, { ready: true }]);
   const program = new Program({ address: there.address });
   const unclear = (error) => !(error instanceof Refused);
   await assert.rejects(program.alive(), unclear);
