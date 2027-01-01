@@ -116,7 +116,7 @@ test('uninstall leaves the meetings and the shortcuts of another copy', () => {
   const done = run('uninstall');
   assert.equal(done.code, 0, done.text);
   assert.ok(!fs.existsSync(link));
-  assert.deepEqual(fs.readdirSync(folder).sort(), ['.pikov-live-stt-update-notes.txt', 'meetings']);
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['.pikov-live-stt-update-notes.txt', 'docs', 'meetings']);
   assert.match(done.text, /does not belong to the program: .*meetings/);
   assert.ok(fs.existsSync(path.join(home, 'data')));
   assert.match(done.text, /meetings and settings stay/);
