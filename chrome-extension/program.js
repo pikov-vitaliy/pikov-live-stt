@@ -65,9 +65,10 @@ export class Program {
     /** Where the recording is now. */
     async askState(...request) {
         const state = await this.ask(...request);
-        const { phase, on, paused, seconds } = state;
+        const { phase, on, paused, seconds, clock } = state;
         const complete = phase === "recording"
-            ? Array.isArray(on) && on.length === 2 && typeof paused === "boolean" && Number.isFinite(seconds)
+            ? Array.isArray(on) && on.length === 2 && [...on, paused].every((value) => typeof value === "boolean")
+                && seconds >= 0 && Number.isFinite(clock)
             : ["ending", "working", "ready", "failed", "gone"].includes(phase);
         if (!complete) {
             throw new Error(NOT_RUNNING);
@@ -75,13 +76,15 @@ export class Program {
         return state;
     }
 
-    async start({ title, microphone }) {
+    /** `asking` is called right before the question that the clock in the answer belongs to. */
+    async start({ title, microphone }, asking = () => {}) {
         const { protocol } = await this.ask("/hello");
         if (protocol !== PROTOCOL) {
             throw new Refused(protocol > PROTOCOL
                 ? "This extension is older than the program. Press the round arrow on its card on chrome://extensions."
                 : "This program is older than the extension. Update Pikov LiveSTT.");
         }
+        asking();
         const state = await this.askState("/start", JSON.stringify({ title, system: true, microphone }));
         if (!state.key) {
             throw new Error(NOT_RUNNING);
@@ -111,7 +114,8 @@ export class Program {
 
     async text() {
         const text = await this.ask("/text");
-        if (!Array.isArray(text.turns)) {
+        const whole = (turn) => typeof turn?.text === "string" && Number.isFinite(turn.start) && Number.isFinite(turn.end);
+        if (!Array.isArray(text.turns) || !text.turns.every(whole)) {
             throw new Error(NOT_RUNNING);
         }
         return text;

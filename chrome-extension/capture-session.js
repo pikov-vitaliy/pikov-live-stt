@@ -46,7 +46,8 @@ export class CaptureSession {
         retryMs = 500,
         /** The program ends a recording after the same time without a word from here. */
         patienceMs = 30_000,
-        now = () => Date.now(),
+        // Not the time of day, which can be set back during a meeting.
+        now = () => performance.now(),
         // Wrapped rather than passed by reference: storing a native function on
         // an object and calling it as `this.schedule(...)` hands it the wrong
         // receiver, and the browser answers with "Illegal invocation".
@@ -79,7 +80,7 @@ export class CaptureSession {
         this.endedAt = null;
         this.finalized = false;
         this.segments = [];
-        this.lastAutosaveAt = 0;
+        this.lastAutosaveAt = -Infinity;
         this.lastAutosaveVersion = 0;
         /** Grows with every change of the text. */
         this.version = 0;
@@ -110,8 +111,9 @@ export class CaptureSession {
         /** What the clock of the program shows when ours shows 0, and how sure that is. */
         this.shift = 0;
         this.roundTrip = Infinity;
-        /** When the user clicked the microphone here. */
+        /** When the user clicked the microphone here, and whether the program has yet to hear of it. */
         this.microphoneAt = null;
+        this.microphoneClicked = false;
         // Without these an empty transcript looks the same for a silent tab, a
         // closed program and a recogniser that did not start.
         this.tabHeard = false;
@@ -203,7 +205,7 @@ export class CaptureSession {
         const run = ++this.run;
         const wanted = () => this.run === run && this.state === "connecting";
 
-        this.reset({ sourceTabId, title, sessionId: sessionId || `session-${this.now()}` });
+        this.reset({ sourceTabId, title, sessionId: sessionId || `session-${Date.now()}` });
         this.startedAt = new Date().toISOString();
         this.free = free;
         this.elsewhere = Boolean(address) && isElsewhere(address);
@@ -235,12 +237,10 @@ export class CaptureSession {
 
             // The browser gives a tab out at once or not at all, so the wait comes here.
             this.opening = this.open(program, wanted);
-            const asked = this.now();
             const state = await this.opening;
             if (!state) {
                 return;
             }
-            this.compareClocks(state, asked);
             this.program = program;
             this.microphoneThere = state.on[1];
             this.openSegment(this.title);
@@ -250,7 +250,7 @@ export class CaptureSession {
             this.follow(state);
             await input.run(true);
             if (this.microphoneWanted !== this.microphoneActive && withMicrophone !== this.microphoneWanted) {
-                void this.setMicrophone(this.microphoneWanted, this.microphoneAt);
+                void this.setMicrophone(this.microphoneWanted, { at: this.microphoneAt });
             }
             this.tick();
         } catch (error) {
@@ -267,12 +267,14 @@ export class CaptureSession {
         if (!wanted()) {
             return null;
         }
-        const state = await program.start({ title: this.title, microphone: this.microphoneActive });
+        let asked = this.now();
+        const state = await program.start({ title: this.title, microphone: this.microphoneActive }, () => { asked = this.now(); });
         if (!wanted()) {
             // The program must not wait for the sound of a tab that was let go.
             await program.order({ order: "finish", lost: 0 }).catch(() => {});
             return null;
         }
+        this.compareClocks(state, asked);
         return state;
     }
 
@@ -325,10 +327,14 @@ export class CaptureSession {
         this.input?.setMicrophone(null);
     }
 
-    /** Switch the microphone of the running recording. The last word of the user counts. */
-    async setMicrophone(on, at = this.now()) {
+    /**
+     * Switch the microphone of the running recording. The last word of the user counts.
+     * `told`: it was the program that switched, so it need not hear of it.
+     */
+    async setMicrophone(on, { at = this.now(), told = false } = {}) {
         this.microphoneWanted = on;
         this.microphoneAt = at;
+        this.microphoneClicked ||= !told;
         const running = () => this.state === "recording" || this.state === "paused";
         if (!running() || this.switching) {
             return;
@@ -349,8 +355,10 @@ export class CaptureSession {
         }
         this.switching = false;
         if (running()) {
-            // What the program shows is what is really there. It need not hear of its own click.
-            if (this.microphoneThere !== this.microphoneActive) {
+            // What the program shows is what is really there. A click here is told in any
+            // case: the program may have been switched since its last answer.
+            if (this.microphoneClicked || this.microphoneThere !== this.microphoneActive) {
+                this.microphoneClicked = false;
                 this.microphoneThere = this.microphoneActive;
                 this.order({ order: "microphone", on: this.microphoneActive }, this.microphoneAt);
             }
@@ -470,9 +478,9 @@ export class CaptureSession {
     /** Do what the answer of the program says: the user may have clicked there. */
     follow(state) {
         const ours = this.queue.some((item) => item.order);
+        this.seconds = state.seconds ?? this.seconds;
         switch (state.phase) {
         case "recording":
-            this.seconds = state.seconds;
             this.newestText = state.text;
             if (ours || (this.state !== "recording" && this.state !== "paused")) {
                 return;
@@ -490,7 +498,7 @@ export class CaptureSession {
                 }
                 // An answer from the network is not proof enough to open the microphone.
                 // The order tells the program that it stays off.
-                void this.setMicrophone(state.on[1] && !this.elsewhere);
+                void this.setMicrophone(state.on[1] && !this.elsewhere, { told: true });
             } else if (state.on[0] !== this.tabOn) {
                 this.tabOn = state.on[0];
                 this.publishState();
@@ -589,6 +597,7 @@ export class CaptureSession {
     show({ ready = false, on = true, turns = [], soon = null, problem = null }) {
         this.live = ready || on || turns.length > 0;
         this.problem = problem || "";
+        this.finalized = ready;
         this.archive.replace(turns.map((turn) => ({ ...turn, start: toTimestamp(turn.start), end: toTimestamp(turn.end) })));
         this.bufferTranscription = [soon?.them, soon?.me].filter(Boolean).join(" ");
         this.version += 1;
@@ -608,7 +617,6 @@ export class CaptureSession {
                 throw new Refused("the file is missing");
             }
             if (this.program === program) {
-                this.finalized = true;
                 this.show(text);
                 await this.finish("The final text is ready. The recording is in the library of Pikov LiveSTT.");
             }

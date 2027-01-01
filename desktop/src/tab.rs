@@ -517,7 +517,7 @@ impl Door {
     /// Where this recording is, and nothing about any other.
     fn state(&self, id: &str, feed: &Feed) -> Res<Value> {
         if feed.is_ending() {
-            return Ok(json!({"phase": "ending"}));
+            return Ok(json!({"phase": "ending", "seconds": feed.seconds()}));
         }
         if let Some(now) = self.app.capturing().filter(|now| now.id == id) {
             return Ok(json!({"phase": "recording", "seconds": now.seconds, "paused": now.paused, "on": now.on,

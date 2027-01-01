@@ -22,13 +22,13 @@ async function server(...answers) {
   return { asked, address: `http://127.0.0.1:${listening.address().port}`, close: () => new Promise((resolve) => { listening.close(resolve); listening.closeAllConnections(); }) };
 }
 
-const RECORDING = { phase: "recording", paused: false, on: [true, true], seconds: 0 };
+const RECORDING = { phase: "recording", paused: false, on: [true, true], seconds: 0, clock: 7 };
 
 test("a recording is opened and its sound carries the key, the place and both sides", async () => {
   const there = await server([200, { protocol: PROTOCOL }], [200, { key: "k", ...RECORDING }], [200, RECORDING], [200, RECORDING]);
   try {
     const program = new Program({ address: there.address, access: "secret" });
-    await program.start({ title: "Plan", microphone: true });
+    await program.start({ title: "Plan", microphone: true }, () => assert.equal(there.asked.length, 1, "after the greeting"));
     assert.equal(there.asked[0].headers["x-access"], "secret");
     const piece = (from, tab, microphone) => ({ from, tab: new Int16Array([tab]), microphone: microphone && new Int16Array([microphone]) });
     await program.sound([piece(5, 1, 3), piece(6, 2, 4)], 1200);
@@ -55,12 +55,14 @@ test("another version, a refusal and a program that is not there are told apart"
 });
 
 test("a broken answer does not count as a stored sound", async () => {
-  const there = await server([200, { phase: "recording", paused: false }], [200, null], [200, { ready: true }]);
+  const broken = [{ on: undefined }, { on: [true, null] }, { paused: null }, { seconds: -1 }, { clock: undefined }].map((part) => [200, { ...RECORDING, ...part }]);
+  const there = await server(...broken, [200, null], [200, { ready: true }], [200, { ready: true, turns: [null] }], [200, { ready: true, turns: [{ text: "A", start: 1 }] }]);
   const program = new Program({ address: there.address });
   const unclear = (error) => !(error instanceof Refused);
-  await assert.rejects(program.alive(), unclear);
+  for (const _ of broken) await assert.rejects(program.sound([{ from: 0, tab: new Int16Array([1]) }], 0), unclear);
   await assert.rejects(program.order({ order: "finish" }), unclear);
-  await assert.rejects(program.text(), unclear);
+  for (let i = 0; i < 3; i += 1) await assert.rejects(program.text(), unclear);
+  assert.equal(there.asked.length, 9);
   await there.close();
 });
 
