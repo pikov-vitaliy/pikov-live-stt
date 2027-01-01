@@ -163,7 +163,7 @@ conflicts = [
 
 [tool.uv.sources]
 qwen3-asr-causal = { path = "third_party/qwen3-asr-causal", editable = true }
-vllm-metal = { url = "https://github.com/vllm-project/vllm-metal/releases/download/v0.2.0-20260519-054638/vllm_metal-0.2.0-cp312-cp312-macosx_11_0_arm64.whl" }
+vllm-metal = { url = "https://github.com/vllm-project/vllm-metal/releases/download/v0.2.0/vllm_metal-0.2.0-cp312-cp312-macosx_11_0_arm64.whl" }
 torch = [
     { index = "pytorch-cpu", extra = "cpu", marker = "platform_system != 'Darwin'" },
     { index = "pytorch-cpu", extra = "diarization-diart", marker = "platform_system != 'Darwin'" },

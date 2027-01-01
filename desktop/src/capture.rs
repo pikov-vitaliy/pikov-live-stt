@@ -184,31 +184,46 @@ struct Tape {
     meter: Arc<Meter>,
     /// An output that answers and sends nothing is silent, not lost.
     answered: i64,
+    untimed: Vec<i16>,
     lost: Option<(i64, String)>,
     warnings: Vec<String>,
 }
 
 impl Tape {
     fn new(source: Source, track: Track, begin: i64, meter: Arc<Meter>) -> Self {
-        Self { source, track, begin, meter, answered: begin, lost: None, warnings: Vec::new() }
+        Self { source, track, begin, meter, answered: begin, untimed: Vec::new(), lost: None, warnings: Vec::new() }
     }
 
     fn position(&self, time: i64) -> i64 {
         (time - self.begin) * RATE / SECOND
     }
 
-    /// Store a packet. What was heard after the stop is cut when the track closes.
-    fn write(&mut self, packet: &Packet, now: i64) -> Res<()> {
-        let position = match packet.time {
-            Some(time) => self.position(time),
-            // Without a time the packet follows the previous one. If that was
-            // long ago, it ends now.
-            None => match self.position(now) - packet.samples.len() as i64 {
-                latest if latest - self.track.heard() > RATE => latest,
-                _ => self.track.heard(),
-            },
+    /// Store a packet without what was heard after `end`. Sound without a time
+    /// waits for the next packet that has one and is placed right before it.
+    fn write(&mut self, packet: Packet, now: i64, end: Option<i64>) -> Res<()> {
+        let Some(time) = packet.time else {
+            self.untimed.extend(packet.samples);
+            return if self.untimed.len() as i64 > RATE { self.place_untimed(now) } else { Ok(()) };
         };
-        let stored = self.track.write_at(position, &packet.samples)?;
+        let mut samples = std::mem::take(&mut self.untimed);
+        let position = self.position(time) - samples.len() as i64;
+        samples.extend(packet.samples);
+        if let Some(end) = end {
+            samples.truncate((self.position(end) - position).max(0) as usize);
+        }
+        self.store(position, &samples)
+    }
+
+    /// No packet with a time came: the clock is the best guess, and nothing that
+    /// is already stored may be covered.
+    fn place_untimed(&mut self, now: i64) -> Res<()> {
+        let samples = std::mem::take(&mut self.untimed);
+        let position = (self.position(now) - samples.len() as i64).max(self.track.heard());
+        self.store(position, &samples)
+    }
+
+    fn store(&mut self, position: i64, samples: &[i16]) -> Res<()> {
+        let stored = self.track.write_at(position, samples)?;
         self.meter.hear(stored);
         Ok(())
     }
@@ -243,7 +258,8 @@ impl Tape {
     /// Complete the track at `end`.
     fn close(mut self, end: i64) -> Closed {
         let position = self.position(end);
-        let result = self.track.cut_to(position).map_err(Into::into).and_then(|()| self.fill(end));
+        let result =
+            self.place_untimed(end).and_then(|()| Ok(self.track.cut_to(position)?)).and_then(|()| self.fill(end));
         if let Err(error) = result.and_then(|()| Ok(self.track.save()?)) {
             self.fail(end, error.to_string());
         }
@@ -276,7 +292,7 @@ fn pump(input: &mut dyn Input, tape: &mut Tape, stop: &AtomicI64, now: &dyn Fn()
         let end = stopped(stop);
         let time = now();
         while let Some(packet) = input.read()? {
-            tape.write(&packet, time)?;
+            tape.write(packet, time, stopped(stop))?;
             heard = time;
         }
         if tape.source != Source::Microphone {
@@ -328,7 +344,7 @@ fn record(mut tape: Tape, stop: &AtomicI64) -> Closed {
         // The old device is read until the new one runs, so nothing falls between.
         if let Some(mut old) = previous.take() {
             loop {
-                match old.read().and_then(|packet| packet.map(|p| tape.write(&p, clock())).transpose()) {
+                match old.read().and_then(|packet| packet.map(|p| tape.write(p, clock(), stopped(stop))).transpose()) {
                     Ok(Some(())) => {}
                     Ok(None) => break,
                     Err(error) => {
@@ -560,9 +576,19 @@ mod tests {
     #[test]
     fn sound_after_the_stop_is_cut_even_if_it_was_already_stored() {
         let (mut tape, path) = tape("after", Source::System);
-        tape.write(&Packet { time: Some(0), samples: vec![5; 32_000] }, 0).unwrap();
+        tape.write(Packet { time: Some(0), samples: vec![5; 32_000] }, 0, None).unwrap();
         assert!(tape.close(SECOND).1.is_empty());
         assert_eq!(samples(&path), vec![5; 16_000]);
+    }
+
+    #[test]
+    fn sound_that_began_after_the_stop_is_not_moved_before_it() {
+        let (mut tape, path) = tape("began", Source::System);
+        let packet = |time| Packet { time: Some(time), samples: vec![5; 160] };
+        tape.write(packet(SECOND * 96 / 100), SECOND, None).unwrap();
+        tape.write(packet(SECOND * 101 / 100), SECOND * 2, Some(SECOND)).unwrap();
+        tape.close(SECOND);
+        assert_eq!(samples(&path).iter().filter(|s| **s != 0).count(), 160);
     }
 
     #[test]
@@ -627,13 +653,16 @@ mod tests {
         let packet = |time, value| Packet { time, samples: vec![value; 1600] };
         // All three were waiting and are read 0.4 s after they were heard.
         for (time, value) in [(Some(0), 1), (None, 2), (Some(SECOND / 5), 3)] {
-            tape.write(&packet(time, value), SECOND * 7 / 10).unwrap();
+            tape.write(packet(time, value), SECOND * 7 / 10, None).unwrap();
         }
-        // After a long silence the clock is the better guess.
-        tape.write(&packet(None, 4), 5 * SECOND).unwrap();
+        // The same after a long silence, and at the end, where no time follows.
+        for (time, value) in [(None, 4), (Some(4 * SECOND), 5), (None, 6)] {
+            tape.write(packet(time, value), 5 * SECOND, None).unwrap();
+        }
         tape.close(5 * SECOND);
         let heard = samples(&path);
-        assert_eq!([0, 1600, 3200, 4800, 78_400].map(|i| heard[i]), [1, 2, 3, 0, 4]);
+        assert_eq!([0, 1600, 3200, 4800].map(|i| heard[i]), [1, 2, 3, 0]);
+        assert_eq!([62_399, 62_400, 64_000, 65_600, 78_400].map(|i| heard[i]), [0, 4, 5, 0, 6]);
     }
 
     #[test]

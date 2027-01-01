@@ -276,7 +276,12 @@ impl Store {
     pub fn delete_audio(&self, id: &str) -> io::Result<()> {
         let _alone = self.changing.lock().unwrap();
         let dir = self.dir(id)?;
-        let audio = self.load(id)?.audio;
+        let meeting = self.load(id)?;
+        let mut audio = meeting.audio;
+        if meeting.state == State::Recording {
+            // The result of the recording was not stored yet.
+            audio.push(CALLS.into());
+        }
         for name in audio.iter().map(String::as_str).chain(COPIES) {
             match fs::remove_file(dir.join(name)) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
@@ -347,10 +352,10 @@ impl Store {
         for warning in &meeting.warnings {
             text += &format!("\n> {warning}\n");
         }
-        if !transcript.echo.is_empty() {
-            text += &format!("\n> {} phrases that repeat the loudspeakers are left out.\n", transcript.echo.len());
-        }
-        for turn in &transcript.turns {
+        for (number, turn) in transcript.turns.iter().chain(&transcript.echo).enumerate() {
+            if number == transcript.turns.len() {
+                text += "\n## Repeated from the loudspeakers\n";
+            }
             let name = transcript.names.get(&turn.speaker).cloned().unwrap_or_else(|| default_name(&turn.speaker));
             text += &format!("\n**{name}** ({})  \n{}\n", clock(turn.start), turn.text);
         }
@@ -555,6 +560,11 @@ mod tests {
         assert_eq!(left, ["import.mp3", "meeting.json", "transcript.json"]);
         let found = store.load(&id).unwrap();
         assert!(!found.has_audio && !found.has_source && found.has_text);
+        // The same when the end of the recording could not be stored.
+        store.update(&id, |m| (m.state, m.audio) = (State::Recording, vec![])).unwrap();
+        fs::write(dir.join(CALLS), b"x").unwrap();
+        store.delete_audio(&id).unwrap();
+        assert!(!dir.join(CALLS).exists());
         store.delete(&id).unwrap();
         assert!(store.list().unwrap().is_empty());
     }
@@ -647,14 +657,15 @@ mod tests {
         let id = store.create("Weekly").unwrap().id;
         store.update(&id, |m| m.warnings.push("Microphone is missing.".into())).unwrap();
         let turns = [("1", 3.2, 4.0), ("2", 3661.0, 3662.0), ("me", 3700.0, 3701.0)];
-        put(&store, &id, TRANSCRIPT, &text("a", &turns, &[("1", "Anna")]));
+        let echo = text("a", &[("me", 1.0, 2.0)], &[]).turns;
+        put(&store, &id, TRANSCRIPT, &Transcript { echo, ..text("a", &turns, &[("1", "Anna")]) });
         let found = store.markdown(&id).unwrap();
         assert!(found.starts_with("# Weekly\n"));
         for part in [
             "> Microphone is missing.",
             "**Anna** (0:00:03)  \nsays 1",
             "**Speaker 2** (1:01:01)  \nsays 2",
-            "**Me** (1:01:40)  \nsays me",
+            "**Me** (1:01:40)  \nsays me\n\n## Repeated from the loudspeakers\n\n**Me** (0:00:01)  \nsays me",
         ] {
             assert!(found.contains(part), "{part}");
         }

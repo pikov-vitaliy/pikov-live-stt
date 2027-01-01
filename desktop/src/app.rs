@@ -162,6 +162,15 @@ impl App {
     }
 
     fn enqueue(&self, work: &mut Work, id: &str) -> Res<Meeting> {
+        let meeting = self.settle(work, id, State::Queued)?;
+        work.queue.push_back(id.to_string());
+        self.wake.notify_one();
+        Ok(meeting)
+    }
+
+    /// Store a new state together with the result of the recording, which may
+    /// still be waiting because the disk was full when it ended.
+    fn settle(&self, work: &mut Work, id: &str, state: State) -> Res<Meeting> {
         let finished = work.finished.get(id).cloned();
         let meeting = self.store.update(id, |m| {
             if let Some(recorded) = finished {
@@ -169,12 +178,10 @@ impl App {
                 m.warnings.extend(recorded.warnings);
                 m.audio.extend(recorded.calls.then(|| CALLS.into()));
             }
-            m.state = State::Queued;
+            m.state = state;
             m.note.clear();
         })?;
         work.finished.remove(id);
-        work.queue.push_back(id.to_string());
-        self.wake.notify_one();
         Ok(meeting)
     }
 
@@ -213,6 +220,8 @@ impl App {
         let result = action(&self.store)?;
         if !self.store.dir(id)?.exists() {
             work.finished.remove(id);
+        } else if work.finished.contains_key(id) {
+            self.settle(&mut work, id, State::Recorded)?;
         }
         Ok(result)
     }

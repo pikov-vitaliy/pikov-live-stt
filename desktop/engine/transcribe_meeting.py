@@ -14,9 +14,8 @@ import tempfile
 import wave
 from pathlib import Path
 
-import numpy as np
-
 import merge
+import numpy as np
 
 RATE = 16000
 

@@ -1,8 +1,7 @@
 import unittest
 
-import numpy as np
-
 import gigaam
+import numpy as np
 
 
 class GigaamTest(unittest.TestCase):

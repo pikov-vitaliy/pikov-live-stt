@@ -50,6 +50,7 @@ cargo build --release
 
 ## Limits
 
+- The folder of a meeting belongs to the program: files in it with the names of its tracks are repaired, transcribed and deleted with the meeting. Keep your own files elsewhere.
 - "Me" is whoever the microphone hears. If nothing was played by the computer, the voices in the room are told apart instead.
 - Sentences that the microphone picked up from loudspeakers are recognised by comparing the text and listed under the transcript instead of inside it. Headphones give a cleaner result.
 - A recording that lost its device, or a track that ends early, is marked in the meeting and in the saved Markdown.
