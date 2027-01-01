@@ -13,7 +13,7 @@ The list on the left is the library:
 - the search looks through titles, notes and everything that was said, and opens the meeting at the line it found;
 - a meeting can lie in a folder; tick several to move, save or remove them together;
 - **Save as** writes Markdown, plain text, Word, subtitles or the sound; several meetings become one ZIP;
-- **Move to trash** hides a meeting. It is deleted from the disk only when you empty the trash. **Delete the audio** keeps the text.
+- **Move to trash** hides a meeting. There it can be taken out again or deleted from the disk for good, alone or with everything else in the trash. **Delete the audio** keeps the text.
 
 **Open a recording** does the same for a file: wav, mp3, m4a, ogg, opus, flac, mp4, webm, mkv.
 

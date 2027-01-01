@@ -166,13 +166,14 @@ function drawBulk(){const trash=folder==='trash',ids=[...marked],b=$('bulk'),her
   b.replaceChildren(el('span',t('selected')+': '+ids.length),...(trash?[button('restore',()=>many('restore',ids)),button('purge',()=>purge(ids),'danger')]:[button('move',()=>move(ids,'')),formats(['md','docx','txt'],k=>download(ids,k)),button('del',async()=>{await notesStored(ids);await many('trash',ids)})]),button('clear',async()=>marked.clear()))}
 // Notes live apart from the card: redrawing it must not touch what is being typed.
 // `known` is what the program has on disk, `draft` what it has not confirmed yet.
-const known=new Map(),draft=new Map();let noted=null,timer=0,saving=Promise.resolve();
+// `sent` went out without an answer, so it may be on disk or not.
+const known=new Map(),draft=new Map(),sent=new Map();let noted=null,timer=0,saving=Promise.resolve();
 function loadNotes(m){const box=$('notes');$('notes-box').hidden=!m||m.damaged||m.state==='importing'||(!!m.deleted&&!m.notes);if(!m)return;box.readOnly=!!m.deleted;
   if(noted===m.id&&document.activeElement===box)return;if(noted!==m.id)$('notes-state').textContent=draft.has(m.id)?t('unsaved'):'';
   noted=m.id;if(!draft.has(m.id))known.set(m.id,m.notes);const text=draft.get(m.id)??m.notes;if(box.value!==text)box.value=text}
 async function store(id){const text=draft.get(id),say=x=>{if(noted===id)$('notes-state').textContent=x};if(text===undefined)return;
   const m=library.meetings.find(x=>x.id===id);if(!m){draft.delete(id);return}
-  try{if(text!==known.get(id))await api('notes',{id,was:known.get(id),notes:text});known.set(id,text);m.notes=text;if(draft.get(id)===text){draft.delete(id);say(t('saved'))}}catch(e){say(t('unsaved')+' '+e.message);toast(e.message)}}
+  try{for(const notes of new Set([sent.get(id)??text,text]))if(notes!==known.get(id)||sent.has(id)){sent.set(id,notes);await api('notes',{id,was:known.get(id),notes});known.set(id,notes);sent.delete(id)}m.notes=text;if(draft.get(id)===text){draft.delete(id);say(t('saved'))}}catch(e){say(t('unsaved')+' '+e.message);toast(e.message)}}
 // One after another, so an older text never lands on a newer one.
 function flush(){clearTimeout(timer);timer=0;return saving=saving.then(async()=>{for(const id of [...draft.keys()])await store(id)})}
 // Before anything that uses the notes from the disk.
@@ -197,7 +198,7 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=stat
     else if(trash){add('restore',()=>many('restore',[m.id]));add('purge',()=>purge([m.id]),'danger')}
     else{if(transcript)add('copy',async()=>{await navigator.clipboard.writeText(await (await exported([m.id],'md')).text());toast(t('copied'))});
       const list=[...(transcript?['docx','md','txt','srt']:[]),...(m.has_listen?['ogg']:[])];if(list.length)row.append(formats(list,k=>download([m.id],k)));
-      if(!busy&&m.state!=='recording'){if(m.has_source)add(m.has_text?'again':'make',async()=>{if(!transcript?.edited||await ask(t('askAgain'),t('again')))await api('transcribe',{id:m.id})});
+      if(!busy&&m.state!=='recording'){if(m.has_source)add(m.has_text?'again':'make',async()=>{if(version==='unread')throw new Error(problem);if(!transcript?.edited||await ask(t('askAgain'),t('again')))await api('transcribe',{id:m.id})});
         add('rename',async()=>{const v=await ask(t('title'),t('ok'),m.title);if(v)await api('rename',{id:m.id,title:v})});add('move',()=>move([m.id],m.folder));
         if(earlier.length){const s=el('select',null,{onchange:act(async()=>{const v=s.value;s.value='';await api('bring-back',{id:m.id,version,name:v});toast(t('bringBack'))})});s.setAttribute('aria-label',t('earlier'));
           s.append(el('option',t('earlier'),{value:''}),...earlier.map(e=>el('option',e.name.replace(/^text-(....)(..)(..)-(..)(..)(..)(-\d+)\.json$/,'$1-$2-$3 $4:$5:$6$7').replace(/-0*(\d+)$/,(_,n)=>+n?' ('+(+n+1)+')':'')+' · '+t(e.edited?'edited':'original'),{value:e.name})));row.append(s)}
@@ -217,7 +218,7 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=stat
         tool('remove',async()=>{if(await ask(t('askRemove')+'\n\n'+turn.text,t('remove')))await change(index,'remove')});body.append(tools)}
       into(line)}};const said=[];lines(transcript?.turns||[],'turns',line=>said.push(line));
     if(transcript?.echo?.length){const more=el('details');more.append(el('summary',t('echo')+' '+transcript.echo.length));lines(transcript.echo,'echo',line=>more.append(line));said.push(more)}
-    const top=$('main').scrollTop;$('card').replaceChildren(...box);if(playing)audio.play().catch(()=>{});$('text').replaceChildren(...said);if($('main').dataset.id===m.id)$('main').scrollTop=top;else $('main').scrollTop=0;$('main').dataset.id=m.id;shown=key}
+    const top=$('main').scrollTop;$('card').replaceChildren(...box);if(playing)audio.play().catch(()=>{});$('text').replaceChildren(...said);if($('main').dataset.id===m.id)$('main').scrollTop=top;else $('main').scrollTop=0;$('main').dataset.id=m.id;shown=version==='unread'?'':key}
   if(jump){const p=jump;jump=null;if(p.part==='notes')$('notes').focus();else{const line=$('text').querySelector(`[data-at="${p.part+p.index}"]`);if(line){line.closest('details')?.setAttribute('open','');line.classList.add('hit');line.scrollIntoView({block:'center'})}}}
   if(busy&&$('stage')){const mine=now&&now.id===m.id;$('stage').textContent=mine?t(now.stage):t(m.state);if(mine)$('bar').value=now.progress;else $('bar').removeAttribute('value')}}
 function draw(){drawHeader();drawFolders();drawList();return drawMain()}
