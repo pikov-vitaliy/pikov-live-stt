@@ -243,16 +243,16 @@ function loadNotes(m){const box=$('notes');$('notes-box').hidden=!m||tab!=='note
   if(noted===m.id&&document.activeElement===box)return;if(noted!==m.id)$('notes-state').textContent=draft.has(m.id)?t('unsaved'):'';
   noted=m.id;if(!draft.has(m.id))known.set(m.id,m.notes);const text=draft.get(m.id)??m.notes;if(box.value!==text)box.value=text}
 async function store(id){const text=draft.get(id),say=x=>{if(noted===id)$('notes-state').textContent=x};if(text===undefined)return;
-  const m=library.meetings.find(x=>x.id===id);if(!m){draft.delete(id);return}if(!known.has(id))known.set(id,m.notes);
+  const m=library.meetings.find(x=>x.id===id);if(!m){if(library.revision>=0)draft.delete(id);return}
   try{for(const notes of new Set([sent.get(id)??text,text]))if(notes!==known.get(id)||sent.has(id)){sent.set(id,notes);await api('notes',{id,was:known.get(id),notes});known.set(id,notes);sent.delete(id)}m.notes=text;if(draft.get(id)===text){draft.delete(id);say(t('saved'))}}catch(e){say(t('unsaved')+' '+e.message);toast(e.message)}}
 // One after another, so an older text never lands on a newer one.
 function flush(){clearTimeout(timer);timer=0;return saving=saving.then(async()=>{for(const id of [...draft.keys()])await store(id)})}
 // Before anything that uses the notes from the disk.
 async function notesStored(ids){await flush();if(ids.some(id=>draft.has(id)))throw new Error(t('unsaved'))}
 $('notes').oninput=()=>{draft.set(noted,$('notes').value);$('notes-state').textContent=t('saving');clearTimeout(timer);timer=setTimeout(flush,700)};$('notes').onblur=()=>{if(timer)flush()};
-// Notes that are not on the disk yet outlive a reload of the page and are stored after it.
-addEventListener('pagehide',()=>{try{if(draft.size)sessionStorage.notes=JSON.stringify([...draft])}catch{}});
-function returned(){if(!library.meetings.length)return setTimeout(returned,300);for(const [id,text] of JSON.parse(sessionStorage.notes))if(!draft.has(id))draft.set(id,text);delete sessionStorage.notes;flush()}
+// Notes that are not on the disk yet outlive a reload of the page, together with what they replace.
+const unsent=[draft,known,sent];addEventListener('pagehide',()=>{try{if(draft.size)sessionStorage.notes=JSON.stringify(unsent.map(x=>[...x].filter(([id])=>draft.has(id))))}catch{}});
+if(sessionStorage.notes){JSON.parse(sessionStorage.notes).forEach((x,n)=>x.forEach(([id,text])=>unsent[n].set(id,text)));delete sessionStorage.notes;const store=()=>library.revision>=0?flush():setTimeout(store,300);setTimeout(store)}
 // The window is being closed. It stays open if something typed could not be stored.
 let editing=0,refused='',refusedAt=0;
 const unfinished=()=>$('form').open||editing;
@@ -445,7 +445,7 @@ let helped='';async function help(at){const d=$('help'),box=$('help-text');if(!d
 function reading(){const box=$('help-text'),top=box.getBoundingClientRect().top+40,all=[...box.querySelectorAll('h2')];let now=0;all.forEach((h,i)=>{if(h.getBoundingClientRect().top<=top)now=i});[...$('help-list').children].forEach((b,i)=>b.setAttribute('aria-current',i===now))}
 $('help-text').onscroll=reading;$('help-text').onclick=e=>{const a=e.target.closest('a[href^="#"]');if(a){e.preventDefault();help(decodeURIComponent(a.hash.slice(1)))}};
 $('settings-open').onclick=act(()=>{drawSettings();$('settings').showModal()});$('settings-close').onclick=()=>$('settings').close();$('help-open').onclick=act(()=>help());$('help-close').onclick=()=>$('help').close();addEventListener('keydown',e=>{if(e.key==='F1'){e.preventDefault();act(()=>help())()}});
-theme(autoTheme());words();refresh();setInterval(refresh,400);if(sessionStorage.notes)returned();
+theme(autoTheme());words();refresh();setInterval(refresh,400);
 </script>
 </body>
 </html>
