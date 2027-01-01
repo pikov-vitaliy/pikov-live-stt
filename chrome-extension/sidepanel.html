@@ -29,7 +29,7 @@
       </section>
 
       <section class="controls" aria-label="Transcription">
-        <button id="recordButton" type="button">⏺ Record</button>
+        <button id="recordButton" type="button" disabled>⏺ Record</button>
         <button id="pauseButton" type="button" hidden>⏸ Pause</button>
         <button id="resumeButton" type="button" hidden>▶ Resume</button>
         <button id="stopButton" type="button" class="secondary" disabled>⏹ Finish</button>
@@ -87,7 +87,7 @@
           <span>Key</span>
           <input id="programKey" type="password" autocomplete="off" spellcheck="false">
         </label>
-        <button id="saveConnectionButton" type="button">Save and check</button>
+        <button id="saveConnectionButton" type="button" disabled>Save and check</button>
         <p id="connectionStatus" class="hint" role="status"></p>
         <p id="keyHint" class="hint" hidden>The address and the key are in the settings of Pikov LiveSTT on the other computer. The sound travels there without encryption, so use this in a network you trust.</p>
         <p class="hint">The program has to be running. It keeps the sound and the text of every recording in its library. A change of the address applies to the next meeting.</p>

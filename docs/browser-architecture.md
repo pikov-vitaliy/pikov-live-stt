@@ -12,8 +12,8 @@ The extension uses three Manifest V3 contexts with different lifetimes.
 
 1. The [service worker](../chrome-extension/background.js) opens the side panel
    while the click still counts as a user gesture, makes sure the offscreen
-   document exists, and gets a stream ID for the tab. Another click in the same
-   tab reopens the panel.
+   document exists, and gets a stream ID for the tab. The click itself starts
+   nothing: **Record** does.
 2. The [offscreen document](../chrome-extension/offscreen.js) owns the recording.
    Closing the panel does not touch it. It closes after the last meeting is complete.
 3. The [side panel](../chrome-extension/sidepanel.js) shows a copy of the text and
@@ -21,9 +21,9 @@ The extension uses three Manifest V3 contexts with different lifetimes.
 
 Every meeting has its own [CaptureSession](../chrome-extension/capture-session.js)
 and live file, held by [CaptureMeetings](../chrome-extension/capture-meetings.js).
-Starting on another tab stops the running meeting. Its session stays until the
-program has made the final text. The next recording begins when the program has all
-the sound of the previous one.
+One tab is recorded at a time. After **Finish** the session stays until the program has
+made the final text, and the next recording, of the same tab or another, can begin
+meanwhile: as soon as the program has all the sound of the previous one.
 
 The [sound input](../chrome-extension/sound-input.js) plays the tab as before and
 feeds an `AudioWorklet` at 16 kHz with two inputs: the tab and the microphone. It

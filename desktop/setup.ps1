@@ -55,7 +55,7 @@ function Invoke-Program([string] $Program, [string[]] $Arguments, [switch] $Show
     $ErrorActionPreference = 'Continue'
     if ($Show) {
         # An empty line of stderr would be shown as the name of its type.
-        & $Program @Arguments 2>&1 | ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { $_.TargetObject } else { $_ } } |
+        & $Program @Arguments 2>&1 | ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { @($_.TargetObject, $_.Exception.Message | Where-Object { $_ })[0] } else { $_ } } |
             Where-Object { "$_".Trim() } | ForEach-Object { Write-Host "    $_" }
     }
     else { & $Program @Arguments 2>&1 | Out-Null }

@@ -33,7 +33,7 @@ export class CaptureMeetings {
             },
             onState: (state) => {
                 if (meeting === this.current) {
-                    void this.notify({ type: "capture-state", state, tabId: meeting.tabId });
+                    void this.notify({ type: "capture-state", state, sessionId: meeting.session.sessionId });
                 }
             },
             onEnded: (transcript) => this.ended(meeting, transcript),
@@ -59,7 +59,7 @@ export class CaptureMeetings {
                 void this.notify({ type: "transcript-preempted", completedTranscript: transcript });
             }
         }
-        Object.assign(this.current, { used: true, title: request.title || "", tabId: request.sourceTabId });
+        Object.assign(this.current, { used: true, title: request.title || "" });
         // The program makes one recording at a time: the next begins when it has
         // all the sound of the previous one.
         const free = previous.session.stop();
@@ -79,7 +79,6 @@ export class CaptureMeetings {
             await this.save({
                 type: "session-ended",
                 completedTranscript: transcript,
-                sourceTabId: meeting.tabId,
                 // closeWhenDone asks for that once every meeting is complete.
                 keepOffscreen: true,
             });

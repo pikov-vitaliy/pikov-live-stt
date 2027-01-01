@@ -59,12 +59,13 @@ async function openPanel(tab) {
     const opened = chrome.sidePanel.open({ tabId: tab.id });
     await chrome.sidePanel.setOptions({ tabId: tab.id, path: SIDEPANEL_PATH, enabled: true });
     await opened;
+    await chrome.runtime.sendMessage({ target: "ui", type: "tab-opened" }).catch(() => {});
 }
 
 /** Record pressed in the panel of this tab. */
 async function startCapture(tabId) {
     const running = await chrome.runtime.sendMessage({ target: "offscreen", type: "get-state" }).catch(() => null);
-    if (["connecting", "recording", "paused"].includes(running?.snapshot?.state)) {
+    if (running?.snapshot && !running.snapshot.diagnostics.tabFree) {
         return;
     }
 
@@ -82,13 +83,15 @@ async function startCapture(tabId) {
     });
     const { title } = await chrome.tabs.get(tabId);
 
-    await chrome.storage.session.set({ activeCaptureTabId: tabId });
+    const sessionId = `session-${Date.now()}`;
+    await chrome.storage.session.set({ activeCaptureTabId: tabId, activeCaptureId: sessionId });
     try {
         await chrome.runtime.sendMessage({
             target: "offscreen",
             type: "start",
             streamId,
             sourceTabId: tabId,
+            sessionId,
             // The tab title names the meeting in the export and the filename.
             title: title || "",
             withMicrophone: Boolean(settings.recordMicrophone),
@@ -103,10 +106,15 @@ async function startCapture(tabId) {
     }
 }
 
+/** The same tab can be recorded twice, so its number does not tell which recording is meant. */
+async function isActive(sessionId) {
+    const { activeCaptureTabId, activeCaptureId } = await chrome.storage.session.get({ activeCaptureTabId: null, activeCaptureId: null });
+    return activeCaptureTabId !== null && sessionId === activeCaptureId;
+}
+
 /** The capture may also be paused or stopped in the program, without a click here. */
-async function followCapture({ state, tabId }) {
-    const { activeCaptureTabId } = await chrome.storage.session.get({ activeCaptureTabId: null });
-    if (tabId !== activeCaptureTabId) {
+async function followCapture({ state, sessionId }) {
+    if (!await isActive(sessionId)) {
         return;
     }
     showRecordingBadge(state === "recording", state === "paused" ? "II" : "");
@@ -164,8 +172,7 @@ async function finishCapture(message) {
         publishPersistenceError(error);
     }
 
-    const { activeCaptureTabId } = await chrome.storage.session.get({ activeCaptureTabId: null });
-    if (message.sourceTabId === undefined || message.sourceTabId === activeCaptureTabId) {
+    if (await isActive(message.completedTranscript?.sessionId)) {
         showRecordingBadge(false);
         await chrome.storage.session.remove("activeCaptureTabId");
     }
@@ -212,6 +219,8 @@ async function record(tabId) {
         await startCapture(tabId);
     } catch (error) {
         publishError(error instanceof Error ? error.message : String(error));
+        // The document may have been opened for nothing. It knows whether a text is on its way.
+        await chrome.runtime.sendMessage({ target: "offscreen", type: "close-when-done" }).catch(() => {});
     } finally {
         startingCapture = false;
         if (closeAsked) {

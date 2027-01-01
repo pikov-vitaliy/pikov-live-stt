@@ -456,7 +456,20 @@ test("sound that the browser skipped is told at once and at the end", async () =
   const other = await recording();
   for (let i = 0; i < 4; i += 1) { other.later(1000); other.browser.input.play(4000); }
   await other.session.stop();
-  assert.deepEqual(other.program.orders.at(-1), { order: "finish", lost: 2.25 });
+  assert.deepEqual(other.program.orders.at(-1), { order: "finish", lost: 3 });
+  assert.equal(other.session.diagnostics.tabFree, true);
+
+  // Short losses of every stretch add up, and what was counted by time is not counted twice.
+  const many = await recording();
+  for (let i = 0; i < 3; i += 1) {
+    many.later(2000);
+    many.browser.input.play(16_000);
+    many.browser.input.complete = false;
+    await many.session.pause();
+    await many.session.resume();
+  }
+  await many.session.stop();
+  assert.deepEqual(many.program.orders.at(-1), { order: "finish", lost: 3.25 });
 });
 
 test("a closed tab ends the recording", async () => {
