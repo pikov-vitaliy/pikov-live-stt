@@ -87,7 +87,7 @@ One hour takes about 250 MB, almost all of it sound.
 
 The default model knows Russian. For other languages use Whisper, preferably with an NVIDIA card:
 
-1. In one terminal window, create a separate Python environment and download the model, about 3 GB. Keep the window open for the next steps.
+1. In one terminal window, create a separate Python environment and download the model, about 3 GB. Keep the window open for the next steps. If you have another version of Python, `py -0` lists it; put its number in place of `3.13`.
 
    ```powershell
    $whisper = "$env:LOCALAPPDATA\Pikov LiveSTT\engine-data\whisper"
@@ -109,7 +109,7 @@ The default model knows Russian. For other languages use Whisper, preferably wit
    $settings = Get-Content $file -Raw -Encoding UTF8 | ConvertFrom-Json
    $new = @{ python = "$whisper\Scripts\python.exe"; model = 'large-v3'; model_folder = "$whisper\large-v3"; language = 'en' }
    foreach ($name in $new.Keys) { $settings | Add-Member $name $new[$name] -Force }
-   [IO.File]::WriteAllText($file, ($settings | ConvertTo-Json))
+   if ($settings) { [IO.File]::WriteAllText($file, ($settings | ConvertTo-Json)) }
    ```
 
 4. Run `setup.ps1` as in step 3 of the installation: it checks the new settings. Then start the program again.
@@ -124,7 +124,7 @@ All settings are described in the [program's README](../desktop/README.md).
 | "No speech was found" | Listen to the recording in the meeting. If it is silent, check that the call plays through the default device of Windows and that the right microphone is selected |
 | All lines say "Unknown speaker" | The part that tells speakers apart did not work. Run `setup.ps1`: it checks that part too |
 | "Pikov LiveSTT is already running" | The window may be minimised. It stays open while it records |
-| A warning that a track ended early | The track is shorter than the meeting: a device was disconnected, or the disk was full. Listen to the recording to see where it ends. Everything up to that moment is kept |
+| A warning that a track ended early | The track is shorter than the meeting: a device was disconnected, or the disk was full. Listen to the recording to see where it ends, and read the other warnings of the meeting |
 
 ## Update and remove
 

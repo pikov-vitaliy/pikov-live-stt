@@ -87,6 +87,10 @@ function Install-Environment([string] $Path, [object[]] $Steps) {
     $python = Join-Path $Path 'Scripts\python.exe'
     # Without pip it was cut off while being made, and nothing in it can be used.
     if (-not (Test-Path -LiteralPath $python) -or (Invoke-Program $python @('-m', 'pip', '--version')) -ne 0) {
+        # Only an environment may be made again: a folder with other files is not ours to empty.
+        if ((Get-ChildItem -LiteralPath $Path -Force -ErrorAction Ignore) -and -not (Test-Path -LiteralPath (Join-Path $Path 'pyvenv.cfg'))) {
+            throw "$Path holds other files. Choose another place with -Folder."
+        }
         $base = @(Find-Python)
         if (-not $base) { throw 'Python 3.11 to 3.14 was not found. Install it from https://www.python.org/downloads/windows/ and start this script again.' }
         $arguments = @($base | Select-Object -Skip 1) + @('-m', 'venv', '--clear', $Path)
@@ -178,14 +182,14 @@ if ($model -clike 'gigaam*') {
 else {
     $see = 'this script installs only GigaAM-v3; see docs\windows-program.md, "Another language"'
     Resolve-Part 'Recognition libraries for Whisper' { Test-Python (Get-Setting 'python' 'python') 'import faster_whisper, numpy' } $see
-    $find = "import os, sys; from faster_whisper import download_model as find; name = sys.argv[1]; os.path.isfile(os.path.join(name, 'model.bin')) or find(name, local_files_only=True)"
-    Resolve-Part "Recognition model $model" { Test-Python (Get-Setting 'python' 'python') $find @(@(& $modelFolder) + $model)[0] } $see
+    $load = "import sys; from faster_whisper import WhisperModel; WhisperModel(sys.argv[1], device='cpu', compute_type='int8', local_files_only=True)"
+    Resolve-Part "Recognition model $model" { Test-Python (Get-Setting 'python' 'python') $load @(@(& $modelFolder) + $model)[0] } $see
 }
 
 $index = if ($nvidia) { 'https://download.pytorch.org/whl/cu128' } else { 'https://download.pytorch.org/whl/cpu' }
 $size = if ($nvidia) { 'about 3 GB, for the NVIDIA card' } else { 'about 200 MB, for the processor' }
 $classes = 'from transformers import AutoModelForAudioFrameClassification as Model, AutoProcessor as Processor'
-Resolve-Part 'Speaker libraries' { Test-Python (Get-Setting 'speakers_python' 'python') "import torch, numpy; $classes" } $size {
+Resolve-Part 'Speaker libraries' { Test-Python (Get-Setting 'speakers_python' 'python') "import torch, numpy; $classes; from transformers.models.auto.configuration_auto import CONFIG_MAPPING_NAMES as known; known['nemotron3_diarization']" } $size {
     Set-Setting 'speakers_python' (Install-Environment (Join-Path $Folder 'speakers') @(@($Torch, '--index-url', $index), $Speakers))
 }
 $load = "$classes; [kind.from_pretrained('$SpeakerModel') for kind in (Processor, Model)]"

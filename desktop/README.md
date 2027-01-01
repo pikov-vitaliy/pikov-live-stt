@@ -4,7 +4,7 @@ Records what the computer plays and what the microphone hears, then creates a tr
 
 ## Use
 
-1. Start `pikov-live-stt.exe` and press **Record** before the call. Any program that plays through Windows is heard: desktop clients, browsers, players.
+1. Start `pikov-live-stt.exe` and press **Record** before the call. It hears every program that plays through the default playback or communications device of Windows: desktop clients, browsers, players.
 2. Press **Stop**. Transcription starts by itself; the next meeting can be recorded meanwhile.
 3. Read, listen from any line, name the speakers, correct a line, add notes. A corrected text never replaces the recognised one: it is under **Earlier texts**.
 

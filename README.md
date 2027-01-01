@@ -13,7 +13,7 @@ live-tested; Edge uses the same required APIs but still needs a separate live
 acceptance test.
 
 > Start here: [Record and transcribe meetings on Windows](docs/windows-program.md)
-> sets up the program that records any call and keeps a library of transcripts.
+> sets up the program that records calls from any app and keeps a library of transcripts.
 >
 > See [Transcribe a browser tab on Windows](docs/browser-transcription.md) for
 > instructions on capturing live audio and exporting the full transcript as
