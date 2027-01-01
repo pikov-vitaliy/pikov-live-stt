@@ -73,11 +73,12 @@ export class TranscriptStore {
         return this.queue;
     }
 
-    save(id, snapshot, { title = "", finalized = false } = {}) {
+    save(id, snapshot, { title = "", finalized = false, offered = false } = {}) {
         const record = {
             id,
             title,
             finalized: Boolean(finalized) || Boolean(snapshot?.finalized),
+            offered: Boolean(offered),
             savedAt: this.now(),
             snapshot,
             summary: summarize(snapshot),

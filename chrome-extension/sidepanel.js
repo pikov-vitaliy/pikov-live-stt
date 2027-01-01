@@ -516,7 +516,7 @@ async function linkLiveFile() {
         // Probe once from here, then hand writing to the offscreen document so
         // the file keeps growing after this panel is closed.
         await writeTranscriptFile(handle, markdownForExport("dialogue"));
-        await chrome.runtime.sendMessage({ target: "offscreen", type: "file-attached" }).catch(() => {});
+        await chrome.runtime.sendMessage({ target: "offscreen", type: "file-attached", sessionId: transcriptMetadata.sessionId }).catch(() => {});
         setFileStatus(t("Writing to {0}. A .crswap file appears next to it for a moment during each save. That is normal.", handle.name));
     } catch (error) {
         if (error?.name === "AbortError") {
@@ -773,10 +773,11 @@ restoreButton.addEventListener("click", () => {
     if (!recoveryCandidate?.snapshot) {
         return;
     }
-    if (isCapturing() || isPaused() || archive.size > 0) {
+    if (isCapturing() || isPaused()) {
         setStatus("", t("A recording is running. Stop it first, or its transcript would be replaced."));
         return;
     }
+    hiddenTextByKey.clear();
     restoreTranscript(recoveryCandidate.snapshot);
     hideRecovery();
     setStatus(t("Transcript restored. Save the .md to keep it."));
@@ -788,6 +789,7 @@ discardButton.addEventListener("click", () => {
     hideRecovery();
     if (id) {
         void chrome.runtime.sendMessage({ target: "background", type: "delete-saved-transcript", id }).catch(() => {});
+        void chrome.runtime.sendMessage({ target: "offscreen", type: "discard-unsaved", id }).catch(() => {});
     }
     setStatus(t("Saved transcript deleted."));
 });
@@ -847,14 +849,28 @@ async function initialize() {
             setStatus(t("Ready. Open the meeting tab and click the extension icon."));
         }
         renderNow();
+    }
 
+    if (!isCapturing() && !isPaused()) {
         const stored = await chrome.runtime
             .sendMessage({ target: "background", type: "list-saved-transcripts" })
             .catch(() => null);
-        const unfinished = (stored?.sessions || []).find(({ finalized, snapshot }) =>
-            !finalized && (snapshot?.lines?.length || snapshot?.bufferTranscription));
-        if (unfinished && !archive.size) {
-            showRecovery(unfinished);
+        // Broken off, or left for another tab: the user has not seen its end.
+        const unsaved = (live?.unsaved || []).map((snapshot) => ({
+            id: snapshot.sessionId,
+            title: snapshot.title,
+            savedAt: snapshot.endedAt,
+            offered: true,
+            snapshot,
+            summary: { lineCount: snapshot.lines.length, preview: snapshot.lines.map(({ text }) => text).join(" ") },
+        }));
+        const earlier = [...unsaved, ...(stored?.sessions || [])].find(({ id, finalized, offered, snapshot }) =>
+            (offered || !finalized)
+            && id !== transcriptMetadata.sessionId
+            && !live?.finishing?.includes(id) // Its last words are on their way.
+            && (snapshot?.lines?.length || snapshot?.bufferTranscription));
+        if (earlier) {
+            showRecovery(earlier);
         }
     }
 

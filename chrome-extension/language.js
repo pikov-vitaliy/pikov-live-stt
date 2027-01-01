@@ -179,8 +179,8 @@ const RUSSIAN = {
         "Запись продолжена.",
     "Recording: {0}":
         "Записываю: {0}",
-    "Restarting transcription for another tab.":
-        "Перехожу к другой вкладке.",
+    "live file":
+        "живой файл",
     "Save .md":
         "Сохранить .md",
     "Saved transcript deleted.":
@@ -221,8 +221,8 @@ const RUSSIAN = {
         "Локальный сервер распознавания отключился.",
     "The local transcription server sent an invalid response.":
         "Локальный сервер распознавания прислал неверный ответ.",
-    "The recording was interrupted, for example because the browser closed. Open the transcript to read it and save it as":
-        "Встреча прервалась, не дойдя до штатной остановки – например, браузер закрылся. Откройте, чтобы прочитать и сохранить в",
+    "The recording was interrupted, or you moved on to another tab. Open the transcript to read it and save it as":
+        "Запись прервалась, или вы перешли к другой вкладке. Откройте стенограмму, чтобы прочитать и сохранить в",
     "The microphone is not recorded. Only the other participants will be in the transcript.":
         "Микрофон не записывается – в стенограмму попадут только участники.",
     "The microphone is on only during a recording and is released when you stop. You can turn it off in the side panel at any time.":
@@ -233,8 +233,8 @@ const RUSSIAN = {
         "Сервер распознавания должен быть локальным адресом ws://.",
     "The transcription server path must be /asr.":
         "Путь сервера распознавания должен быть /asr.",
-    "There is an unfinished transcript":
-        "Осталась незавершённая стенограмма",
+    "An earlier transcript is available":
+        "Есть стенограмма прошлой встречи",
     "There is no permission to write to the chosen file.":
         "Нет разрешения на запись в выбранный файл.",
     "There is no text to copy.":
@@ -267,8 +267,8 @@ const RUSSIAN = {
         "Транскрипция остановлена.",
     "Unconfirmed text":
         "Нефинализированный фрагмент",
-    "Unfinished transcript of the previous meeting":
-        "Незавершённая стенограмма прошлой встречи",
+    "Transcript of an earlier meeting":
+        "Стенограмма прошлой встречи",
     "Waiting for your answer in the browser prompt…":
         "Ожидаю вашего ответа в окне браузера…",
     "Timestamps":

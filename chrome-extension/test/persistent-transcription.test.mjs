@@ -120,7 +120,7 @@ async function createBackgroundHarness() {
   };
 }
 
-async function createSidePanelHarness(saved = {}) {
+async function createSidePanelHarness(saved = {}, { lastTranscript = null, stored = [], live = null } = {}) {
   let panelMessageHandler;
   const elements = new Map();
   const downloads = [];
@@ -181,14 +181,18 @@ async function createSidePanelHarness(saved = {}) {
     elements.set(id, makeElement());
   }
 
-  const sessionStorage = {};
+  const sessionStorage = lastTranscript ? { lastTranscript } : {};
   const copied = [];
   const messages = [];
 
   const chrome = {
     runtime: {
       onMessage: { addListener(handler) { panelMessageHandler = handler; } },
-      sendMessage: async (message) => { messages.push(message); },
+      sendMessage: async (message) => {
+        messages.push(message);
+        if (message.type === "get-state") return live;
+        return message.type === "list-saved-transcripts" ? { sessions: stored } : undefined;
+      },
     },
     storage: {
       local: {
@@ -808,6 +812,52 @@ test("the panel speaks the saved language and its button switches it", async () 
   }
 });
 
+test("the panel offers an earlier meeting next to the latest one, and opens it", async () => {
+  const meeting = (id, finalized, offered) => {
+    const snapshot = { sessionId: id, title: id, finalized, lines: [{ start: "0:00:01", end: "0:00:02", speaker: 1, text: `text of ${id}` }] };
+    return { id, title: id, finalized, offered, savedAt: 1, snapshot, summary: { lineCount: 1, preview: "" } };
+  };
+  const latest = meeting("latest", false, false);
+  const seen = meeting("seen", true, false);
+  const left = meeting("left", true, true);
+  const coming = { snapshot: { state: "idle", status: "", transcript: latest.snapshot }, unsaved: [], finishing: ["left"] };
+  for (const [stored, offered, live] of [[[latest, seen], null], [[latest, seen, left], "left"], [[latest, seen, left], null, coming]]) {
+    const harness = await createSidePanelHarness({}, { lastTranscript: latest.snapshot, stored, live });
+    try {
+      await settleRender();
+      assert.equal(harness.elements.get("recoveryText").textContent.includes("left"), Boolean(offered));
+      assert.equal(harness.elements.get("recoveryText").textContent.includes("latest"), false, "it is on the screen already");
+      if (offered) {
+        await harness.elements.get("restoreButton").trigger("click");
+        await harness.elements.get("copyMarkdownButton").trigger("click");
+        await settleRender();
+        assert.match(harness.copied[0], /text of left/);
+      }
+    } finally {
+      harness.restore();
+    }
+  }
+});
+
+test("a transcript that could not be stored is offered from the offscreen document", async () => {
+  const transcript = (id) => ({ sessionId: id, title: id, finalized: true, endedAt: "2026-08-16T12:00:00Z", lines: [{ start: "0:00:01", end: "0:00:02", speaker: 1, text: `text of ${id}` }] });
+  const live = { snapshot: { state: "idle", status: "Finished processing audio.", transcript: transcript("shown") }, file: { attached: false }, unsaved: [transcript("only copy")] };
+  const harness = await createSidePanelHarness({}, { live });
+  try {
+    await settleRender();
+    assert.match(harness.elements.get("recoveryText").textContent, /only copy/);
+    const rows = () => JSON.stringify(harness.elements.get("transcript").children.map((row) => row.children?.map((part) => part.textContent)));
+    await harness.elements.get("clearScreenButton").trigger("click");
+    await settleRender();
+    assert.doesNotMatch(rows(), /text of shown/);
+    await harness.elements.get("restoreButton").trigger("click");
+    await settleRender();
+    assert.match(rows(), /text of only copy/, "clearing the screen concerned the other meeting");
+  } finally {
+    harness.restore();
+  }
+});
+
 test("the offscreen document writes the live file in the language of the panel", () => {
   const source = readExtensionFile("offscreen.js").replaceAll("\r\n", "\n");
   assert.match(source, /if \(message\.type === "start"\) \{\n(?:\s*\/\/.*\n)*\s*setLanguage\(message\.language\);/);
@@ -1010,41 +1060,79 @@ test("a transcript handed over on tab switch is stored without ending the new se
   );
 });
 
-test("starting a capture over a running one hands the transcript over before clearing it", async () => {
-  const sessionPath = join(extensionDirectory, "capture-session.js");
-  const { CaptureSession } = await import(`${pathToFileURL(sessionPath).href}?preempt-test=${Date.now()}`);
-  const stream = { getTracks: () => [] };
-  const recorder = { start() {}, stop() { this.onstop?.(); } };
-  const sockets = [];
-  const preempted = [];
-  const session = new CaptureSession({
-    createCapturedStream: async () => stream,
-    createAudioOutput: async () => ({ close: async () => {} }),
-    createRecorder: () => recorder,
-    createWebSocket: () => {
-      const socket = { readyState: 1, send() {}, close() {} };
-      sockets.push(socket);
-      return socket;
-    },
-    publish: () => {},
-    onPreempted: async (snapshot) => { preempted.push(snapshot); },
+test("a running session refuses a second start", async () => {
+  const { session } = await startedSession();
+  await assert.rejects(
+    session.start({ streamId: "t", websocketUrl: "ws://127.0.0.1:8001/asr", sourceTabId: 2 }),
+    /already recording/,
+  );
+  assert.equal(session.snapshot.state, "recording");
+});
+
+test("an earlier meeting replaces its own copy and stays offered", async () => {
+  const harness = await createBackgroundHarness();
+  const ask = (message) => new Promise((resolve) => {
+    harness.getRuntimeMessageHandler()({ target: "background", ...message }, {}, resolve);
   });
+  const earlier = (text) => ({ sessionId: "a", title: "A", finalized: true, lines: [{ text }] });
+  harness.sessionStorage.activeCaptureTabId = 7;
+  harness.sessionStorage.lastTranscript = { ...earlier("half"), finalized: false };
+  assert.deepEqual(await ask({ type: "meeting-finished", completedTranscript: earlier("whole") }), { saved: true });
+  assert.equal(harness.sessionStorage.lastTranscript.lines[0].text, "whole");
+  const [saved] = Object.values(harness.localStorage).flat().filter((entry) => entry?.id);
+  assert.deepEqual([saved.id, saved.finalized, saved.offered], ["a", true, true]);
 
-  await session.start({ streamId: "stream-42", websocketUrl: "ws://127.0.0.1:8001/asr", sourceTabId: 42 });
-  sockets[0].onmessage({ data: JSON.stringify({ type: "config", useAudioWorklet: false }) });
-  sockets[0].onmessage({
-    data: JSON.stringify({
-      lines: [{ start: "00:00:01.00", end: "00:00:02.00", speaker: 1, text: "Час работы" }],
-    }),
+  harness.sessionStorage.lastTranscript = { sessionId: "b", lines: [] };
+  await ask({ type: "meeting-finished", completedTranscript: earlier("whole") });
+  assert.equal(harness.sessionStorage.lastTranscript.sessionId, "b", "a later meeting stays on the panel");
+
+  const closed = () => harness.calls.filter((call) => call.type === "close-offscreen").length;
+  const close = async () => {
+    harness.getRuntimeMessageHandler()({ target: "background", type: "close-offscreen" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  await close();
+  assert.equal(closed(), 0, "a recording is running");
+  delete harness.sessionStorage.activeCaptureTabId;
+  const { chrome } = globalThis;
+  const streamId = chrome.tabCapture.getMediaStreamId;
+  let release;
+  chrome.tabCapture.getMediaStreamId = (options) => new Promise((resolve) => { release = () => resolve(streamId(options)); });
+  const starting = harness.getActionClickHandler()({ id: 9, windowId: 7 });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await close();
+  assert.equal(closed(), 0, "a recording is on its way to the document");
+  release();
+  await starting;
+  assert.equal(closed(), 0, "the recording has started");
+  delete harness.sessionStorage.activeCaptureTabId;
+  await close();
+  assert.equal(closed(), 1);
+
+  let fail;
+  chrome.tabCapture.getMediaStreamId = () => new Promise((_, reject) => { fail = () => reject(new Error("refused")); });
+  const failing = harness.getActionClickHandler()({ id: 9, windowId: 7 });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await close();
+  assert.equal(closed(), 1);
+  fail();
+  await failing;
+  assert.equal(closed(), 2, "nothing started, so the document closes after all");
+
+  chrome.storage.local.set = async () => { throw new Error("quota"); };
+  assert.deepEqual(await ask({ type: "session-ended", keepOffscreen: true, completedTranscript: earlier("whole") }), { saved: false });
+});
+
+test("an ending meeting leaves the registration of the next one alone", async () => {
+  const harness = await createBackgroundHarness();
+  harness.sessionStorage.activeCaptureTabId = 2;
+  const end = (sourceTabId) => new Promise((resolve) => {
+    harness.getRuntimeMessageHandler()({ target: "background", type: "session-ended", sourceTabId, keepOffscreen: true }, {}, resolve);
   });
-
-  // The user clicks the extension icon on a different tab.
-  await session.start({ streamId: "stream-99", websocketUrl: "ws://127.0.0.1:8001/asr", sourceTabId: 99 });
-
-  assert.equal(preempted.length, 1, "the outgoing transcript must be handed over exactly once");
-  assert.equal(preempted[0].lines.length, 1);
-  assert.equal(preempted[0].lines[0].text, "Час работы");
-  assert.deepEqual(session.snapshot.transcript.lines, [], "the replacement session starts from an empty archive");
+  assert.deepEqual(await end(1), { saved: true });
+  assert.equal(harness.sessionStorage.activeCaptureTabId, 2);
+  await end(2);
+  assert.equal(harness.sessionStorage.activeCaptureTabId, undefined);
 });
 
 test("a meeting cut off by a lost connection stays offered for recovery", async () => {
@@ -1092,8 +1180,9 @@ test("offscreen delegates lifecycle storage to the background worker", () => {
 
   assert.doesNotMatch(offscreenSource, /chrome\.storage\.session/);
   assert.match(offscreenSource, /type: "session-started"/);
-  assert.match(offscreenSource, /type: "session-ended"/);
-  assert.match(offscreenSource, /completedTranscript/);
+  const meetingsSource = readExtensionFile("capture-meetings.js");
+  assert.doesNotMatch(meetingsSource, /chrome\./);
+  assert.match(meetingsSource, /type: "session-ended"/);
 });
 
 test("side panel lets the reader enlarge and reduce the transcript font", async () => {
