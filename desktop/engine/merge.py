@@ -16,11 +16,13 @@ def assign_speakers(words, segments, max_gap=1.0):
     result = []
     for word in words:
         start, end = word["start"], max(word["end"], word["start"] + 0.01)
-        best, score = None, 0.0
+        # Speech of one speaker may come in several pieces.
+        shares = {}
         for left, right, speaker in segments:
             overlap = min(end, right) - max(start, left)
-            if overlap > score:
-                best, score = speaker, overlap
+            if overlap > 0:
+                shares[speaker] = shares.get(speaker, 0.0) + overlap
+        best = max(shares, key=shares.get, default=None)
         if best is None:
             middle = (start + end) / 2
             distance, nearest = min(

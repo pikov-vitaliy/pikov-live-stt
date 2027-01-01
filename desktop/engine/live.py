@@ -3,13 +3,15 @@
 Only reads the tracks that the program is writing. What it prints is a draft: after the
 meeting transcribe_meeting.py makes the transcript from the whole sound. One JSON object
 per line: {"from": N, "turns": [...], "soon": {...}} replaces all turns from number N on.
-"soon" holds the words that may still change, for "them" and for "me".
+"soon" holds the words that may still change, for "them" and for "me"; "voices" says why
+the speakers are not told apart.
 
 Ends when its standard input is closed.
 """
 import argparse
 import json
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -27,6 +29,8 @@ PAUSE = 0.7
 """After a pause this long the words before it will not change any more."""
 WINDOW = 18 * RATE
 """Without a pause the words are settled after this much speech."""
+WAIT = 2 * RATE
+"""A track this far behind the other one is taken for silent."""
 QUIET = 50
 """The same limit as in gigaam.py: below it there is no speech."""
 KEEP = 2.0
@@ -40,20 +44,32 @@ class Track:
     """New samples of a file that is still growing."""
 
     def __init__(self, path):
-        self.path, self.read = path, 0
+        self.path = path
+        self.held = np.zeros(0, dtype=np.int16)
+        self.end = 0
+        """Position in the meeting up to which the samples are read."""
+        self.begun = False
 
-    def news(self):
+    def read(self, since):
+        """Hold everything that was recorded after this position."""
+        self.end = max(self.end, since)
         try:
             with open(self.path, "rb") as file:
+                self.begun = True
                 end = (os.fstat(file.fileno()).st_size - HEADER) // 2 - LATE
-                if end <= self.read:
-                    return np.zeros(0, dtype=np.int16)
-                file.seek(HEADER + self.read * 2)
-                samples = np.frombuffer(file.read((end - self.read) * 2), dtype="<i2")
+                if end <= self.end:
+                    return
+                file.seek(HEADER + self.end * 2)
+                new = np.frombuffer(file.read((end - self.end) * 2), dtype="<i2")
         except FileNotFoundError:
-            return np.zeros(0, dtype=np.int16)
-        self.read += len(samples)
-        return samples
+            return
+        self.held = np.concatenate([self.held, new])
+        self.end += len(new)
+
+    def take(self, count):
+        """The next samples, with silence in place of those that did not come."""
+        taken, self.held = self.held[:count], self.held[count:]
+        return np.pad(taken, (0, count - len(taken)))
 
 
 class Side:
@@ -61,7 +77,6 @@ class Side:
 
     def __init__(self, *paths):
         self.tracks = [Track(path) for path in paths]
-        self.waiting = [np.zeros(0, dtype=np.int16) for _ in paths]
         self.sound = np.zeros(0, dtype=np.int16)
         self.start = 0
         """Position of the first sample of `sound` in the meeting."""
@@ -70,23 +85,24 @@ class Side:
 
     def listen(self):
         """Take over what was recorded since the last time, and return it."""
-        for number, track in enumerate(self.tracks):
-            self.waiting[number] = np.concatenate([self.waiting[number], track.news()])
-        begun = [number for number, track in enumerate(self.tracks) if track.read]
-        ready = min((len(self.waiting[number]) for number in begun), default=0)
-        new = mix([self.waiting[number][:ready] for number in begun]) if ready else np.zeros(0, dtype=np.int16)
-        for number in begun:
-            self.waiting[number] = self.waiting[number][ready:]
+        now = self.start + len(self.sound)
+        for track in self.tracks:
+            track.read(now)
+        ends = [track.end for track in self.tracks if track.begun]
+        # A track may begin late or stop growing, and must not hold up the other one.
+        count = max(min(ends), max(ends) - WAIT) - now if ends else 0
+        new = mix([track.take(count) for track in self.tracks]) if count else np.zeros(0, dtype=np.int16)
         self.sound = np.concatenate([self.sound, new])
-        self.fresh += len(new)
+        self.fresh += count
         return new
 
     def drop(self, count):
         self.sound, self.start = self.sound[count:], self.start + count
 
-    def recognise(self, model, last=False):
+    def recognise(self, model):
         """Settle what will not change any more. Returns whether anything is new."""
-        if not last and self.fresh < RATE * 0.8:
+        # The longer the sound, the more it costs to look at it again.
+        if self.fresh < max(RATE * 0.8, len(self.sound) / 8):
             return False
         self.fresh = 0
         before = (len(self.words), self.soon)
@@ -95,7 +111,7 @@ class Side:
             self.drop(max(len(self.sound) - RATE // 2, 0))
             return before[1] != self.soon
         found, offset, end = model(self.sound, lambda part: None), self.start / RATE, len(self.sound) / RATE
-        cut = settled(found, end, len(self.sound) >= WINDOW or last)
+        cut = settled(found, end, len(self.sound) >= WINDOW)
         shifted = [{**w, "start": w["start"] + offset, "end": w["end"] + offset} for w in found]
         self.words += shifted[:cut]
         self.spoke = self.spoke or cut > 0
@@ -118,9 +134,11 @@ def settled(words, end, now):
             return number
     if not now or not words:
         return 0
-    # The last words may be cut off, so the longest breath before them is the place.
-    usable = gaps[: max(len(words) - 3, 1)]
-    return 1 + max(range(len(usable)), key=usable.__getitem__)
+    # At the longest breath. Not in the first half, or the sound would only grow,
+    # and not at the last words: they may be cut off.
+    last = max(len(words) - 3, 1)
+    first = min(sum(word["end"] < end / 2 for word in words), last - 1)
+    return 1 + max(range(first, last), key=gaps.__getitem__)
 
 
 class Voices:
@@ -129,16 +147,28 @@ class Voices:
     def __init__(self, python, cache):
         environment = {**os.environ, **({"HF_HOME": cache} if cache else {})}
         self.until, self.segments, self.lock = {}, {"them": [], "me": []}, threading.Lock()
+        self.problem = ""
+        """Why it does not work, for the user."""
+        # A process that hangs must not stop the text, so the sound goes there from a thread.
+        self.sound = queue.Queue(maxsize=600)
         script = Path(__file__).with_name("live_speakers.py")
         try:
             self.process = subprocess.Popen(
                 [python, "-X", "utf8", str(script)], env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-        except OSError:
-            self.process = None
+        except OSError as error:
+            self.process, self.problem = None, str(error)
             return
-        threading.Thread(target=self.follow, daemon=True).start()
+        self.errors = [""]
+        for work in (self.follow, self.feed, self.collect):
+            threading.Thread(target=work, daemon=True).start()
+
+    def collect(self):
+        for line in self.process.stderr:
+            if line.strip():
+                self.errors.append(line.decode("utf-8", "replace").strip())
+                del self.errors[:-1]
 
     def follow(self):
         for line in self.process.stdout:
@@ -146,22 +176,37 @@ class Voices:
             with self.lock:
                 self.segments[event["stream"]] += [tuple(segment) for segment in event["segments"]]
                 self.until[event["stream"]] = event["until"]
-        self.process = None
+        self.process.wait()
+        time.sleep(0.2)
+        self.problem = self.problem or self.errors[-1] or "the process ended"
+
+    def feed(self):
+        try:
+            while sound := self.sound.get():
+                self.process.stdin.write(sound)
+                self.process.stdin.flush()
+        except OSError:
+            pass
 
     def hear(self, stream, samples):
-        process = self.process
-        if process and len(samples):
-            try:
-                process.stdin.write(f"{stream} {len(samples) * 2}\n".encode() + samples.astype("<i2").tobytes())
-                process.stdin.flush()
-            except OSError:
-                self.process = None
+        if self.problem or not len(samples):
+            return
+        try:
+            self.sound.put_nowait(f"{stream} {len(samples) * 2}\n".encode() + samples.astype("<i2").tobytes())
+        except queue.Full:
+            self.problem = "the process does not answer"
+            self.end()
+
+    def end(self):
+        if self.process:
+            self.process.kill()
+            self.process.wait()
 
     def known(self, stream, since):
         """Segments that end after `since`, and the time up to which they are complete."""
         with self.lock:
             self.segments[stream] = [segment for segment in self.segments[stream] if segment[1] >= since - 30]
-            return list(self.segments[stream]), self.until.get(stream, 0) if self.process else float("inf")
+            return list(self.segments[stream]), float("inf") if self.problem else self.until.get(stream, 0)
 
 
 class Conversation:
@@ -169,6 +214,7 @@ class Conversation:
 
     def __init__(self):
         self.shown, self.soon = [], {}
+        self.voices = ""
         self.done = []
         """Turns that are finished. Their words are no longer kept."""
         self.numbers, self.named, self.room = {}, [], None
@@ -191,12 +237,14 @@ class Conversation:
     def finish(self, turns, them, me):
         """Put old turns aside together with their words. Returns the other turns."""
         newest = max((turn["end"] for turn in turns), default=0)
+        # In a pause, so that an echo is not parted from what it repeats. If there is
+        # none for long, at any place where nobody is cut off.
+        pause = merge.SAME_MOMENT if turns and newest - turns[0]["start"] < OLD * 4 else 0
         ended, cut = 0.0, 0
         for number, turn in enumerate(turns):
             if turn["start"] > newest - OLD:
                 break
-            # Only where nobody was speaking, so that no turn is cut in two.
-            if turn["start"] - ended > merge.PAUSE:
+            if turn["start"] - ended >= pause:
                 cut = number
             ended = max(ended, turn["end"])
         if not cut:
@@ -214,9 +262,9 @@ class Conversation:
         # Nothing but the microphone: a conversation in the room, its voices are told apart.
         room = me.spoke and not them.spoke
         if room != self.room:
-            self.room, self.named = room, []
-            if not self.done:
-                self.numbers = {}
+            self.room, self.named, self.numbers = room, [], {}
+            # It was the user who spoke before the others joined.
+            self.done = [{**turn, "speaker": "me"} for turn in self.done]
         if room:
             turns = merge.conversation(self.speakers(me.words, voices, "me"))
         else:
@@ -233,9 +281,10 @@ class Conversation:
         same = 0
         while same < min(len(turns), len(self.shown)) and turns[same] == self.shown[same]:
             same += 1
-        if same < max(len(turns), len(self.shown)) or soon != self.soon:
-            print(json.dumps({"from": same, "turns": turns[same:], "soon": soon}, ensure_ascii=False), flush=True)
-        self.shown, self.soon = turns, soon
+        if same < max(len(turns), len(self.shown)) or (soon, voices.problem) != (self.soon, self.voices):
+            event = {"from": same, "turns": turns[same:], "soon": soon, "voices": voices.problem}
+            print(json.dumps(event, ensure_ascii=False), flush=True)
+        self.shown, self.soon, self.voices = turns, soon, voices.problem
 
 
 def wait_for_end(ended):
@@ -254,8 +303,10 @@ def main():
 
     ended = threading.Event()
     threading.Thread(target=wait_for_end, args=[ended], daemon=True).start()
-    voices = Voices(options.speakers_python or sys.executable, options.speakers_cache)
     model = open_model(options)
+    if ended.is_set():
+        return
+    voices = Voices(options.speakers_python or sys.executable, options.speakers_cache)
     them = Side(options.meeting / "system.wav", options.meeting / "calls.wav")
     me = Side(options.meeting / "microphone.wav")
     conversation = Conversation()
@@ -266,9 +317,10 @@ def main():
         if not them.spoke:
             voices.hear("me", mine)
         new = [side.recognise(model) for side in (them, me)]
-        if any(new) or conversation.shown:
+        if any(new) or conversation.shown or voices.problem:
             conversation.update(them, me, voices)
         ended.wait(max(0.2, 0.8 - (time.monotonic() - begun)))
+    voices.end()
 
 
 if __name__ == "__main__":

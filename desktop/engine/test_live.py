@@ -1,10 +1,13 @@
 import io
 import json
+import os
+import sys
 import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import live
 import numpy as np
@@ -16,14 +19,24 @@ def word(text, start, end):
     return {"text": " " + text, "start": start, "end": end}
 
 
+def levels(samples):
+    """[value, count] of every stretch: a difference in millions of samples takes forever to print."""
+    edges = [0, *(np.flatnonzero(np.diff(samples)) + 1).tolist(), len(samples)]
+    return [[int(samples[a]), b - a] for a, b in zip(edges, edges[1:], strict=False) if b > a]
+
+
 class Nobody:
     """Voices that were never told apart."""
+
+    problem = ""
 
     def known(self, stream, since):
         return [], float("inf")
 
 
 class Known:
+    problem = ""
+
     def __init__(self, segments, until):
         self.answer = segments, until
 
@@ -45,16 +58,16 @@ class LiveTest(unittest.TestCase):
             file.write(np.asarray(samples, dtype="<i2").tobytes())
 
     def test_a_growing_track_is_read_once_and_not_to_its_very_end(self):
-        track = live.Track(self.path)
-        self.assertEqual(len(track.news()), 0)
+        side = live.Side(self.path)
+        self.assertEqual(len(side.listen()), 0)
         sound = np.arange(1, 3 * live.LATE + 1, dtype=np.int16)
         self.grow(sound[: live.LATE])
-        self.assertEqual(len(track.news()), 0)
+        self.assertEqual(len(side.listen()), 0)
         self.grow(sound[live.LATE :])
-        self.assertEqual(track.news().tolist(), sound[: 2 * live.LATE].tolist())
-        self.assertEqual(len(track.news()), 0)
+        self.assertEqual(side.listen().tolist(), sound[: 2 * live.LATE].tolist())
+        self.assertEqual(len(side.listen()), 0)
         self.grow([7] * live.LATE)
-        self.assertEqual(track.news().tolist(), sound[2 * live.LATE :].tolist())
+        self.assertEqual(side.listen().tolist(), sound[2 * live.LATE :].tolist())
 
     def test_words_are_settled_by_a_pause(self):
         words = [word("a", 0, 0.5), word("b", 0.6, 1), word("c", 2, 2.4)]
@@ -65,10 +78,13 @@ class LiveTest(unittest.TestCase):
 
     def test_long_speech_without_a_pause_is_settled_at_its_longest_breath(self):
         words = [word(str(n), n, n + 0.9) for n in range(10)]
-        words[4]["end"] = 4.5
+        words[6]["end"] = 6.5
         self.assertEqual(live.settled(words, 10, False), 0)
-        self.assertEqual(live.settled(words, 10, True), 5)
+        self.assertEqual(live.settled(words, 10, True), 7)
         self.assertEqual(live.settled(words[:1], 1, True), 1)
+        # Equal breaths: still at least a half is settled, so the sound does not pile up.
+        even = [word(str(n), n * 0.25, n * 0.25 + 0.25) for n in range(72)]
+        self.assertGreaterEqual(live.settled(even, 18, True), 36)
 
     def test_settled_sound_is_not_recognised_again(self):
         side, heard = live.Side(self.path), []
@@ -100,13 +116,39 @@ class LiveTest(unittest.TestCase):
 
     def test_the_program_and_the_call_are_one_side(self):
         calls = Path(self.folder.name) / "calls.wav"
-        side = live.Side(self.path, calls)
-        self.grow(np.full(4 * live.LATE, 100))
-        self.assertEqual(len(side.listen()), 3 * live.LATE)
-        # The second track begins later and is already as long as the first one.
-        self.grow(np.full(4 * live.LATE, 200), calls)
-        self.grow(np.full(live.LATE, 100))
-        self.assertEqual(side.listen().tolist(), [300] * live.LATE)
+        side, late = live.Side(self.path, calls), live.LATE
+        self.grow(np.full(61 * RATE + late, 100))
+        self.assertEqual(len(side.listen()), 61 * RATE)
+        # A call begins a minute later: silence up to now, then its sound.
+        self.grow(np.concatenate([np.zeros(61 * RATE), np.full(RATE + late, 200)]), calls)
+        self.grow(np.full(RATE, 100))
+        self.assertEqual(levels(side.listen()), [[300, RATE]])
+        # The device of the calls goes away. The other one is waited for, but not for long.
+        self.grow(np.full(RATE, 100))
+        self.assertEqual(len(side.listen()), 0)
+        self.grow(np.full(4 * RATE, 100))
+        self.assertEqual(levels(side.listen()), [[100, 5 * RATE - live.WAIT]])
+        # It comes back, and its sound stands where it was said.
+        self.grow(np.concatenate([np.zeros(5 * RATE), np.full(RATE, 200)]), calls)
+        self.grow(np.full(RATE, 100))
+        self.assertEqual(levels(side.listen()), [[100, live.WAIT + late], [300, RATE - late]])
+
+    def test_why_the_speakers_are_not_told_apart_is_said(self):
+        self.assertTrue(live.Voices("no-such-python", "").problem)
+        with mock.patch.dict(os.environ, HF_HUB_OFFLINE="1"):
+            voices = live.Voices(sys.executable, str(self.path))
+        self.addCleanup(voices.process.stdin.close)
+        self.addCleanup(voices.process.stdout.close)
+        self.addCleanup(voices.process.stderr.close)
+        self.addCleanup(voices.end)
+        for _ in range(300):
+            if voices.problem:
+                break
+            time.sleep(0.1)
+        # Either torch or the model is missing here.
+        self.assertIn("rror", voices.problem)
+        voices.hear("them", np.zeros(10, dtype=np.int16))
+        self.assertTrue(voices.sound.empty())
 
     def test_only_what_changed_is_printed(self):
         them, me = live.Side(), live.Side()
@@ -139,24 +181,27 @@ class LiveTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             shown.update(them, me, Known([(0, 1, 0), (5, 6, 1)], 60))
             self.assertEqual([turn["speaker"] for turn in shown.shown], ["1", "2"])
+            # A turn that was finished before the others joined was said by the same person.
+            shown.done, me.words = shown.shown[:1], me.words[1:]
             them.words, them.spoke = [word("three", 8, 9)], True
             shown.update(them, me, Known([(8, 9, 0)], 60))
         self.assertEqual([turn["speaker"] for turn in shown.shown], ["me", "me", "1"])
 
     def test_a_long_meeting_does_not_slow_it_down(self):
         them, me, shown = live.Side(), live.Side(), live.Conversation()
-        # Somebody stops for two seconds every half a minute.
-        them.words = [word(f"w{n % 900}", at, at + 0.4) for n in range(15000) for at in [n * 0.5 + n // 60 * 2]]
+        # They answer one another without a real pause.
+        them.words = [word(f"w{n % 900}", n * 0.5, n * 0.5 + 0.4) for n in range(15000) if n // 20 % 2]
+        me.words = [word(f"m{n % 900}", n * 0.5, n * 0.5 + 0.4) for n in range(15000) if not n // 20 % 2]
         them.spoke = me.spoke = True
         with redirect_stdout(io.StringIO()):
             shown.update(them, me, Nobody())
             turns = len(shown.shown)
-            them.words.append(word("new", 8100, 8101))
+            them.words.append(word("new", 7600, 7601))
             begun = time.perf_counter()
             shown.update(them, me, Nobody())
         self.assertLess(time.perf_counter() - begun, 0.2)
-        self.assertEqual((turns, len(shown.shown)), (250, 251))
-        self.assertLess(len(them.words), 300)
+        self.assertEqual((turns, len(shown.shown)), (750, 751))
+        self.assertLess(len(them.words) + len(me.words), 300)
 
     def test_finishing_old_turns_changes_nothing(self):
         words = [word(f"w{n}", at, at + 0.4) for n in range(1000) for at in [n * 0.5 + sum(k % 4 for k in range(n // 9))]]
@@ -171,6 +216,7 @@ class LiveTest(unittest.TestCase):
                     side.words += [w for w in all_words if until - 5 <= w["end"] < until]
                 pieces.update(them, me, Known(segments, until))
             self.assertGreater(len(pieces.done), 20)
+            self.assertLess(len(them.words) + len(me.words), 500)
             whole.finish = lambda turns, *_: turns
             them.words, me.words = [[w for w in some if 5 <= w["end"] < 895] for some in (words, mine)]
             whole.update(them, me, Known(segments, 900))

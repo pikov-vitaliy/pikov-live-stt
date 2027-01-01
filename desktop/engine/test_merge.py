@@ -14,6 +14,9 @@ class MergeTest(unittest.TestCase):
     def test_words_go_to_the_speaker_who_covers_them(self):
         found = merge.assign_speakers(words("a b c d"), [[0, 0.95, 4], [0.95, 1.45, 2]])
         self.assertEqual([w["speaker"] for w in found], [4, 4, 2, 2])
+        # Two pieces of one speaker count together.
+        pieces = merge.assign_speakers([{"start": 0.27, "end": 0.92}], [[0.27, 0.52, 1], [0.52, 0.72, 0], [0.72, 0.92, 0]])
+        self.assertEqual(pieces[0]["speaker"], 0)
         far = merge.assign_speakers(words("late", start=9), [[0, 1, 4]])
         self.assertIsNone(far[0]["speaker"])
         self.assertIsNone(merge.assign_speakers(words("x"), [])[0]["speaker"])

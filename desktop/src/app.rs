@@ -83,21 +83,37 @@ impl Settings {
     }
 }
 
-/// The text of the meeting being recorded, as far as it is known. It is only
-/// shown: the transcript is made from the whole sound afterwards.
+/// The texts of meetings as they were heard while being recorded. They are only
+/// shown: the transcripts are made from the whole sound afterwards.
 #[derive(Default)]
 struct Live {
+    /// Grows with every change.
+    version: u64,
+    drafts: Vec<Draft>,
+}
+
+#[derive(Default)]
+struct Draft {
     id: String,
     turns: Vec<Value>,
     /// Words that may still change, for "them" and for "me".
     soon: Value,
+    /// Why there is no text.
     problem: Option<String>,
-    /// Grows with every change.
-    version: u64,
+    /// Why the speakers are not told apart.
+    voices: Value,
     /// The recording goes on and the engine is wanted.
     on: bool,
     /// The engine ends when this is dropped: its standard input closes.
     engine: Option<ChildStdin>,
+}
+
+impl Live {
+    /// The draft of a meeting, to be changed.
+    fn of(&mut self, id: &str) -> Option<&mut Draft> {
+        self.version += 1;
+        self.drafts.iter_mut().find(|draft| draft.id == id)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -221,58 +237,70 @@ impl App {
     }
 
     /// The live text. The window asks for it when the version in the status changes.
-    pub fn live(&self) -> Value {
+    pub fn live(&self, id: &str) -> Value {
         let live = self.live.lock().unwrap();
-        json!({"id": live.id, "on": live.on, "version": live.version, "turns": live.turns, "soon": live.soon, "problem": live.problem})
+        let none = Draft::default();
+        let draft = live.drafts.iter().find(|draft| draft.id == id).unwrap_or(&none);
+        json!({"id": id, "version": live.version, "on": draft.on, "turns": draft.turns, "soon": draft.soon,
+            "problem": draft.problem, "voices": draft.voices})
     }
 
     fn start_live(self: &Arc<Self>, id: &str) {
         {
             let mut live = self.live.lock().unwrap();
-            *live = Live { id: id.into(), version: live.version + 1, on: self.settings.live, ..Live::default() };
+            // A draft is shown until the transcript is ready.
+            live.drafts.retain(|draft| self.store.load(&draft.id).is_ok_and(|meeting| !meeting.has_text));
+            live.drafts.push(Draft { id: id.into(), on: self.settings.live, ..Draft::default() });
+            live.version += 1;
         }
         if !self.settings.live {
             return;
         }
         let app = self.clone();
-        let id = id.to_string();
-        std::thread::spawn(move || {
-            let problem = app.follow_live(&id).err().map(|error| error.to_string());
-            let mut live = app.live.lock().unwrap();
-            // An engine that was told to end has nothing to report.
-            if live.id == id && live.on {
-                live.on = false;
-                live.engine = None;
-                live.problem = problem.or(Some("it ended before the recording".into()));
-                live.version += 1;
-            }
-        });
+        let own = id.to_string();
+        let follow = move || {
+            let result = app.follow_live(&own);
+            app.live_ended(&own, result);
+        };
+        // The recording already runs and must not suffer if this fails.
+        if let Err(error) = std::thread::Builder::new().spawn(follow) {
+            self.live_ended(id, Err(error.into()));
+        }
+    }
+
+    fn live_ended(&self, id: &str, result: Res<()>) {
+        let mut live = self.live.lock().unwrap();
+        // An engine that was told to end has nothing to report.
+        if let Some(draft) = live.of(id).filter(|draft| draft.on) {
+            draft.on = false;
+            draft.engine = None;
+            draft.soon = Value::Null;
+            draft.problem =
+                Some(result.err().map_or("it ended before the recording".into(), |error| error.to_string()));
+        }
     }
 
     fn follow_live(&self, id: &str) -> Res<()> {
         let mut command = self.engine("live.py", id)?;
         self.add_models(&mut command).stdin(Stdio::piped());
-        let mut child = command.spawn()?;
-        {
+        let mut child = {
             let mut live = self.live.lock().unwrap();
             // The recording may have been stopped in the meantime.
-            let input = child.stdin.take().filter(|_| live.id == id && live.on);
-            if input.is_some() {
-                live.engine = input;
-            }
-        }
+            let Some(draft) = live.of(id).filter(|draft| draft.on) else { return Ok(()) };
+            let mut child = command.spawn()?;
+            draft.engine = child.stdin.take();
+            child
+        };
         let errors = collect(child.stderr.take().unwrap());
         for line in BufReader::new(child.stdout.take().unwrap()).lines() {
             let Ok(event) = serde_json::from_str::<Value>(&line?) else { continue };
             let (Some(from), Some(turns)) = (event["from"].as_u64(), event["turns"].as_array()) else { continue };
             let mut live = self.live.lock().unwrap();
-            if live.id != id || !live.on {
-                break;
-            }
-            live.turns.truncate(from as usize);
-            live.turns.extend(turns.iter().cloned());
-            live.soon = event["soon"].clone();
-            live.version += 1;
+            let Some(draft) = live.of(id).filter(|draft| draft.on) else { break };
+            draft.turns.truncate(from as usize);
+            draft.turns.extend(turns.iter().cloned());
+            draft.soon = event["soon"].clone();
+            draft.voices = event["voices"].clone();
         }
         let status = child.wait()?;
         if status.success() { Ok(()) } else { Err(last_line(&errors.join().unwrap_or_default()).into()) }
@@ -296,8 +324,8 @@ impl App {
             m.audio.extend(microphone.then(|| "microphone.wav".into()));
         })?;
         let recorder = Recorder::start(&self.store.dir(&id)?, microphone);
+        work.recording = Some((id.clone(), recorder));
         self.start_live(&id);
-        work.recording = Some((id, recorder));
         Ok(meeting)
     }
 
@@ -311,10 +339,11 @@ impl App {
         {
             // The transcript needs the processor now. The draft stays until it is ready.
             let mut live = self.live.lock().unwrap();
-            live.on = false;
-            live.engine = None;
-            live.soon = Value::Null;
-            live.version += 1;
+            if let Some(draft) = live.of(&id) {
+                draft.on = false;
+                draft.engine = None;
+                draft.soon = Value::Null;
+            }
         }
         let result = recorder.finish();
         let mut work = self.work.lock().unwrap();

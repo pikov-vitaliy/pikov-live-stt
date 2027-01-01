@@ -69,12 +69,12 @@ The program records the default playback and communications devices of Windows, 
 
 The **Transcript** tab shows who says what while the recording goes on.
 
-- Words in italics may still change. The other lines stay, only a speaker number can be corrected a little later.
+- Words in italics may still change. In the other lines the words stay; speaker numbers and the division into lines can be corrected a little later.
 - **Copy** next to a line copies that line, **Copy all** the whole conversation so far.
 - Scroll up to read, and the text stops following the speech. Scroll back to the end, and it follows again.
 - The **Notes** tab works during the recording as well.
 
-The live text is a draft, and the recording does not depend on it. It keeps the processor busy; if the computer is too slow for it, set `live` to `false` in `settings.json`. With Whisper models it needs an NVIDIA card.
+The live text is a draft, and the recording does not depend on it. It keeps the processor busy; if the computer is too slow for it, set `live` to `false` in `settings.json`. With Whisper models an NVIDIA card is recommended: on the processor the text can fall far behind.
 
 ## Minutes
 
@@ -122,6 +122,18 @@ To have the minutes created after every meeting, set `minutes_at_once` to `true`
 - To make a backup, copy `%LOCALAPPDATA%\Pikov LiveSTT\meetings`. Each meeting is a folder with ordinary files.
 
 One hour takes about 250 MB, almost all of it sound.
+
+### Let an assistant or a script read the meetings
+
+This writes the transcripts and minutes of all meetings since a day as Markdown files. The program may stay open, even while it records.
+
+```powershell
+.\pikov-live-stt.exe --export C:\Notes\meetings 2027-01-31 | Out-Host
+```
+
+- Each meeting gets `<id>.md` with the title, notes and transcript, and `<id>-minutes.md` if it has minutes. The id begins with the date and never changes, so a file always belongs to the same meeting. Running the command again refreshes the files.
+- The command prints one JSON line per meeting: id, title, start, length, state and files. A meeting without text yet is listed with no files. One that could not be read has `problem`, and the exit code is 1.
+- Without the day it writes all meetings. The trash is left out.
 
 ## Another language
 
