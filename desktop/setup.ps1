@@ -37,15 +37,14 @@ $Recognition = 'onnx-asr==0.14.0', 'onnxruntime==1.32.0', 'numpy==2.4.6'
 $Torch = 'torch==2.11.0'
 $Speakers = 'transformers==5.25.1', 'numpy'
 $SpeakerModel = 'nvidia/Nemotron-3-Diarization'
-$GigaAM = 'https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2'
+$GigaAM = 'https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/8dc5855a691fb7f77081a46bf74c33980647c137'
 $GigaAMFiles = [ordered]@{
-    'LICENSE.txt'               = 'f00de6715714c7a63d08639cdbfaa40224eefc407302614bd19f1a8b98c875aa'
-    'config.json'               = 'a1f7fafb2f1c5ebc540390e9236370bbb2cdf38eb3b680c6981f10fd35bd2899'
-    'v3_e2e_rnnt.yaml'          = 'd23270a1f327e365ebc4554b7ceee69ac12898e21092c18085151516aa58f91b'
-    'v3_e2e_rnnt_vocab.txt'     = '39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7'
-    'v3_e2e_rnnt_joint.onnx'    = '602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c'
-    'v3_e2e_rnnt_decoder.onnx'  = '7b0a16d67fd2cb37061decc93c69e364a9ab27afee3c57495d55b1c974cf7231'
-    'v3_e2e_rnnt_encoder.onnx'  = 'cd60b3764a832e8560ae6d3ad0b10adc1a42ffae412b9476f25620aae4f4a508'
+    'LICENSE.txt'                   = 'd02ed0afc408cb4ed5eb34b233096ad8c3db8b6751cd9385276a6725dbf92925'
+    'config.json'                   = '90a6eaf3b2c8de5b64cd42cebd7b7816a0cec6d75cc175b6647b84b1a0649b7d'
+    'v4_rnnt_e2e_vocab.txt'         = '4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923'
+    'v4_rnnt_e2e_joint.int8.onnx'   = 'b8a9206d22d64530a1ec8171f5a346da40da12f7af5d3a02d49c6fd0e4b19d03'
+    'v4_rnnt_e2e_decoder.int8.onnx' = '8a2c5bda3f593e74edca88a63fc1fc29925a78f37ca31ec4a1183ba6449d6612'
+    'v4_rnnt_encoder.int8.onnx'     = '2709bd3955d33d3f966e2ede092f957bf629010f48fbc120e3773343d8c7f922'
 }
 
 # Runs a program and returns its exit code; its messages go to the screen only when asked.
@@ -152,15 +151,16 @@ function Get-Setting([string] $Name, [string] $Default) {
     if ($settings.PSObject.Properties[$Name]) { [string] $settings.$Name } else { $Default }
 }
 # Every finished part is written at once, so a stop later loses nothing.
-function Set-Setting([string] $Name, [string] $Value) {
+function Set-Setting([Collections.IDictionary] $Values) {
     # Read again: the file may have been edited during a long download.
     $script:settings = Read-Settings
-    $settings | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force
+    foreach ($name in $Values.Keys) { $settings | Add-Member -NotePropertyName $name -NotePropertyValue ([string] $Values[$name]) -Force }
     # Through a file next to it: a cut-off write must not damage the settings. No byte order mark, the program does not expect one.
     [IO.File]::WriteAllText("$SettingsFile.new", ($settings | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
     Move-Item -LiteralPath "$SettingsFile.new" -Destination $SettingsFile -Force
 }
 $missing = 0
+$update = $false
 # Says how one part is, and with -Download puts it right. $Test returns '' or what is wrong.
 function Resolve-Part([string] $Name, [scriptblock] $Test, [string] $Need, [scriptblock] $Install) {
     $problem = . $Test
@@ -185,23 +185,45 @@ Resolve-Part 'ffmpeg' { if (-not (Get-Command ffmpeg -ErrorAction Ignore)) { 'ff
     if (-not (Get-Command ffmpeg -ErrorAction Ignore)) { throw "ffmpeg was not installed ($code). Get it from https://ffmpeg.org/download.html, add its folder to PATH, open a new window and start again." }
 }
 
+# The only model of the first versions was v3, and the settings may not name it.
 $model = Get-Setting 'model' 'gigaam-v3'
 $modelFolder = { @(Get-Setting 'model_folder' '') | Where-Object { $_ } }
 # The engine compares the name the same way: small letters.
 if ($model -clike 'gigaam*') {
     Resolve-Part 'Recognition libraries' { Test-Python (Get-Setting 'python' 'python') 'import onnx_asr, onnxruntime, numpy' } 'about 40 MB' {
-        Set-Setting 'python' (Install-Environment (Join-Path $Folder 'recognition') (, $Recognition))
+        Set-Setting @{ python = Install-Environment (Join-Path $Folder 'recognition') (, $Recognition) }
     }
-    $load = "import sys; sys.path.insert(0, sys.argv[1]); import gigaam; gigaam.load(''.join(sys.argv[2:]))"
-    Resolve-Part 'Recognition model GigaAM-v3' { Test-Python (Get-Setting 'python' 'python') $load (@($Engine) + @(& $modelFolder)) } '890 MB' {
-        $target = Join-Path $Folder 'gigaam-v3'
+    $load = "import sys; sys.path.insert(0, sys.argv[1]); import gigaam; gigaam.load(sys.argv[2], ''.join(sys.argv[3:]))"
+    $getModel = {
+        $target = Join-Path $Folder 'gigaam-v4'
         New-Item -ItemType Directory -Force $target | Out-Null
         foreach ($file in $GigaAMFiles.Keys) { Save-Verified "$GigaAM/$file" (Join-Path $target $file) $GigaAMFiles[$file] }
-        Set-Setting 'model_folder' $target
+        # The former model stays in use until the new one is known to work here.
+        $problem = Test-Python (Get-Setting 'python' 'python') $load @($Engine, 'gigaam-v4', $target)
+        if ($problem) { throw "GigaAM-v4 was downloaded but does not work: $problem. The settings are as before." }
+        Set-Setting @{ model = 'gigaam-v4'; model_folder = $target }
+    }
+    $former = Get-Setting 'model_folder' ''
+    $works = -not (Test-Python (Get-Setting 'python' 'python') $load (@($Engine, $model) + @(& $modelFolder)))
+    if ($works -and $model -ceq 'gigaam-v3') {
+        Write-Host "[ok]      Recognition model GigaAM-v3"
+        if ($Download) {
+            Write-Host '[install] Recognition model GigaAM-v4 - 250 MB'
+            . $getModel
+            Write-Host '[ok]      Recognition model GigaAM-v4'
+            if ($former) { Write-Host "          The former model in $former is not needed any more: you may delete that folder." }
+        }
+        else {
+            Write-Host '[update]  Recognition model GigaAM-v4 - 250 MB, faster and also for English'
+            $update = $true
+        }
+    }
+    else {
+        Resolve-Part 'Recognition model GigaAM-v4' { Test-Python (Get-Setting 'python' 'python') $load (@($Engine, (Get-Setting 'model' 'gigaam-v4')) + @(& $modelFolder)) } '250 MB' $getModel
     }
 }
 else {
-    $see = 'this script installs only GigaAM-v3; see "Another language" in the Help of the program'
+    $see = 'this script installs only GigaAM-v4; see "Another language" in the Help of the program'
     Resolve-Part 'Recognition libraries for Whisper' { Test-Python (Get-Setting 'python' 'python') 'import faster_whisper, numpy' } $see
     $load = "import sys; from faster_whisper import WhisperModel; WhisperModel(sys.argv[1], device='cpu', compute_type='int8', local_files_only=True)"
     Resolve-Part "Recognition model $model" { Test-Python (Get-Setting 'python' 'python') $load @(@(& $modelFolder) + $model)[0] } $see
@@ -211,7 +233,7 @@ $index = if ($nvidia) { 'https://download.pytorch.org/whl/cu128' } else { 'https
 $size = if ($nvidia) { 'about 3 GB, for the NVIDIA card' } else { 'about 200 MB, for the processor' }
 $classes = 'from transformers import AutoModelForAudioFrameClassification as Model, AutoProcessor as Processor'
 Resolve-Part 'Speaker libraries' { Test-Python (Get-Setting 'speakers_python' 'python') "import torch, numpy; $classes; from transformers.models.auto.configuration_auto import CONFIG_MAPPING_NAMES as known; known['nemotron3_diarization']" } $size {
-    Set-Setting 'speakers_python' (Install-Environment (Join-Path $Folder 'speakers') @(@($Torch, '--index-url', $index), $Speakers))
+    Set-Setting @{ speakers_python = Install-Environment (Join-Path $Folder 'speakers') @(@($Torch, '--index-url', $index), $Speakers) }
 }
 $load = "$classes; [kind.from_pretrained('$SpeakerModel') for kind in (Processor, Model)]"
 Resolve-Part 'Speaker model' { Test-Python (Get-Setting 'speakers_python' 'python') $load @() (Get-Setting 'speakers_cache' '') } '400 MB' {
@@ -223,7 +245,7 @@ Resolve-Part 'Speaker model' { Test-Python (Get-Setting 'speakers_python' 'pytho
         if ((Invoke-Program (Get-Setting 'speakers_python' 'python') @('-c', $code) -Show) -ne 0) { throw 'The speaker model was not downloaded. Start the script again to continue.' }
     }
     finally { $env:HF_HOME = $before }
-    Set-Setting 'speakers_cache' $cache
+    Set-Setting @{ speakers_cache = $cache }
 }
 
 Write-Host '[extra]   Meeting minutes - turn them on in the Settings of the program'
@@ -233,6 +255,11 @@ if ($missing) {
     Write-Host "Missing parts: $missing."
     if (-not $Download) { Write-Host "To install them into $Folder start: .\setup.ps1 -Download" }
     exit 2
+}
+if ($update) {
+    Write-Host ''
+    Write-Host 'Everything works. To get the better model too start: .\setup.ps1 -Download'
+    exit 3
 }
 Write-Host ''
 Write-Host 'Everything is in place. Start pikov-live-stt.exe, or restart it if it is open.'

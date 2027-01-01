@@ -3,6 +3,7 @@
 //! pages cannot read or delete meetings.
 
 use crate::app::{App, Res};
+use crate::capture::Side;
 use crate::meetings::{Edit, LISTEN, TRANSCRIPT, Transcript, version};
 use crate::minutes::{MINUTES, Minutes};
 use serde_json::{Value, json};
@@ -160,7 +161,16 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
     let text = |name: &str| body[name].as_str().unwrap_or("").trim().to_string();
     let whole = |name: &str| body[name].as_str().map(str::to_string).ok_or(format!("{name} is missing"));
     Ok(match path {
-        "/api/start" => json!(app.start(&text("title"), body["microphone"] != false)?),
+        "/api/start" => json!(app.start(&text("title"), ["system", "microphone"].map(|side| body[side] != false))?),
+        "/api/switch" => {
+            let side = match body["side"].as_str() {
+                Some("system") => Side::Computer,
+                Some("microphone") => Side::Microphone,
+                _ => return Err("unknown side".into()),
+            };
+            json!(app.switch(id, side, body["on"].as_bool().ok_or("no answer")?)?)
+        }
+        "/api/pause" => json!(app.pause(id, body["on"].as_bool().ok_or("no answer")?)?),
         "/api/stop" => json!(app.stop(body["id"].as_str())?),
         "/api/transcribe" => json!(app.transcribe(id)?),
         "/api/draw-up" => json!(app.draw_up(id)?),

@@ -1,4 +1,4 @@
-"""Russian speech recognition with GigaAM-v3. It runs on the processor."""
+"""Speech recognition with GigaAM: v4 knows Russian and English, v3 Russian. It runs on the processor."""
 import os
 
 import numpy as np
@@ -29,21 +29,30 @@ def words_of(tokens, starts, ends, offset):
     for token, start, end in zip(tokens, starts, ends, strict=True):
         if words and not token.startswith(" "):
             words[-1]["text"] += token
-            words[-1]["end"] = round(offset + end, 2)
+            # A full stop may come at the end of a long silence: the word ends with its last letter.
+            if any(sign.isalnum() for sign in token):
+                words[-1]["end"] = round(offset + end, 2)
         else:
             words.append({"start": round(offset + start, 2), "end": round(offset + end, 2), "text": " " + token.strip()})
     return [word for word in words if word["text"].strip()]
 
 
-def load(folder):
+MODELS = {"gigaam-v3": ("gigaam-v3-e2e-rnnt", None), "gigaam-v4": ("gigaam-v4-e2e-rnnt", "int8")}
+"""Names in the settings: the name that onnx-asr knows, and the files to take."""
+
+
+def load(name, folder):
+    if name not in MODELS:
+        raise ValueError(f"the model {name} is not known, only {', '.join(MODELS)}")
     import onnx_asr
     import onnxruntime
 
     options = onnxruntime.SessionOptions()
     # Leave the computer usable, above all during the next call.
     options.intra_op_num_threads = max(1, (os.cpu_count() or 2) // 3)
+    known, files = MODELS[name]
     model = onnx_asr.load_model(
-        "gigaam-v3-e2e-rnnt", folder or None, sess_options=options, providers=["CPUExecutionProvider"]
+        known, folder or None, quantization=files, sess_options=options, providers=["CPUExecutionProvider"]
     )
     return model.with_timestamps()
 

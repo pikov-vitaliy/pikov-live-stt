@@ -69,6 +69,46 @@ class LiveTest(unittest.TestCase):
         self.grow([7] * live.LATE)
         self.assertEqual(side.listen().tolist(), sound[2 * live.LATE :].tolist())
 
+    def test_in_a_pause_the_last_words_are_not_held_back(self):
+        side = live.Side(self.path)
+        self.grow([300] * 3 * live.LATE)
+        self.assertEqual(len(side.listen()), 2 * live.LATE)
+        heard = []
+
+        def recognise(sound, progress):
+            heard.append(len(sound))
+            return [word("last", 0, 0.9)]
+
+        side.recognise(recognise)
+        side.tracks[0].grew -= live.STILL + 1
+        self.assertEqual(len(side.listen()), live.LATE)
+        # Half a second alone would not be enough to look again.
+        side.recognise(recognise)
+        self.assertEqual(heard[-1], 3 * live.LATE)
+        count = len(heard)
+        side.listen()
+        side.recognise(recognise)
+        self.assertEqual(len(heard), count)
+
+    def test_a_microphone_switched_on_late_is_not_behind(self):
+        path = self.path.with_name("microphone.wav")
+        them, me = live.Side(self.path), live.Side(path)
+        self.grow([1] * 600 * RATE)
+        silence = 0
+        for _ in range(30):
+            them.listen()
+            them.drop(len(them.sound))
+            self.assertEqual(len(me.listen()), 0)
+            silence += len(me.follow(them))
+        self.assertEqual(silence, me.start)
+        self.assertEqual(me.start, them.start - live.WAIT)
+        self.assertGreater(me.start, 590 * RATE)
+        # The file begins with the silence before the microphone was switched on.
+        self.grow([0] * 600 * RATE + [5] * RATE, path)
+        new = me.listen()
+        self.assertEqual(levels(new), [[0, 600 * RATE - silence], [5, RATE - live.LATE]])
+        self.assertEqual(len(me.follow(them)), 0)
+
     def test_words_are_settled_by_a_pause(self):
         words = [word("a", 0, 0.5), word("b", 0.6, 1), word("c", 2, 2.4)]
         self.assertEqual(live.settled(words, 2.6, False), 2)

@@ -71,7 +71,7 @@ def open_model(options):
     if options.model.startswith("gigaam"):
         import gigaam
 
-        model = gigaam.load(options.model_folder)
+        model = gigaam.load(options.model, options.model_folder)
         return lambda samples, progress: gigaam.recognise(model, samples, progress)
 
     load_cuda()
@@ -136,7 +136,7 @@ def main():
     parser.add_argument("meeting", type=Path)
     parser.add_argument("--audio", action="append", required=True, help="file name inside the meeting folder")
     parser.add_argument("--run", default="", help="stored in the transcript to tell it from older ones")
-    parser.add_argument("--model", default="gigaam-v3", help="gigaam-v3, or a faster-whisper model such as large-v3")
+    parser.add_argument("--model", default="gigaam-v4", help="gigaam-v4, gigaam-v3, or a faster-whisper model such as large-v3")
     parser.add_argument("--model-folder", default="", help="where the model lies, if not in the Hugging Face cache")
     parser.add_argument("--language", default="ru")
     parser.add_argument("--vocabulary", default="")

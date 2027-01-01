@@ -19,7 +19,11 @@ header{grid-column:1/-1;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
 #brand{color:var(--brand);line-height:0;width:268px}#brand svg{width:200px;height:auto}@media(max-width:1250px){#brand{width:auto}}
 #room{grid-column:1/-1;overflow:hidden;background:#693a27;border-bottom:1px solid #351f17}#room svg{height:var(--art)}
 #clock{font:600 22px/1 Consolas,monospace;min-width:5.2em}
-.meter{display:grid;gap:3px;font-size:12px;color:var(--soft);width:150px}
+.meter{display:grid;gap:3px;font-size:12px;color:var(--soft);width:150px;padding:4px 7px;text-align:left;border-color:transparent;background:none}
+.meter span{display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.meter span::before{content:'';flex:none;width:22px;height:12px;border-radius:6px;background:radial-gradient(circle at 16px 6px,var(--panel) 4px,#0000 4.6px) var(--accent)}
+.meter[aria-checked=false] span::before{background:radial-gradient(circle at 6px 6px,var(--panel) 4px,#0000 4.6px) var(--soft)}
+.meter[aria-checked=false] i{opacity:.45}.meter:hover{border-color:var(--line)}
 .meter i{display:block;height:10px;background:var(--line);mask:repeating-linear-gradient(90deg,#000 0 6px,#0000 6px 8px)}
 .meter b{display:block;height:100%;width:0;background:linear-gradient(90deg,#21826c 0 109px,#d19329 109px 132px,#d53e20 132px);transition:width .15s}
 .meter.bad{color:var(--rec)}
@@ -59,8 +63,8 @@ nav .place{display:block;font-size:13px;color:var(--soft);padding:4px 12px 4px 3
 #bulk{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;border:1px solid var(--accent);border-radius:8px;font-size:13px}#bulk button,#bulk select{padding:4px 9px;flex:0 0 auto}#bulk span{flex-basis:100%}
 #notes-box{margin:18px 0}#notes-box label{display:block;font-weight:600;margin-bottom:4px}#notes-state{color:var(--soft)}.turn{position:relative}.turn .tools{display:flex;gap:2px;opacity:0;position:absolute;right:0;bottom:-13px;z-index:1;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:1px 4px}.turn:hover .tools,.turn:focus-within .tools{opacity:1}.turn .tools button{border:0;background:none;padding:2px 6px;font-size:13px;color:var(--soft)}.turn .tools button:hover{color:var(--accent)}
 .turn.hit{background:var(--pick);border-radius:8px;outline:2px solid var(--accent);outline-offset:-2px}.turn p{white-space:pre-wrap;overflow-wrap:anywhere}.row select{flex:0 1 auto}@media(hover:none){.turn .tools{opacity:1;position:static;border:0;background:none;padding:0;margin-top:2px}}
-@media(max-width:1300px){header{gap:9px;padding:12px}header .plain{padding-inline:7px}#title{width:170px}.meter{width:118px}}
-@media(max-width:1000px){body{grid-template-columns:240px 1fr}header{gap:9px;padding:10px 12px}#brand svg{width:150px}#title{width:150px}.meter{width:110px}#import,#lang{padding-inline:8px}.turn{grid-template-columns:150px 1fr}.cassette{display:none}}
+@media(max-width:1300px){header{gap:9px;padding:12px}header .plain{padding-inline:7px}#title{width:150px}.meter{width:132px;padding-inline:4px}}
+@media(max-width:1000px){body{grid-template-columns:240px 1fr}header{gap:9px;padding:10px 12px}#brand svg{width:150px}#title{width:130px}.meter{width:130px}#import,#lang{padding-inline:8px}.turn{grid-template-columns:150px 1fr}.cassette{display:none}}
 /* A low window gives the room to the list. */
 aside{overflow:auto}aside nav{min-height:130px}@media(max-height:640px){:root{--art:min(15.91vw,18vh)}}
 @media(max-width:760px){#brand{width:auto}body{grid-template:auto var(--art) auto 1fr/1fr;height:auto;min-height:100vh}aside{border:0;border-bottom:1px solid var(--line);max-height:50vh}main{padding:18px 16px 60px}.turn{grid-template-columns:1fr}}
@@ -95,10 +99,10 @@ aside{overflow:auto}aside nav{min-height:130px}@media(max-height:640px){:root{--
 <span id="brand"><!--studio/logo.svg--></span>
 <button id="record" type="button"></button>
 <input id="title" maxlength="200">
-<label class="check" id="mic-label"><input id="mic" type="checkbox" checked><span data-t="mic"></span></label>
+<button id="pause" type="button" hidden></button>
 <span id="clock" hidden></span>
-<span class="meter" id="m-system" hidden><span></span><i><b></b></i></span>
-<span class="meter" id="m-microphone" hidden><span></span><i><b></b></i></span>
+<button class="meter" id="m-system" type="button" role="switch"><span></span><i><b></b></i></button>
+<button class="meter" id="m-microphone" type="button" role="switch"><span></span><i><b></b></i></button>
 <span class="gap"></span>
 <button id="import" type="button" data-t="import"></button>
 <input id="file" type="file" accept=".wav,.mp3,.m4a,.ogg,.opus,.flac,.mp4,.webm,.mkv" hidden>
@@ -125,7 +129,7 @@ aside{overflow:auto}aside nav{min-height:130px}@media(max-height:640px){:root{--
 </script>
 <script>
 'use strict';
-const T={en:{record:'Record',stop:'Stop',title:'Meeting title',mic:'My microphone',import:'Open a recording',system:'Computer sound',microphone:'Microphone',cancel:'Cancel',
+const T={en:{record:'Record',stop:'Stop',title:'Meeting title',pause:'Pause',resume:'Resume',switchOff:'Recorded. Click to switch it off',switchOn:'Not recorded. Click to switch it on',import:'Open a recording',system:'Computer sound',microphone:'Microphone',cancel:'Cancel',
 empty:'No meetings yet. Press Record before a call: computer sound and your microphone are saved on this computer and turned into text when you stop.',pick:'Choose a meeting on the left.',
 importing:'Copying',recording:'Recording',recorded:'Not transcribed',queued:'Waiting',processing:'Transcribing',done:'Ready',failed:'Failed',again:'Transcribe again',make:'Transcribe',rename:'Rename',copy:'Copy text',saveAs:'Save as…',
 delAudio:'Delete the audio',del:'Move to trash',askAudio:'Delete the audio of this meeting? The text stays. This cannot be undone.',askOnlyAudio:'There is no final transcript to read. Delete the audio of this meeting anyway? This cannot be undone.',askAll:'Delete forever, with the audio and the text? This cannot be undone.',
@@ -137,8 +141,8 @@ nothing:'Nothing found.',noneHere:'Nothing here.',more:'more',unread:'Could not 
 md:'Markdown (.md)',txt:'Text (.txt)',docx:'Word (.docx)',srt:'Subtitles (.srt)',ogg:'Sound (.ogg)','minutes.docx':'Word (.docx)','minutes.md':'Markdown (.md)','minutes.txt':'Text (.txt)',
 makingMinutes:'Creating the minutes',them:'Others',listening:'Listening…',liveNote:'Live text, a draft. After you press Stop, the whole recording is transcribed again, more accurately.',liveDraft:'This is the live draft. The final text is being prepared.',liveOnly:'This is the live draft.',noVoices:'The speakers are not told apart:',noLive:'There is no live text:',recordingOn:'Recording continues. The transcript will appear after you press Stop.',copyAll:'Copy all',copyTurn:'Copy',copyMinutes:'Copy minutes',saveMinutes:'Save minutes as…',saveText:'Save transcript as…',transcript:'Transcript',minutes:'Minutes',drawUp:'Create minutes',drawAgain:'Create again',aboutMinutes:'A summary, decisions, action items and open questions, drawn up from the transcript by a language model on this computer. Check them: a model can miss things or get them wrong.',
 noMinutes:'The minutes were not created.',noServer:'The model server named in settings.json does not answer.',unseen:'not shown by the search',settings:'Settings',close:'Close',setMinutes:'Minutes on this computer',setMinutesWhy:'The program downloads a language model once, about 7 GB, and then writes the minutes itself. Nothing you record leaves the computer.',setAtOnce:'Create the minutes after every meeting',setLive:'Show the text during the recording',setLiveWhy:'Turn it off if the computer is slow. The text then appears after the meeting.',modelReady:'The model is ready.',modelStops:'The download is paused. What is downloaded stays.',modelRetry:'Try again',modelDelete:'Delete the model',askModelDelete:'Delete the model from this computer (about 7 GB)? The minutes you have stay.',modelOther:'The minutes use the model server from settings.json.',turnOn:'Turn on minutes',turnOnWhy:'A language model on this computer writes the minutes. The program downloads it once, about 7 GB. You can record in the meantime. These minutes are created as soon as the model is ready.',gettingModel:'The model is being downloaded:',gettingWhy:'You can keep using the program. If you close it, the download resumes the next time you open it; then create the minutes here when the model is ready.',outdated:'The transcript was changed after these minutes were created.',askMinutes:'These minutes have corrections. Create new ones? The corrected ones stay among the earlier ones.',earlierMinutes:'Earlier minutes…',backMinutes:'Earlier minutes are back. The ones you had are in the same list.',
-summary:'Summary',decisions:'Decisions',tasks:'Action items',questions:'Open questions',task:'Task',owner:'Owner',due:'Due',add:'Add',nothingDecided:'No decisions, action items or open questions were found.',formOpen:'Save or cancel your changes to the minutes first.',editOpen:'Save or cancel your correction first.',asMade:'as created',standby:'STANDBY',warmUp:'STARTING',onAir:'RECORDING',typing:'TRANSCRIBING',typingMinutes:'MINUTES',ready:'READY',playing:'PLAYING',broken:'FAILED',computerLabel:'COMPUTER',micLabel:'MIC'},
-ru:{record:'Записать',stop:'Остановить',title:'Название встречи',mic:'Мой микрофон',import:'Открыть запись',system:'Звук компьютера',microphone:'Микрофон',cancel:'Отмена',
+summary:'Summary',decisions:'Decisions',tasks:'Action items',questions:'Open questions',task:'Task',owner:'Owner',due:'Due',add:'Add',nothingDecided:'No decisions, action items or open questions were found.',formOpen:'Save or cancel your changes to the minutes first.',editOpen:'Save or cancel your correction first.',asMade:'as created',standby:'STANDBY',paused:'PAUSED',nothingOn:'ALL OFF',warmUp:'STARTING',onAir:'RECORDING',typing:'TRANSCRIBING',typingMinutes:'MINUTES',ready:'READY',playing:'PLAYING',broken:'FAILED',computerLabel:'COMPUTER',micLabel:'MIC'},
+ru:{record:'Записать',stop:'Остановить',title:'Название встречи',pause:'Пауза',resume:'Продолжить',switchOff:'Записывается. Нажми, чтобы выключить',switchOn:'Не записывается. Нажми, чтобы включить',import:'Открыть запись',system:'Звук компьютера',microphone:'Микрофон',cancel:'Отмена',
 empty:'Встреч пока нет. Нажмите «Записать» перед разговором: звук компьютера и ваш микрофон сохранятся на этом компьютере, а после остановки превратятся в текст.',pick:'Выберите встречу слева.',
 importing:'Копируется',recording:'Идёт запись',recorded:'Без текста',queued:'В очереди',processing:'Распознаётся',done:'Готово',failed:'Не получилось',again:'Распознать заново',make:'Распознать',rename:'Переименовать',copy:'Скопировать текст',saveAs:'Сохранить как…',
 delAudio:'Удалить звук',del:'В корзину',askAudio:'Удалить звук этой встречи? Текст останется. Вернуть звук будет нельзя.',askOnlyAudio:'Чистового текста, который можно прочитать, нет. Всё равно удалить звук этой встречи? Вернуть его будет нельзя.',askAll:'Удалить навсегда вместе со звуком и текстом? Вернуть будет нельзя.',
@@ -150,7 +154,7 @@ nothing:'Ничего не найдено.',noneHere:'Здесь пусто.',mo
 md:'Markdown (.md)',txt:'Текст (.txt)',docx:'Word (.docx)',srt:'Субтитры (.srt)',ogg:'Звук (.ogg)','minutes.docx':'Word (.docx)','minutes.md':'Markdown (.md)','minutes.txt':'Текст (.txt)',
 makingMinutes:'Составляется протокол',them:'Собеседники',listening:'Слушаю…',liveNote:'Живой текст, черновик. После остановки вся запись распознаётся заново, точнее.',liveDraft:'Это живой черновик. Готовится чистовой текст.',liveOnly:'Это живой черновик.',noVoices:'Говорящие не различаются:',noLive:'Живого текста нет:',recordingOn:'Запись продолжается, текст появится после остановки.',copyAll:'Скопировать всё',copyTurn:'Копировать',copyMinutes:'Скопировать протокол',saveMinutes:'Сохранить протокол как…',saveText:'Сохранить текст как…',transcript:'Текст',minutes:'Протокол',drawUp:'Составить протокол',drawAgain:'Составить заново',aboutMinutes:'Краткое содержание, решения, задачи и открытые вопросы. Их составляет по тексту языковая модель на этом компьютере. Проверьте результат: модель может что-то пропустить или понять неверно.',
 noMinutes:'Протокол не составлен.',noServer:'Сервер модели, указанный в settings.json, не отвечает.',unseen:'не видно из-за поиска',settings:'Настройки',close:'Закрыть',setMinutes:'Протоколы на этом компьютере',setMinutesWhy:'Программа один раз скачает языковую модель, около 7 ГБ, и будет сама составлять протоколы. Ваши записи компьютер не покидают.',setAtOnce:'Составлять протокол после каждой встречи',setLive:'Показывать текст во время записи',setLiveWhy:'Выключите, если компьютер тормозит. Тогда текст появится после встречи.',modelReady:'Модель готова.',modelStops:'Загрузка приостановлена. Скачанное сохранится.',modelRetry:'Повторить',modelDelete:'Удалить модель',askModelDelete:'Удалить модель с этого компьютера (около 7 ГБ)? Готовые протоколы останутся.',modelOther:'Для протоколов используется сервер модели из settings.json.',turnOn:'Включить протоколы',turnOnWhy:'Протокол пишет языковая модель на этом компьютере. Программа сама скачает её один раз, около 7 ГБ. Записывать встречи можно и во время загрузки. Когда модель будет готова, этот протокол составится сам.',gettingModel:'Загружается модель:',gettingWhy:'Работать можно как обычно. Если закрыть программу, загрузка продолжится при следующем запуске. Тогда составьте протокол здесь, когда модель будет готова.',outdated:'После составления протокола текст изменился.',askMinutes:'В протоколе есть правки. Составить заново? Правленый протокол останется среди прежних.',earlierMinutes:'Прежние протоколы…',backMinutes:'Прежний протокол возвращён. Тот, что был, остался в этом же списке.',
-summary:'Краткое содержание',decisions:'Решения',tasks:'Задачи',questions:'Открытые вопросы',task:'Что сделать',owner:'Кто',due:'Срок',add:'Добавить',nothingDecided:'Решений, задач и открытых вопросов не найдено.',formOpen:'Сначала сохраните или отмените правки протокола.',editOpen:'Сначала сохраните или отмените исправление.',asMade:'как составлен',standby:'ОЖИДАНИЕ',warmUp:'ЗАПУСК',onAir:'ИДЁТ ЗАПИСЬ',typing:'РАСПОЗНАЮ',typingMinutes:'ПРОТОКОЛ',ready:'ГОТОВО',playing:'СЛУШАЕМ',broken:'ОШИБКА',computerLabel:'КОМПЬЮТЕР',micLabel:'МИКРОФОН'}};
+summary:'Краткое содержание',decisions:'Решения',tasks:'Задачи',questions:'Открытые вопросы',task:'Что сделать',owner:'Кто',due:'Срок',add:'Добавить',nothingDecided:'Решений, задач и открытых вопросов не найдено.',formOpen:'Сначала сохраните или отмените правки протокола.',editOpen:'Сначала сохраните или отмените исправление.',asMade:'как составлен',standby:'ОЖИДАНИЕ',paused:'ПАУЗА',nothingOn:'ВСЁ ВЫКЛЮЧЕНО',warmUp:'ЗАПУСК',onAir:'ИДЁТ ЗАПИСЬ',typing:'РАСПОЗНАЮ',typingMinutes:'ПРОТОКОЛ',ready:'ГОТОВО',playing:'СЛУШАЕМ',broken:'ОШИБКА',computerLabel:'КОМПЬЮТЕР',micLabel:'МИКРОФОН'}};
 const $=id=>document.getElementById(id),secret=location.hash.slice(1);
 const tell=text=>window.ipc?.postMessage(text);
 // The address of the window is new each time, and its storage with it: the program keeps the choices.
@@ -177,8 +181,16 @@ const working=m=>status.working?.id===m.id?status.working:null,inWork=m=>!!worki
 function stageText(now){const stage=now.stage==='minutes'?'makingMinutes':now.stage;return t(stage)+(now.progress?' '+Math.round(now.progress*100)+' %':'')}
 function stateText(m){const now=working(m);return now?stageText(now):inWork(m)?t('queued'):t(m.state)}
 function drawHeader(){const r=status.recording;$('record').textContent=r?'■ '+t('stop'):'● '+t('record');$('record').classList.toggle('on',!!r);
-  $('title').hidden=$('mic-label').hidden=!!r;$('clock').hidden=!r;if(r)$('clock').textContent=hms(r.seconds);
-  for(const k of ['system','microphone']){const m=$('m-'+k),d=r&&r[k],off=k==='microphone'&&!$('mic').checked;m.hidden=!r||off;if(!d)continue;m.classList.toggle('bad',!!d.problem);m.firstChild.textContent=d.problem||t(k);m.title=d.problem||'';m.querySelector('b').style.width=Math.min(100,Math.sqrt(d.level)*100)+'%'}}
+  $('title').hidden=!!r;$('clock').hidden=$('pause').hidden=!r;if(r){$('clock').textContent=hms(r.seconds);$('pause').textContent=r.paused?'▶ '+t('resume'):'❚❚ '+t('pause');SIDES.forEach((k,n)=>take(n,r[k].on))}
+  SIDES.forEach((k,n)=>{const m=$('m-'+k),d=r?.[k],problem=sides[n]&&d?.problem||'';m.setAttribute('aria-checked',sides[n]);m.classList.toggle('bad',!!problem);m.firstChild.textContent=problem||t(k);m.title=problem||t(sides[n]?'switchOff':'switchOn');m.querySelector('b').style.width=(d&&sides[n]&&!r.paused?Math.min(100,Math.sqrt(d.level)*100):0)+'%'})}
+// What is recorded: the computer and the microphone. The choice stays for the next recording.
+const SIDES=['system','microphone'],sides=[...(keep('sides')||'11')].map(x=>x!=='0');
+function take(n,on){if(sides[n]===on)return;sides[n]=on;keep('sides',sides.map(Number).join(''));next()}
+// One after another: a quick "off" and "on" must not change places.
+let turnOf=Promise.resolve();const inOrder=f=>turnOf=turnOf.then(f);
+function switchSide(n){const r=status.recording,on=!sides[n];if(r)r[SIDES[n]].on=on;take(n,on);drawHeader();if(r)inOrder(act(()=>api('switch',{id:r.id,side:SIDES[n],on})))}
+SIDES.forEach((k,n)=>$('m-'+k).onclick=()=>switchSide(n));
+$('pause').onclick=()=>{const r=status.recording;if(!r)return;r.paused=!r.paused;const on=r.paused;drawHeader();inOrder(act(()=>api('pause',{id:r.id,on})))};
 const places={all:m=>!m.deleted,none:m=>!m.deleted&&!m.folder,trash:m=>!!m.deleted},inFolder=m=>places[folder]?places[folder](m):!m.deleted&&'/'+m.folder===folder;
 const folders=()=>[...new Set(library.meetings.map(m=>m.folder).filter(Boolean))].sort((a,b)=>a.localeCompare(b,lang));
 const size=b=>b>=1e9?(b/1e9).toFixed(1)+(lang==='ru'?' ГБ':' GB'):Math.ceil(b/1e6)+(lang==='ru'?' МБ':' MB');
@@ -253,10 +265,10 @@ function cassette(title){const box=el('div',null,{className:'cassette'});box.app
   box.write=()=>{text.textContent=title;for(let n=Math.min(title.length,60);n>1&&text.getComputedTextLength()>168;)text.textContent=title.slice(0,--n).trimEnd()+'…'};return box}
 // Which audio is heard right now, and the lines of the open transcript: where each one starts and ends.
 let sounding=null,spoken=[],heard=null,unread=false;
-function room(){const r=status.recording,audio=$('card').querySelector('audio'),m=library.meetings.find(x=>x.id===open),now=status.working,level=k=>r?.[k]&&!r[k].problem?Math.sqrt(r[k].level):0,plays=!!audio&&sounding===audio&&!audio.paused&&audio.duration>0;
+function room(){const r=status.recording,audio=$('card').querySelector('audio'),m=library.meetings.find(x=>x.id===open),now=status.working,level=k=>r?.[k].on&&!r.paused&&!r[k].problem?Math.sqrt(r[k].level):0,plays=!!audio&&sounding===audio&&!audio.paused&&audio.duration>0;
   const last=text=>{text=text.trim();return text.length>40?text.slice(-39).replace(/^\S*\s/,''):text},line=plays?spoken.findLast(x=>x.start<=audio.currentTime&&audio.currentTime<x.end+.5):null;
   const s={state:'idle',sign:t('standby'),computer:0,mic:0,paper:'',play:plays?audio.currentTime/audio.duration:null};
-  if(r)Object.assign(s,{state:'recording',sign:t('onAir'),computer:level('system'),mic:level('microphone'),paper:open===r.id&&live.id===r.id?last(live.soon?.them||live.soon?.me||live.turns.at(-1)?.text||''):''});
+  if(r)Object.assign(s,{state:r.paused?'paused':'recording',sign:t(r.paused?'paused':r.system.on||r.microphone.on?'onAir':'nothingOn'),computer:level('system'),mic:level('microphone'),paper:open===r.id&&live.id===r.id?last(live.soon?.them||live.soon?.me||live.turns.at(-1)?.text||''):''});
   else if(now)Object.assign(s,{state:'processing',sign:t({minutes:'typingMinutes',starting:'warmUp'}[now.stage]||'typing'),paper:stageText(now)});
   else if(m&&(m.damaged||m.state==='failed'||unread))Object.assign(s,{state:'error',sign:t('broken'),paper:m.title});
   else if(m?.state==='done'&&m.has_text)Object.assign(s,{state:'ready',sign:t(plays?'playing':'ready'),paper:m.title});
@@ -400,10 +412,10 @@ $('theme').onclick=()=>{const v=document.documentElement.dataset.theme==='dark'?
 $('lang').onclick=()=>{lang=lang==='en'?'ru':'en';keep('lang',lang);words();draw()};
 // What is made while a folder is open belongs to it.
 async function added(m,into){clearTimeout(typing);asked++;$('find').value=query='';answer=null;if(into[0]==='/')await many('folder',[m.id],{folder:into.slice(1)});if(folder!==into||into[0]!=='/')folder='all';headed='';select(m.id)}
-async function record(){$('record').disabled=true;try{if(status.recording)select((await api('stop',{id:status.recording.id})).id);else{{const into=folder;await added(await api('start',{title:$('title').value,microphone:$('mic').checked}),into)};$('title').value=''}}finally{$('record').disabled=false}}
+async function record(){$('record').disabled=true;try{if(status.recording)select((await api('stop',{id:status.recording.id})).id);else{{const into=folder;await added(await api('start',{title:$('title').value,system:sides[0],microphone:sides[1]}),into)};$('title').value=''}}finally{$('record').disabled=false}}
 $('record').onclick=act(record);
 // The icon near the clock starts a recording without the page, with the title, the microphone and the folder chosen here.
-let recorded=null,told='';function next(){const now=JSON.stringify([$('title').value.trim(),$('mic').checked,folder[0]==='/'?folder.slice(1):'']);if(now!==told)tell('next '+(told=now))}$('title').oninput=$('mic').onchange=next;
+let recorded=null,told='';function next(){const now=JSON.stringify([$('title').value.trim(),...sides,folder[0]==='/'?folder.slice(1):'']);if(now!==told)tell('next '+(told=now))}$('title').oninput=next;
 function fromTray(){const id=status.recording?.id;if(id===recorded||$('record').disabled)return;recorded=id;if(!id||open===id)return;$('title').value='';if(!unfinished()&&!sounding)select(id)}
 $('import').onclick=()=>$('file').click();
 $('file').onchange=act(async()=>{const f=$('file').files[0];$('file').value='';const into=folder;if(f)await added(await api('import',f,{'X-Name':encodeURIComponent(f.name)}),into)});

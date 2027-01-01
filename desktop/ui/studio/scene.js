@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const instances = new WeakMap();
-  const colors = {idle:'#273733', recording:'#af2010', processing:'#87430e', ready:'#14604a', error:'#84140a'};
+  const colors = {idle:'#273733', recording:'#af2010', paused:'#8a5a08', processing:'#87430e', ready:'#14604a', error:'#84140a'};
   const clamp = n => Math.min(1, Math.max(0, Number(n) || 0));
   const attr = (node,key,value) => {
     if (node.getAttribute(key) !== String(value)) node.setAttribute(key,value);
