@@ -157,6 +157,54 @@ Everything is in `%LOCALAPPDATA%\Pikov LiveSTT`. **Open the files** in the windo
 - **Who can read it:** the files are not encrypted. Anyone who can sign in as you, or who takes the disk, can read them. BitLocker protects the whole disk.
 - **What leaves the computer:** nothing. The program has no servers of its own; it only downloads the models and the libraries they need, and only when you agree. If you enter the address of another computer for the minutes in `settings.json`, the transcript is sent there.
 
+## The Chrome extension
+
+The program records a meeting in any browser, so most people need no extension. It is for one case: you want the text of a single tab, without the sound of other programs.
+
+![The panel of the extension next to the page: pause, finish, the microphone, saving, and the text](help/en/extension.webp)
+
+It works separately from the program. It keeps the text and no sound, recognises speech with Whisper, and needs:
+
+- Docker Desktop and an NVIDIA card with about 10 GB of free memory;
+- about 25 GB of disk space for the recognition server;
+- Chrome or Brave, version 116 or later.
+
+**1. Get the files.** The extension is not in the Chrome Web Store and not in the npm package. On [GitHub](https://github.com/pikov-vitaliy/pikov-live-stt) press **Code**, then **Download ZIP**. Unpack the archive into a folder that will stay where it is, for example `C:\Tools`: Chrome reads the extension from there every time.
+
+**2. Start the recognition server.** Start Docker Desktop. In the unpacked folder `pikov-live-stt-main`, the one with the file `compose.conference.local.yml`, right-click, choose **Open in Terminal** and run the command below. The first time the server is built and the model is downloaded, which takes a while.
+
+```powershell
+docker compose -f compose.conference.local.yml up -d --wait
+```
+
+**3. Add the extension to Chrome.** Type `chrome://extensions` into the address bar (`brave://extensions` in Brave). Switch on **Developer mode** in the upper right corner; only then the button **Load unpacked** appears. Press it.
+
+![The page chrome://extensions: the button Load unpacked, and the card of Pikov LiveSTT that appears after it](help/en/extension-install.webp)
+
+**4. Choose the folder** `chrome-extension` inside `pikov-live-stt-main`, for example `C:\Tools\pikov-live-stt-main\chrome-extension`. It is the right one if it has the file `manifest.json` in it. The card **Pikov LiveSTT** appears on the page.
+
+**5. Pin the icon.** Click the puzzle piece next to the address bar and the pin next to **Pikov LiveSTT**.
+
+To update, replace the files in the same folder and press the round arrow on the card. Save your text before that: the recording ends.
+
+Then open the tab with the meeting and click the icon. The panel opens and the text begins to appear. Tick **Record my microphone** before you start if your own words are needed too. Save the text with **Save .md**.
+
+**Local server** in **Settings and help** is the address of the recognition server. It can only be on the same computer.
+
+More about the server, the files and problems: [Transcribe a browser tab](browser-transcription.md).
+
+## A meeting in a virtual machine
+
+There are two ways. Nothing has to be connected between the two computers in either of them.
+
+**The program on the physical computer.** It plays the sound of the virtual machine, and the program records it as **Computer**. Your voice comes from **Microphone**. Recognition and the minutes run at the full speed of the computer. The sound card of the machine must be connected and its sound on: what you cannot hear is not recorded.
+
+**The program inside the virtual machine.** Install it there in the same way; the machine needs Windows 11 x64, Node.js and the internet for the installation. No graphics card is needed: speech is recognised on the processor. Telling speakers apart takes longer without a card, and the minutes are better left to a computer with one. Your voice is recorded only if the microphone is connected to the machine.
+
+Record one minute and look at both levels before the first important meeting.
+
+The Chrome extension inside a virtual machine cannot use a server on the physical computer.
+
 ## Another language
 
 The default model knows Russian and English. For other languages use Whisper, preferably with an NVIDIA card:

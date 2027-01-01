@@ -11,6 +11,8 @@ audio stream, `MediaRecorder`, and the WebSocket connection.
 The extension captures one tab. You can also include your microphone with
 a separate permission grant. It's off by default.
 
+![The side panel during a recording](../docs/help/en/extension.webp)
+
 ## Requirements
 
 - Chromium 116 or later. The service worker needs to pass a stream ID from
@@ -20,6 +22,8 @@ a separate permission grant. It's off by default.
 - A meeting or video playing in a browser tab.
 
 ## Install and start
+
+[The guide](../docs/windows-program.md#the-chrome-extension) shows the same steps with pictures.
 
 1. Start the service from the repository root in PowerShell. Wait for the
    speech check to pass.

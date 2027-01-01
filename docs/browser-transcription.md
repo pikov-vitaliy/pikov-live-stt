@@ -14,6 +14,8 @@ the path to your checkout.
 > or a LAN address, even with an API token. This profile runs speech
 > recognition locally and doesn't use a cloud transcription API.
 
+![The side panel during a recording](help/en/extension.webp)
+
 ## Install or update the extension
 
 1. Open `chrome://extensions` in Chrome or `brave://extensions` in Brave.
