@@ -7,10 +7,26 @@ use crate::meetings::{Edit, LISTEN, TRANSCRIPT, Transcript, version};
 use crate::minutes::{MINUTES, Minutes};
 use serde_json::{Value, json};
 use std::io::{Read, Seek, SeekFrom};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use tiny_http::{Header, Method, Request, Response, Server};
 
-const PAGE: &str = include_str!("../ui/index.html");
+/// The page with the pictures, styles and scene of the studio put in their places.
+static PAGE: LazyLock<String> = LazyLock::new(|| {
+    let mut page = include_str!("../ui/index.html").to_string();
+    for (name, part) in [
+        ("scene.css", include_str!("../ui/studio/scene.css")),
+        ("scene.svg", include_str!("../ui/studio/scene.svg")),
+        ("scene.js", include_str!("../ui/studio/scene.js")),
+        ("portraits.svg", include_str!("../ui/studio/portraits.svg")),
+        ("cassettes.svg", include_str!("../ui/studio/cassettes.svg")),
+        ("tape.svg", include_str!("../ui/studio/tape.svg")),
+        ("turntable.svg", include_str!("../ui/studio/turntable.svg")),
+        ("logo.svg", include_str!("../ui/studio/logo.svg")),
+    ] {
+        page = page.replace(&format!("<!--studio/{name}-->"), part);
+    }
+    page
+});
 
 /// Start serving and return the address of the window's page.
 pub fn serve(app: Arc<App>, port: u16) -> Res<String> {
@@ -49,11 +65,11 @@ fn answer(app: &Arc<App>, secret: &str, mut request: Request) {
     let url = request.url().to_string();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
     let result = if *request.method() == Method::Get && path == "/" {
-        let page = Response::from_string(PAGE)
+        let page = Response::from_string(PAGE.as_str())
             .with_header(header("Content-Type", "text/html; charset=utf-8"))
             .with_header(header(
                 "Content-Security-Policy",
-                "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'",
+                "default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'",
             ))
             .with_header(header("Cache-Control", "no-store"));
         request.respond(page)
