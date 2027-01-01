@@ -6,7 +6,7 @@ export const DEFAULT_ADDRESS = "http://127.0.0.1:47610";
 export const PROTOCOL = 1;
 
 const ANSWER_TIMEOUT_MS = 10_000;
-const NOT_RUNNING = "Pikov LiveSTT does not answer. Start the program and click the extension icon again.";
+const NOT_RUNNING = "Pikov LiveSTT does not answer. Start the program and try again.";
 
 /** What the program answered: it is there, but it said no. */
 export class Refused extends Error {}
@@ -76,14 +76,20 @@ export class Program {
         return state;
     }
 
-    /** `asking` is called right before the question that the clock in the answer belongs to. */
-    async start({ title, microphone }, asking = () => {}) {
-        const { protocol } = await this.ask("/hello");
+    /** Is the right program there, and does it take the key? Returns its version. */
+    async hello() {
+        const { protocol, version } = await this.ask("/hello");
         if (protocol !== PROTOCOL) {
             throw new Refused(protocol > PROTOCOL
                 ? "This extension is older than the program. Press the round arrow on its card on chrome://extensions."
                 : "This program is older than the extension. Update Pikov LiveSTT.");
         }
+        return String(version ?? "");
+    }
+
+    /** `asking` is called right before the question that the clock in the answer belongs to. */
+    async start({ title, microphone }, asking = () => {}) {
+        await this.hello();
         asking();
         const state = await this.askState("/start", JSON.stringify({ title, system: true, microphone }));
         if (!state.key) {

@@ -37,8 +37,14 @@ const RUSSIAN = {
         "Доступ разрешён. Вкладку можно закрыть.",
     "Access was already granted. You can close this tab.":
         "Доступ уже был разрешён ранее. Вкладку можно закрыть.",
-    "Address saved for the next meeting.":
-        "Адрес сохранён для следующей встречи.",
+    "Save and check":
+        "Сохранить и проверить",
+    "Checking…":
+        "Проверяю…",
+    "Saved. Pikov LiveSTT {0} answers. You can press Record.":
+        "Сохранено. Pikov LiveSTT {0} отвечает. Можно нажимать «Начать запись».",
+    "Saved. The key is missing: copy it from the settings of Pikov LiveSTT on the other computer.":
+        "Сохранено. Не хватает ключа: скопируйте его из настроек Pikov LiveSTT на другом компьютере.",
     "Allow access":
         "Разрешить доступ",
     "Allow access to the microphone":
@@ -129,10 +135,10 @@ const RUSSIAN = {
         "Простой текст",
     "Ready to transcribe.":
         "Готово к началу транскрипции.",
-    "Ready. Click the extension icon in the conference tab to start.":
-        "Готово. Нажмите иконку расширения на вкладке встречи.",
-    "Ready. Open the meeting tab and click the extension icon.":
-        "Готово. Откройте вкладку конференции и нажмите иконку расширения.",
+    "Ready. Press Record to record this tab.":
+        "Готово. Чтобы записать эту вкладку, нажмите «Начать запись».",
+    "Chrome has not opened this tab to the extension yet. Click the Pikov LiveSTT icon on the tab, then press Record. Chrome’s own pages cannot be recorded.":
+        "Chrome ещё не открыл расширению эту вкладку. Щёлкните на ней по значку Pikov LiveSTT, затем нажмите «Начать запись». Служебные страницы самого Chrome записать нельзя.",
     "Record my microphone":
         "Записывать мой микрофон",
     "Recording resumed.":
@@ -247,6 +253,8 @@ const RUSSIAN = {
         "{0}, {1}. Реплик: {2}.",
     "↓ New lines":
         "↓ Новые реплики",
+    "⏺ Record":
+        "⏺ Начать запись",
     "⏸ Pause":
         "⏸ Пауза",
     "⏹ Finish":
@@ -265,8 +273,8 @@ const RUSSIAN = {
         "Запись завершена. Pikov LiveSTT готовит чистовой текст…",
     "The final text is ready. The recording is in the library of Pikov LiveSTT.":
         "Чистовой текст готов. Запись – в библиотеке Pikov LiveSTT.",
-    "Pikov LiveSTT does not answer. Start the program and click the extension icon again.":
-        "Pikov LiveSTT не отвечает. Запустите программу и снова щёлкните по значку расширения.",
+    "Pikov LiveSTT does not answer. Start the program and try again.":
+        "Pikov LiveSTT не отвечает. Запустите программу и попробуйте ещё раз.",
     "Pikov LiveSTT does not answer. The sound waits here for up to 30 seconds.":
         "Pikov LiveSTT не отвечает. Звук ждёт здесь до 30 секунд.",
     "Pikov LiveSTT is already recording. Finish that recording first.":
@@ -275,6 +283,8 @@ const RUSSIAN = {
         "Pikov LiveSTT запущен заново. Записанное раньше – в его библиотеке.",
     "The final text could not be read. Look for the recording in the library of Pikov LiveSTT.":
         "Чистовой текст не читается. Запись ищите в библиотеке Pikov LiveSTT.",
+    "Some of the sound is missing: the browser could not keep up. Close the programs you do not need.":
+        "Часть звука пропала: браузер не успевает. Закройте лишние программы.",
     "The browser hands over no sound of the tab. Finish and start again.":
         "Браузер не передаёт звук вкладки. Завершите запись и начните снова.",
     "The microphone was disconnected.":
@@ -295,8 +305,6 @@ const RUSSIAN = {
         "Chrome не получил разрешения обращаться по этому адресу.",
     "Key":
         "Ключ",
-    "Key saved for the next meeting.":
-        "Ключ сохранён для следующей встречи.",
     "The key does not match. Copy it from the settings of Pikov LiveSTT.":
         "Ключ не подходит. Скопируйте его из настроек Pikov LiveSTT.",
     "The address and the key are in the settings of Pikov LiveSTT on the other computer. The sound travels there without encryption, so use this in a network you trust.":

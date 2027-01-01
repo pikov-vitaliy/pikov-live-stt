@@ -418,12 +418,24 @@ test("a microphone switched off while the recording starts is not recorded", asy
 });
 
 test("Stop hands the rest of the sound over and lets the tab go at once", async () => {
-  const { session, program, browser } = await recording({ start: { withMicrophone: true } });
+  const told = [];
+  const { session, program, browser } = await recording({
+    start: { withMicrophone: true },
+    publish: ({ snapshot }) => { if (snapshot?.state === "stopping") told.push([snapshot.diagnostics.tabFree, browser.tab.stopped]); },
+  });
   browser.input.rest = 1600;
   await session.stop();
+  assert.deepEqual([told[0], told.at(-1)], [[false, 0], [true, 1]], "the next recording is offered once the tab is free");
   assert.deepEqual(program.calls.slice(1), [["sound", 0, 1600, true], ["order", { order: "finish", lost: 0 }]]);
   assert.deepEqual([browser.tab.stopped, browser.microphone.stopped, browser.input.closed], [1, 1, 1]);
   assert.equal(session.state, "stopping");
+});
+
+test("the next recording is offered although the program is slow to answer", async () => {
+  const { session, program, published } = await recording();
+  program.order = () => new Promise(() => {});
+  await Promise.race([session.stop(), settle()]);
+  assert.equal(published.at(-1).snapshot.diagnostics.tabFree, true);
 });
 
 test("sound that the browser did not hand over is reported as lost", async () => {
@@ -431,6 +443,45 @@ test("sound that the browser did not hand over is reported as lost", async () =>
   browser.input.complete = false;
   await session.stop();
   assert.deepEqual(program.orders, [{ order: "finish", lost: 0.25 }]);
+});
+
+test("sound that the browser skipped is told at once and at the end", async () => {
+  const { session, program, browser, beat, later } = await recording();
+  const second = (samples) => { later(1000); browser.input.play(samples); return beat(); };
+  for (let i = 0; i < 10; i += 1) await second(16_000);
+  await second(0);
+  await second(0);
+  assert.match(session.status, /^Recording/, "a short delay is no loss");
+  await second(4000);
+  assert.match(session.status, /^Some of the sound is missing/);
+  await second(56_000);
+  assert.match(session.status, /^Recording/, "the pieces were only late");
+  for (let i = 0; i < 4; i += 1) await second(4000);
+  await session.pause();
+  later(60_000); // Nothing is missing from a pause.
+  await session.resume();
+  for (let i = 0; i < 5; i += 1) await second(16_000);
+  assert.match(session.status, /^Recording/);
+  await session.stop();
+  assert.deepEqual(program.orders.at(-1), { order: "finish", lost: 3.25 });
+
+  const other = await recording();
+  for (let i = 0; i < 4; i += 1) { other.later(1000); other.browser.input.play(4000); }
+  await other.session.stop();
+  assert.deepEqual(other.program.orders.at(-1), { order: "finish", lost: 3 });
+  assert.equal(other.session.diagnostics.tabFree, true);
+
+  // Short losses of every stretch add up, and what was counted by time is not counted twice.
+  const many = await recording();
+  for (let i = 0; i < 3; i += 1) {
+    many.later(2000);
+    many.browser.input.play(16_000);
+    many.browser.input.complete = false;
+    await many.session.pause();
+    await many.session.resume();
+  }
+  await many.session.stop();
+  assert.deepEqual(many.program.orders.at(-1), { order: "finish", lost: 3.25 });
 });
 
 test("a closed tab ends the recording", async () => {

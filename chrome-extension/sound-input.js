@@ -3,6 +3,7 @@
 /** The rate at which the program stores sound. The browser converts to it. */
 const RATE = 16_000;
 const ANSWER_TIMEOUT_MS = 1_000;
+const LATENCY_SECONDS = 0.1;
 
 /**
  * Play the tab as before and hand its sound over in pieces. The microphone goes
@@ -10,7 +11,11 @@ const ANSWER_TIMEOUT_MS = 1_000;
  */
 export async function createSoundInput(tabStream, onSound) {
     const playing = new AudioContext();
-    const heard = new AudioContext({ sampleRate: RATE });
+    // Without speakers of its own: a context that plays stands still whenever they do,
+    // and the sound of that time would be missing from the recording. It then runs on a
+    // timer, which comes late on a busy computer. With the usual 10 ms at a time a third
+    // of the sound was lost there; with this much at a time, none.
+    const heard = new AudioContext({ sampleRate: RATE, latencyHint: LATENCY_SECONDS, sinkId: { type: "none" } });
     const close = async () => {
         await Promise.all([playing, heard].map((context) => (context.state === "closed" ? null : context.close())));
     };

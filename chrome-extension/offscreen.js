@@ -115,6 +115,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     } else if (message.type === "discard-unsaved") {
         meetings.unsaved.delete(message.id);
         void meetings.closeWhenDone();
+    } else if (message.type === "close-when-done") {
+        void meetings.closeWhenDone();
     } else if (message.type === "file-detached") {
         void meetings.detachFile();
     }

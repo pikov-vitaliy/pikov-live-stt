@@ -88,6 +88,23 @@ select {
     line-height: 1.4;
 }
 
+.hint.good,
+.hint.bad {
+    color: CanvasText;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.hint.bad {
+    padding-left: 8px;
+    border-left: 3px solid #c0392b;
+}
+
+.hint.good {
+    padding-left: 8px;
+    border-left: 3px solid #1e8449;
+}
+
 .hint:empty {
     display: none;
 }
@@ -108,6 +125,14 @@ button {
     font: inherit;
     font-size: 13px;
     cursor: pointer;
+}
+
+#recordButton {
+    border: 2px solid #a93226;
+    border-radius: 4px;
+    color: #ffffff;
+    background: #a93226;
+    font-weight: 600;
 }
 
 button:disabled {

@@ -12,8 +12,8 @@ The extension uses three Manifest V3 contexts with different lifetimes.
 
 1. The [service worker](../chrome-extension/background.js) opens the side panel
    while the click still counts as a user gesture, makes sure the offscreen
-   document exists, and gets a stream ID for the tab. Another click in the same
-   tab reopens the panel.
+   document exists, and gets a stream ID for the tab. The click itself starts
+   nothing: **Record** does.
 2. The [offscreen document](../chrome-extension/offscreen.js) owns the recording.
    Closing the panel does not touch it. It closes after the last meeting is complete.
 3. The [side panel](../chrome-extension/sidepanel.js) shows a copy of the text and
@@ -21,9 +21,9 @@ The extension uses three Manifest V3 contexts with different lifetimes.
 
 Every meeting has its own [CaptureSession](../chrome-extension/capture-session.js)
 and live file, held by [CaptureMeetings](../chrome-extension/capture-meetings.js).
-Starting on another tab stops the running meeting. Its session stays until the
-program has made the final text. The next recording begins when the program has all
-the sound of the previous one.
+One tab is recorded at a time. After **Finish** the session stays until the program has
+made the final text, and the next recording, of the same tab or another, can begin
+meanwhile: as soon as the program has all the sound of the previous one.
 
 The [sound input](../chrome-extension/sound-input.js) plays the tab as before and
 feeds an `AudioWorklet` at 16 kHz with two inputs: the tab and the microphone. It
@@ -74,4 +74,9 @@ the other computer can switch the microphone off but not on.
 - One tab at a time, and one recording in the program at a time.
 - Chrome does not let an extension capture its own pages or other extensions.
 - Echo cancellation is requested, but headphones work better.
-- After a restart of the browser the icon has to be clicked again.
+- The browser hands over the sound of a tab only after a click on the icon in that tab.
+  The click opens the panel and records nothing; **Record** in the panel starts. Going to another
+  site in the tab or restarting the browser calls for a new click.
+- The recording runs on a clock of its own, not on that of the speakers, so trouble with
+  the speakers does not cut it. The session compares the sound it got with the time that
+  passed, says in the panel when some is missing, and tells the program how much.

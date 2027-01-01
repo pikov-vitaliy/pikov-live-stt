@@ -53,7 +53,11 @@ $GigaAMFiles = [ordered]@{
 function Invoke-Program([string] $Program, [string[]] $Arguments, [switch] $Show) {
     # Windows PowerShell turns every line of stderr into an error that would stop the script.
     $ErrorActionPreference = 'Continue'
-    if ($Show) { & $Program @Arguments 2>&1 | ForEach-Object { Write-Host "    $_" } }
+    if ($Show) {
+        # An empty line of stderr would be shown as the name of its type.
+        & $Program @Arguments 2>&1 | ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { @($_.TargetObject, $_.Exception.Message | Where-Object { $_ })[0] } else { $_ } } |
+            Where-Object { "$_".Trim() } | ForEach-Object { Write-Host "    $_" }
+    }
     else { & $Program @Arguments 2>&1 | Out-Null }
     $LASTEXITCODE
 }
@@ -86,13 +90,17 @@ function Find-Python {
     }
 }
 
+# This window may have been opened before an installation and then knows only the old PATH.
+function Update-Path {
+    $env:PATH = (@($env:PATH) + @('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('PATH', $_) })) -join ';'
+}
+
 # Installs a program with the package manager of Windows and makes it visible here.
 function Install-Package([string] $Id) {
     $code = if (Get-Command winget -ErrorAction Ignore) {
         Invoke-Program 'winget' @('install', '--id', $Id, '--exact', '--source', 'winget', '--disable-interactivity') -Show
     } else { 'winget was not found' }
-    # This window was opened before the installation and knows only the old PATH.
-    $env:PATH = (@($env:PATH) + @('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('PATH', $_) })) -join ';'
+    Update-Path
     $code
 }
 
@@ -181,6 +189,7 @@ function Resolve-Part([string] $Name, [scriptblock] $Test, [string] $Need, [scri
     Write-Host "[ok]      $Name"
 }
 
+Update-Path
 $nvidia = [bool](Get-Command nvidia-smi -ErrorAction Ignore)
 if ($Download) { New-Item -ItemType Directory -Force $Folder, $Home_ | Out-Null }
 
@@ -253,6 +262,8 @@ Resolve-Part 'Speaker model' { Test-Python (Get-Setting 'speakers_python' 'pytho
     $cache = Join-Path $Folder 'models'
     $before = $env:HF_HOME
     $env:HF_HOME = $cache
+    $env:HF_HUB_DISABLE_SYMLINKS_WARNING = '1'
+    $env:HF_HUB_DISABLE_PROGRESS_BARS = '1'
     try {
         $code = "from huggingface_hub import snapshot_download as get; get('$SpeakerModel', allow_patterns=['config.json', 'processor_config.json', 'model.safetensors'])"
         if ((Invoke-Program (Get-Setting 'speakers_python' 'python') @('-c', $code) -Show) -ne 0) { throw 'The speaker model was not downloaded. Start the script again to continue.' }

@@ -9,7 +9,7 @@ import {
     toSeconds,
 } from "./transcript-archive.js";
 import { getLanguage, setLanguage, t, translatePage } from "./language.js";
-import { DEFAULT_ADDRESS, isElsewhere, programAddress } from "./program.js";
+import { DEFAULT_ADDRESS, isElsewhere, Program, programAddress } from "./program.js";
 import { copyMarkdownToClipboard, downloadMarkdown } from "./transcript-actions.js";
 import { TranscriptView, isPinnedToBottom } from "./transcript-view.js";
 import {
@@ -36,6 +36,7 @@ const statusElement = element("status");
 const transcriptElement = element("transcript");
 const addressInput = element("programAddress");
 const keyInput = element("programKey");
+const saveConnectionButton = element("saveConnectionButton");
 const stopButton = element("stopButton");
 const copyMarkdownButton = element("copyMarkdownButton");
 const saveMarkdownButton = element("saveMarkdownButton");
@@ -57,6 +58,7 @@ const restoreButton = element("restoreButton");
 const discardButton = element("discardButton");
 const sessionClockElement = element("sessionClock");
 const pauseButton = element("pauseButton");
+const recordButton = element("recordButton");
 const resumeButton = element("resumeButton");
 const clearScreenButton = element("clearScreenButton");
 const microphoneToggle = element("microphoneToggle");
@@ -69,6 +71,10 @@ const scheduleFrame = typeof globalThis.requestAnimationFrame === "function"
     : (callback) => setTimeout(callback, 16);
 
 let sessionState = "idle";
+/** The message of a recording that could not be started. */
+let refusal = "";
+/** The address, the key and the state are known, so the buttons may be used. */
+let initialized = false;
 let transcriptFontSize = DEFAULT_TRANSCRIPT_FONT_SIZE;
 let exportFormat = "dialogue";
 let followTail = true;
@@ -164,12 +170,16 @@ function updateControls() {
     stopButton.disabled = !live || sessionState === "stopping";
     addressInput.disabled = live;
     keyInput.disabled = live;
+    saveConnectionButton.disabled = live || !initialized;
     // Switching reloads the panel, which would drop its link to the live file,
     // and one meeting must be written in one language.
     languageButton.disabled = live || Boolean(fileHandle) || offscreenWritesFile;
 
-    // Pause and Resume share one place: exactly one of them is shown.
-    pauseButton.hidden = isPaused();
+    // Record, Pause and Resume share one place: exactly one of them is shown.
+    // The final text of a recording takes its time. The next one need not wait.
+    recordButton.hidden = live && !(sessionState === "stopping" && diagnostics?.tabFree);
+    recordButton.disabled = !initialized;
+    pauseButton.hidden = !recordButton.hidden || isPaused();
     resumeButton.hidden = !isPaused();
     pauseButton.disabled = sessionState !== "recording";
     resumeButton.disabled = !isPaused();
@@ -303,6 +313,10 @@ function restoreTranscript(snapshot) {
     if ((snapshot.sessionId || null) !== transcriptMetadata.sessionId) {
         selectedKeys.clear();
         cleared = null;
+        if (fileHandle && fileSession) {
+            releaseFileLink(t("This meeting’s file is closed. Choose a file again for the next one."));
+        }
+        fileSession = snapshot.sessionId || null;
     }
     // The program may have corrected a selected line away.
     const there = new Set(archive.lines.map((line) => line.start));
@@ -433,6 +447,8 @@ async function microphoneGranted() {
  */
 let panelWriteQueue = Promise.resolve();
 let panelLastWritten = null;
+/** The meeting that the chosen file belongs to; null before the first one. */
+let fileSession = null;
 
 async function writeFileFromPanel() {
     if (!fileHandle || offscreenWritesFile) {
@@ -487,6 +503,7 @@ async function linkLiveFile() {
     }
 
     try {
+        const meeting = transcriptMetadata.sessionId;
         const suggestedName = makeTranscriptFilename(new Date(), transcriptMetadata.title);
         const handle = await pickTranscriptFile({ suggestedName });
         if (!(await requestWritePermission(handle))) {
@@ -495,7 +512,12 @@ async function linkLiveFile() {
         }
 
         await storeFileHandle(handle);
+        if (meeting && meeting !== transcriptMetadata.sessionId) {
+            setFileStatus(t("This meeting’s file is closed. Choose a file again for the next one."));
+            return;
+        }
         fileHandle = handle;
+        fileSession = transcriptMetadata.sessionId;
 
         // Probe once from here, then hand writing to the offscreen document so
         // the file keeps growing after this panel is closed.
@@ -567,10 +589,16 @@ chrome.runtime.onMessage.addListener((message) => {
         restoreTranscript(message.transcript);
         requestRender();
         void writeFileFromPanel();
+    } else if (message.type === "tab-opened") {
+        // The icon was clicked: a refusal from before no longer holds.
+        if (refusal && statusElement.textContent === refusal) {
+            setStatus(t("Ready. Press Record to record this tab."));
+        }
     } else if (message.type === "error") {
         // Show the failure without touching session state: the capture the
         // panel is attached to may well still be running.
         setStatus("", message.error || t("Could not start transcription."));
+        refusal = statusElement.textContent;
     } else if (message.type === "file-released") {
         releaseFileLink(t("This meeting’s file is closed. Choose a file again for the next one."));
     } else if (message.type === "file-status") {
@@ -595,33 +623,98 @@ chrome.runtime.onMessage.addListener((message) => {
     }
 });
 
-addressInput.addEventListener("change", async () => {
-    try {
-        const normalized = programAddress(addressInput.value);
-        // Chrome asks the user, and only right after a click or a key.
-        const allowed = !isElsewhere(normalized)
-            || await chrome.permissions.request({ origins: [`http://${new URL(normalized).hostname}/*`] });
-        if (!allowed) {
-            throw new Error("Chrome was not allowed to reach that address.");
-        }
-        showAddress(normalized);
-        await chrome.storage.local.set({ programAddress: normalized });
-        setStatus(t("Address saved for the next meeting."));
-    } catch (error) {
-        showAddress(DEFAULT_ADDRESS);
-        await chrome.storage.local.set({ programAddress: DEFAULT_ADDRESS });
-        setStatus("", error instanceof Error ? error.message : String(error));
+/** Something was typed here that is not saved yet. */
+let connectionEdited = false;
+/** Grows with every check and every change, so a late answer does not speak for other values. */
+let connectionVersion = 0;
+
+// Every tab has a panel of its own. What is saved in one holds for all.
+chrome.storage.onChanged.addListener(({ programAddress: address, programKey: key }, area) => {
+    if (area !== "local" || connectionEdited) {
+        return;
+    }
+    if ((address?.newValue ?? addressInput.value) !== addressInput.value || (key && (key.newValue ?? "") !== keyInput.value)) {
+        // What was checked here are other values.
+        connectionVersion += 1;
+        setConnectionStatus("");
+    }
+    if (address?.newValue) {
+        showAddress(address.newValue);
+    }
+    if (key) {
+        keyInput.value = key.newValue ?? "";
     }
 });
 
-keyInput.addEventListener("change", async () => {
-    await chrome.storage.local.set({ programKey: keyInput.value.trim() });
-    setStatus(t("Key saved for the next meeting."));
+/** Keep the address and the key as they stand in the fields. Returns both for the program. */
+async function saveConnection() {
+    const address = programAddress(addressInput.value), key = keyInput.value.trim(), version = connectionVersion;
+    const elsewhere = isElsewhere(address);
+    // Chrome asks the user, and only right after a click. Allowed once, it does not ask again.
+    if (elsewhere && !await chrome.permissions.request({ origins: [`http://${new URL(address).hostname}/*`] })) {
+        throw new Error("Chrome was not allowed to reach that address.");
+    }
+    await chrome.storage.local.set({ programAddress: address, programKey: key });
+    if (version === connectionVersion) {
+        // Nothing was typed meanwhile.
+        showAddress(address);
+        connectionEdited = false;
+    }
+    if (elsewhere && !key) {
+        throw new Error("Saved. The key is missing: copy it from the settings of Pikov LiveSTT on the other computer.");
+    }
+    return { address, access: elsewhere ? key : "" };
+}
+
+/** Says in the line under the button, where the user is looking. */
+function setConnectionStatus(text, error = "") {
+    const line = element("connectionStatus");
+    line.textContent = error ? t("Error: {0}", t(error)) : text;
+    line.className = error ? "hint bad" : "hint good";
+}
+
+saveConnectionButton.addEventListener("click", async () => {
+    saveConnectionButton.disabled = true;
+    connectionVersion += 1;
+    const asked = connectionVersion;
+    setConnectionStatus(t("Checking…"));
+    let answer;
+    try {
+        answer = [t("Saved. Pikov LiveSTT {0} answers. You can press Record.", await new Program(await saveConnection()).hello())];
+    } catch (error) {
+        answer = ["", error instanceof Error ? error.message : String(error)];
+    }
+    if (asked === connectionVersion) {
+        setConnectionStatus(...answer);
+    }
+    updateControls();
 });
+
+// The key is wanted as soon as the address is one of another computer.
+function connectionTyped() {
+    connectionEdited = true;
+    connectionVersion += 1;
+    setConnectionStatus("");
+}
+
+addressInput.addEventListener("input", () => {
+    connectionTyped();
+    try {
+        showKeyField(programAddress(addressInput.value));
+    } catch {
+        // Not a whole address yet.
+    }
+});
+
+keyInput.addEventListener("input", connectionTyped);
+
+function showKeyField(address) {
+    element("keyField").hidden = element("keyHint").hidden = !isElsewhere(address);
+}
 
 function showAddress(address) {
     addressInput.value = address;
-    element("keyField").hidden = element("keyHint").hidden = !isElsewhere(address);
+    showKeyField(address);
 }
 
 formatSelect.addEventListener("change", async () => {
@@ -639,6 +732,22 @@ languageButton.addEventListener("click", async () => {
     globalThis.location.reload();
 });
 
+recordButton.addEventListener("click", async () => {
+    recordButton.disabled = true;
+    try {
+        if (connectionEdited) {
+            // What was typed counts, also when it was not saved by the button.
+            await saveConnection();
+        }
+        // The panel stands next to the tab that is recorded.
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        await chrome.runtime.sendMessage({ target: "background", type: "record", tabId: tab.id });
+    } catch (error) {
+        setStatus("", error?.message || String(error));
+    }
+    updateControls();
+});
+
 stopButton.addEventListener("click", () => {
     void chrome.runtime.sendMessage({ target: "offscreen", type: "stop" }).catch((error) => {
         setStatus("", error.message);
@@ -654,6 +763,9 @@ resumeButton.addEventListener("click", () => {
     // segment is named after whatever is playing now.
     void chrome.runtime.sendMessage({ target: "background", type: "resume-capture" })
         .then((reply) => {
+            if (reply?.ok === false) {
+                throw new Error(reply.error);
+            }
             setStatus(reply?.title
                 ? t("Recording: {0}", reply.title)
                 : t("Recording resumed."));
@@ -823,6 +935,7 @@ async function initialize() {
         live = null;
     }
 
+    initialized = true;
     if (live?.snapshot) {
         applySnapshot(live.snapshot);
         offscreenWritesFile = Boolean(live.file?.attached);
@@ -833,7 +946,7 @@ async function initialize() {
                 ? t("A finished transcript is available. Save the .md.")
                 : t("An unfinished transcript is available. Save the .md."));
         } else {
-            setStatus(t("Ready. Open the meeting tab and click the extension icon."));
+            setStatus(t("Ready. Press Record to record this tab."));
         }
         renderNow();
     }
@@ -864,4 +977,4 @@ async function initialize() {
     updateControls();
 }
 
-void initialize();
+initialize().catch((error) => setStatus("", error instanceof Error ? error.message : String(error)));

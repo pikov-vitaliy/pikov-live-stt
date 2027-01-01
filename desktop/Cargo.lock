@@ -1700,7 +1700,7 @@ dependencies = [
 
 [[package]]
 name = "pikov-live-stt"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "getrandom 0.3.4",
  "jiff",
@@ -1711,6 +1711,7 @@ dependencies = [
  "tiny_http",
  "tray-icon",
  "wasapi",
+ "windows",
  "windows-core 0.101.0",
  "winresource",
  "wry",

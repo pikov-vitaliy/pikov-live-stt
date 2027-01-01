@@ -154,7 +154,7 @@ test("a transcript that could not be stored is tried again before the document c
   assert.equal(room.meetings.unsaved.size, 0);
 });
 
-test("the end of a recording is told again with its tab when the first message was lost", async () => {
+test("the end of a recording is told again when the first message was lost", async () => {
   for (const text of ["One", ""]) {
     let tries = 0;
     const room = setup({ saved: ({ type }) => (type === "session-ended" && tries++ === 0 ? "lost" : true) });
@@ -163,7 +163,7 @@ test("the end of a recording is told again with its tab when the first message w
     await room.ready(0);
     await settle();
     assert.deepEqual(room.types().slice(-3), ["session-ended", "session-ended", "close-offscreen"]);
-    assert.equal(room.notified.at(-2).sourceTabId, 1);
+    assert.equal(room.notified.at(-2).completedTranscript.sessionId, "s1");
   }
 });
 

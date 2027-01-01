@@ -4,10 +4,11 @@ import { TranscriptStore } from "./transcript-store.js";
 
 const OFFSCREEN_DOCUMENT_PATH = "offscreen.html";
 const SIDEPANEL_PATH = "sidepanel.html";
+const NOT_THIS_TAB = "Chrome has not opened this tab to the extension yet. Click the Pikov LiveSTT icon on the tab, then press Record. Chrome’s own pages cannot be recorded.";
 
 let creatingOffscreenDocument;
-/** Captures on their way to the offscreen document, which must not close now. */
-let startingCaptures = 0;
+/** A capture is on its way to the offscreen document, which must not close now. */
+let startingCapture = false;
 let closeAsked = false;
 
 const store = new TranscriptStore({ storage: chrome.storage.local });
@@ -46,24 +47,25 @@ function showRecordingBadge(active, pausedLabel = "") {
     }
 }
 
-async function startCaptureForTab(tab) {
+/**
+ * The click on the icon opens the panel and records nothing. It also gives the
+ * extension this tab: without the click Chrome does not hand its sound over.
+ */
+async function openPanel(tab) {
     if (!tab?.id) {
-        throw new Error("Open the conference in a browser tab before starting transcription.");
+        return;
     }
+    // Before any await: Chrome opens the panel only as a part of the click.
+    const opened = chrome.sidePanel.open({ tabId: tab.id });
+    await chrome.sidePanel.setOptions({ tabId: tab.id, path: SIDEPANEL_PATH, enabled: true });
+    await opened;
+    await chrome.runtime.sendMessage({ target: "ui", type: "tab-opened" }).catch(() => {});
+}
 
-    // Call open synchronously in the action-click handler: Chrome requires a
-    // user gesture for sidePanel.open(), and awaits below may lose it.
-    const panelOpen = chrome.sidePanel.open({ tabId: tab.id });
-    const panelOptions = chrome.sidePanel.setOptions({
-        tabId: tab.id,
-        path: SIDEPANEL_PATH,
-        enabled: true,
-    });
-
-    const activeCapture = await chrome.storage.session.get({ activeCaptureTabId: null });
-    if (activeCapture.activeCaptureTabId === tab.id) {
-        await panelOptions;
-        await panelOpen;
+/** Record pressed in the panel of this tab. */
+async function startCapture(tabId) {
+    const running = await chrome.runtime.sendMessage({ target: "offscreen", type: "get-state" }).catch(() => null);
+    if (running?.snapshot && !running.snapshot.diagnostics.tabFree) {
         return;
     }
 
@@ -76,20 +78,22 @@ async function startCaptureForTab(tab) {
     const address = programAddress(settings.programAddress);
 
     await ensureOffscreenDocument();
-    const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
+    const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }).catch((error) => {
+        throw /invoked/.test(error?.message) ? new Error(NOT_THIS_TAB) : error;
+    });
+    const { title } = await chrome.tabs.get(tabId);
 
-    await panelOptions;
-    await panelOpen;
-
-    await chrome.storage.session.set({ activeCaptureTabId: tab.id });
+    const sessionId = `session-${Date.now()}`;
+    await chrome.storage.session.set({ activeCaptureTabId: tabId, activeCaptureId: sessionId });
     try {
         await chrome.runtime.sendMessage({
             target: "offscreen",
             type: "start",
             streamId,
-            sourceTabId: tab.id,
+            sourceTabId: tabId,
+            sessionId,
             // The tab title names the meeting in the export and the filename.
-            title: tab.title || "",
+            title: title || "",
             withMicrophone: Boolean(settings.recordMicrophone),
             address,
             // This computer needs no key, and none is sent there.
@@ -102,10 +106,15 @@ async function startCaptureForTab(tab) {
     }
 }
 
+/** The same tab can be recorded twice, so its number does not tell which recording is meant. */
+async function isActive(sessionId) {
+    const { activeCaptureTabId, activeCaptureId } = await chrome.storage.session.get({ activeCaptureTabId: null, activeCaptureId: null });
+    return activeCaptureTabId !== null && sessionId === activeCaptureId;
+}
+
 /** The capture may also be paused or stopped in the program, without a click here. */
-async function followCapture({ state, tabId }) {
-    const { activeCaptureTabId } = await chrome.storage.session.get({ activeCaptureTabId: null });
-    if (tabId !== activeCaptureTabId) {
+async function followCapture({ state, sessionId }) {
+    if (!await isActive(sessionId)) {
         return;
     }
     showRecordingBadge(state === "recording", state === "paused" ? "II" : "");
@@ -163,8 +172,7 @@ async function finishCapture(message) {
         publishPersistenceError(error);
     }
 
-    const { activeCaptureTabId } = await chrome.storage.session.get({ activeCaptureTabId: null });
-    if (message.sourceTabId === undefined || message.sourceTabId === activeCaptureTabId) {
+    if (await isActive(message.completedTranscript?.sessionId)) {
         showRecordingBadge(false);
         await chrome.storage.session.remove("activeCaptureTabId");
     }
@@ -193,30 +201,42 @@ async function finishEarlierMeeting(transcript) {
 /** Every meeting is complete and nothing was recording when the last one ended. */
 async function closeOffscreenIfIdle() {
     const { activeCaptureTabId } = await chrome.storage.session.get({ activeCaptureTabId: null });
-    closeAsked = startingCaptures > 0;
+    closeAsked = startingCapture;
     if (activeCaptureTabId === null && !closeAsked) {
         await chrome.offscreen.closeDocument();
     }
 }
 
-chrome.action.onClicked.addListener(async (tab) => {
-    startingCaptures += 1;
+chrome.action.onClicked.addListener((tab) => openPanel(tab));
+
+/** One press, one recording. */
+async function record(tabId) {
+    if (startingCapture) {
+        return;
+    }
+    startingCapture = true;
     try {
-        await startCaptureForTab(tab);
+        await startCapture(tabId);
     } catch (error) {
-        console.error("Could not start tab transcription:", error);
         publishError(error instanceof Error ? error.message : String(error));
+        // The document may have been opened for nothing. It knows whether a text is on its way.
+        await chrome.runtime.sendMessage({ target: "offscreen", type: "close-when-done" }).catch(() => {});
     } finally {
-        startingCaptures -= 1;
-        if (closeAsked && !startingCaptures) {
+        startingCapture = false;
+        if (closeAsked) {
             await closeOffscreenIfIdle().catch(() => {});
         }
     }
-});
+}
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.target !== "background") {
         return undefined;
+    }
+
+    if (message.type === "record") {
+        void record(message.tabId).then(() => sendResponse({}));
+        return true;
     }
 
     if (message.type === "capture-state") {
