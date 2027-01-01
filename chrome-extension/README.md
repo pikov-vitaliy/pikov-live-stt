@@ -1,134 +1,181 @@
-# Pikov LiveSTT: расширение для живой транскрипции
+# Pikov LiveSTT browser extension
 
-> Изменено в 2026 году Виталием Пиковым для Pikov LiveSTT на основе
-> WhisperLiveKit. Подробности происхождения: [`MODIFICATIONS.md`](../MODIFICATIONS.md).
+> Modified in 2026 by Vitaly Pikov for Pikov LiveSTT, based on WhisperLiveKit.
+> See [MODIFICATIONS.md](../MODIFICATIONS.md) for the project's history.
 
-Расширение захватывает звук выбранной вкладки и передаёт его в локальный WhisperLiveKit по WebSocket. По желанию к нему подмешивается ваш микрофон — по умолчанию он выключен и запрашивается отдельно.
+Click **Pikov LiveSTT** in the tab you want to transcribe. The side panel
+shows live text from WhisperLiveKit running on your computer. You can close
+the panel without interrupting capture. An offscreen document owns the tab
+audio stream, `MediaRecorder`, and the WebSocket connection.
 
-```text
-Клик по иконке на вкладке встречи
-  -> фоновый offscreen-документ захватывает звук вкладки
-  -> ws://127.0.0.1:8001/asr
-  -> локальный WhisperLiveKit
-  -> боковая панель Chromium-браузера с живой транскрипцией
-```
+The extension captures one tab. You can also include your microphone with
+a separate permission grant. It's off by default.
 
-В отличие от прежней реализации в popup, захват, WebSocket и `MediaRecorder` живут вне интерфейса. Поэтому клик вне панели или её закрытие не останавливают транскрипцию.
+## Requirements
 
-## Требования
+- Chromium 116 or later. The service worker needs to pass a stream ID from
+  `tabCapture.getMediaStreamId()` to an offscreen document. Chrome and Brave
+  have been tested live. Edge still needs a separate live test.
+- A local WhisperLiveKit service in WebM mode at `ws://127.0.0.1:8001/asr`.
+- A meeting or video playing in a browser tab.
 
-- Chromium 116 или новее (для service worker → `tabCapture.getMediaStreamId()` → offscreen document); Chrome и Brave проверены, Edge требует отдельного живого теста;
-- локальный сервер WhisperLiveKit, доступный по `ws://127.0.0.1:8001/asr`;
-- вкладка с конференцией, открытая в Chrome.
+## Install and start
 
-## Установка и запуск
-
-1. Запустите локальный сервер из корня репозитория:
+1. Start the service from the repository root in PowerShell. Wait for the
+   speech check to pass.
 
    ```powershell
    docker compose -f compose.conference.local.yml up -d --wait
    .\scripts\check-conference-service.ps1
    ```
 
-2. Откройте `chrome://extensions` (в Brave — `brave://extensions`), включите «Режим разработчика» и загрузите распакованное расширение из `<путь-к-клону>\chrome-extension`. На исходной машине это `V:\WhisperLiveKit\chrome-extension`.
+2. Open `chrome://extensions` or `brave://extensions`. Turn on **Developer
+   mode**, click **Load unpacked**, and select `<repository>\chrome-extension`.
+3. If you already installed the extension, click **Reload** on its card
+   after an update, especially when upgrading from the old popup. Save your
+   transcript first because reloading ends capture.
+4. Open your meeting tab, for example Kontur.Talk, and check that you can
+   hear it. Click **Pikov LiveSTT** in the toolbar.
+5. The side panel opens and transcription starts automatically. Leave
+   **Local server** set to `ws://127.0.0.1:8001/asr` for the default profile.
+6. Use the meeting controls as usual. You can switch tabs or close the
+   panel. Clicking the icon in the original tab reopens the panel without
+   restarting capture. Clicking it in another tab starts a different session.
+   Closing the meeting tab ends capture.
 
-3. Если расширение уже было загружено, нажмите его кнопку «Обновить» на странице `chrome://extensions`. Это обязательно после перехода с popup на боковую панель.
+See [Transcribe a browser tab on Windows](../docs/browser-transcription.md)
+for Docker Desktop startup, recovery after a reboot, and troubleshooting.
 
-4. Откройте вкладку Контур.Толка, убедитесь, что звук вкладки слышен, и нажмите иконку `Pikov LiveSTT` в панели браузера.
+## Recording controls
 
-5. Chrome откроет боковую панель и транскрипция начнётся автоматически. В панели оставьте адрес `ws://127.0.0.1:8001/asr`.
-
-6. Работайте со встречей как обычно: можно кликать по вкладке, переключаться внутри интерфейса Толка, закрывать и снова открывать боковую панель. Повторный клик по иконке в той же вкладке только откроет панель и не перезапустит захват. Для паузы и остановки используйте кнопки панели — см. раздел «Управление записью».
-
-Закрытие самой вкладки встречи также завершает захват и освобождает фоновую сессию.
-
-## Управление записью
-
-| Кнопка | Что делает |
+| Control | Effect |
 |---|---|
-| **⏸ Пауза** | Останавливает запись, **не разрывая сессию**: вкладка остаётся захваченной, соединение живым, файл сохраняет всё уже записанное. Микрофон при этом отключается. |
-| **▶ Продолжить** | Возобновляет запись и открывает в файле новый фрагмент, названный по заголовку вкладки **в этот момент**. |
-| **⏹ Завершить** | Полный останов: отпускает вкладку, закрывает сессию, отвязывает файл. |
-| **🧹 Очистить экран** | Убирает текст с экрана насовсем. Архив, файл и автосохранение не трогаются — запись продолжается. |
+| **Pause** | Mutes the recording and disables the microphone track. Playback continues, the tab stays captured, the WebSocket stays open, and the file stays linked. |
+| **Resume** | Restarts transcription and marks a new section using the current tab title. |
+| **Finish** | Stops recording, waits for the server to process the last audio, releases the tab and microphone, and detaches the file. |
+| **Clear screen** | Hides the text already displayed. Capture, the archive, the linked file, and autosave continue. |
 
-Пауза рассчитана на сценарий «смотрю подряд, записываю выборочно»: один файл на весь сеанс, внутри — только те фрагменты, которые вы отметили.
+Use **Pause** and **Resume** to transcribe selected parts of several videos
+in one tab and keep them in a single file. The toolbar shows `REC` while
+recording and `II` while paused.
 
-Про очистку экрана стоит знать одну деталь. Сервер держит реплику открытой, пока не услышит паузу дольше пяти секунд, и всё сказанное дальше дописывает **в ту же реплику**. Поэтому очистка запоминает, какая часть текста уже была показана, и дальше выводит только то, что добавилось. Убранное не возвращается, а речь, которая продолжается в той же реплике, на экран попадает.
+The extension mutes the recording immediately and feeds the encoder up to
+6.5 seconds of silence before pausing `MediaRecorder`. Dropping chunks would
+break the WebM stream. A live test confirmed that the server recognized
+speech after a 30-second pause.
 
-Технически на паузе останавливается сам `MediaRecorder`, а не отбрасываются куски данных. Это принципиально: если просто перестать отправлять, в потоке WebM образуется дыра и сервер не сможет декодировать дальше. Безопасность паузы проверена живым тестом — 30-секундный разрыв сервер переносит, речь после него распознаётся.
-
-Каждое «Продолжить» даёт в экспорте отдельный заголовок:
+When you resume, the extension uses the tab title if it can read it.
+For example, the exported sections might look like this.
 
 ```markdown
-### 20:10 — Разбор инцидента с утечкой
+### 20:10 - Data breach review
 ...
 
-### 20:41 — Настройка SIEM: практика
+### 20:41 - Configuring a SIEM
 ...
 ```
 
-Если пауз не было, заголовки не добавляются.
+A session with no pauses has no section headings. Only sections with
+transcript lines appear. If you resume too quickly for the server to detect
+more than five seconds of silence, it may keep adding words to the same line.
 
-## Микрофон
+**Clear screen** remembers how many characters you've seen in each line.
+If the server appends more words to that line, only the new text appears.
+The panel has no undo button for this action. You can still export the
+whole transcript.
 
-Захват вкладки записывает только то, что вкладка **воспроизводит**, — то есть собеседников. Ваш собственный голос идёт во вкладку, а не из неё, и без микрофона в стенограмму не попадает.
+## Include your microphone
 
-Галочка **«Записывать мой микрофон»** в панели включает его. При первом включении откроется вкладка с разовым запросом доступа: браузер не показывает такой запрос из фонового документа, поэтому он вынесен на отдельную страницу. Разрешение выдаётся один раз для расширения.
+Tab capture picks up the voices the meeting plays back to you. To include
+your own voice, select **Record my microphone** before starting capture.
+If you already started, the setting applies to the next capture.
 
-- Микрофон подмешивается **только в запись**. В динамики по-прежнему идёт один звук вкладки — себя вы не услышите.
-- Включены эхоподавление, шумоподавление и автоусиление. При прослушивании из динамиков это не даёт репликам собеседников попасть в текст дважды.
-- Расширение берёт **свой** поток с микрофона. То, что видеоконференция уже им пользуется, этому не мешает — устройство разделяется.
-- Выбор применяется **со следующего запуска захвата**: поменять источник звука посреди записи нельзя.
-- Если доступ не дали или устройства нет — запись не срывается, идёт без микрофона, и панель об этом сообщает.
+The browser can't show a permission prompt in an offscreen document, so
+the extension opens a separate tab to request access. Grant permission
+there. You only need to do this again if the browser no longer has the grant.
 
-> **Важно понимать.** Разрешение выдаётся расширению, а не конференции. Если вы отключите микрофон **в самой конференции**, расширение продолжит вас записывать — это разные вещи. Чтобы гарантированно ничего не писалось, нажмите **⏸ Пауза** (микрофон отключается) или **⏹ Завершить**.
+- The extension opens its own microphone stream alongside the meeting's
+  stream. If access fails or there's no device, it reports the error and
+  keeps transcribing the tab.
+- The microphone feeds only the recording mix. You still hear just the tab
+  through your speakers or headphones.
+- The extension requests echo cancellation, noise suppression, and automatic
+  gain control. Headphones reduce the risk of picking up the other
+  participants twice.
 
-## Работа с текстом в панели
+> **Muting your microphone in the meeting leaves the extension's microphone
+> active.** Unchecking the box also takes effect only on the next capture.
+> Click **Pause** to mute the current recording or **Finish** to release
+> the device.
 
-Стенограмма перерисовывается точечно, поэтому текст можно выделять мышью прямо во время речи и прокручивать назад, не будучи возвращённым вниз.
+## Read and copy text
 
-- **Наведите на реплику** — справа появится кнопка «Копировать»; она копирует только эту фразу.
-- **Двойной клик по реплике** — то же самое, без наведения.
-- **Ctrl+клик** — добавляет реплику к выделению; обычный клик не занят, чтобы не мешать выделению текста мышью. Внизу появится «Копировать выбранное».
-- Прокрутка вверх отключает автопрокрутку; вернуться к живому тексту можно кнопкой «↓ Новые реплики».
-- `A−` и `A+` меняют только размер текста стенограммы; значение сохраняется в профиле браузера.
+The panel updates individual lines in place, so you can select text with
+the mouse while people speak.
 
-## Экспорт стенограммы
+- Hover over a line and click **Copy**, or double-click it to copy the text.
+- Ctrl-click lines to select or deselect them. Click **Copy selected**
+  at the bottom of the panel. A normal click is available for text selection.
+- Scroll up to stop following new text. Click **New lines** to catch up.
+- Use `A−` or `A+` to change only the transcript font. The default is
+  18 px, adjustable from 14 to 28 px in 2 px steps. The browser remembers
+  the setting.
 
-Формат выбирается в списке «Формат»:
+## Export the transcript
 
-| Формат | Что даёт |
+Click **Finish** and wait for confirmation if you need a final copy. An
+export made earlier is marked as interim and lists any tentative text
+separately. The **Format** menu controls **Copy all** and **Save .md**.
+
+| Format | Output |
 |---|---|
-| **Диалог** (по умолчанию) | Сплошной текст абзацами, таймкод при смене говорящего или после паузы. Если говорящий один, метки «Спикер 1» не ставятся. |
-| **С таймкодами** | По одной строке на реплику с интервалом времени. |
-| **Простой текст** | Без Markdown-разметки и экранирования. |
+| **Dialogue** (default) | Paragraphs with a timestamp at the start of each turn or after a gap longer than 20 seconds. Single-speaker sections omit speaker labels. |
+| **Timestamps** | One entry per line with a time range and a speaker number. |
+| **Plain text** | Speech without Markdown styling or escaping. The file still includes session details and timestamps. |
 
-- «Копировать всё» кладёт стенограмму в буфер обмена в выбранном формате.
-- «Сохранить .md» скачивает файл с именем вида `2026-08-16 14-05 Контур.Толк.md` — локальные дата и время плюс заголовок вкладки встречи.
-- Экспорт содержит все реплики сессии, а не только видимые в панели.
+**Copy all** puts the entire session on the clipboard. **Save .md** downloads
+the same content using the local date, time, and tab title, for example
+`2026-08-16 14-05 Kontur.Talk.md`. Both include lines that have scrolled
+out of view or disappeared from the server's five-minute window.
+The source field always lists tab audio, even when you included the microphone.
 
-## Живая запись в файл
+## Write to a file during capture
 
-Кнопка «Писать в файл…» позволяет выбрать `.md` в любой папке — например, рядом с материалами конкретной встречи. Дальше расширение переписывает этот файл по ходу разговора, так что его можно держать открытым в VS Code и наблюдать, как появляется текст.
+Click **Write to file…** and choose a new `.md` file. The browser remembers
+the last folder. Choose a file for each new meeting.
 
-- Папку можно выбирать заново для каждой встречи; браузер запоминает последнюю.
-- Во время записи рядом с файлом ненадолго появляется служебный `.crswap` — так Chrome обеспечивает атомарную замену содержимого.
-- Файл переписывается целиком, а не дополняется: политика распознавания правит уже выданный текст, и дописывание оставляло бы устаревшие фразы.
-- Если браузер не разрешит запись из фонового документа, файл будет обновляться только пока открыта панель — статус под кнопкой прямо об этом скажет.
+The extension rewrites the file in Dialogue format because the recognizer
+can revise earlier words. **Selecting an existing file replaces its contents.**
+You can follow the updates in VS Code. Chrome may briefly create a `.crswap`
+file during each replacement.
 
-## Автосохранение и восстановление
+Check the status under the button. If the offscreen document can't take over
+writing, leave the panel open for updates. If the browser lacks the File
+System Access API or reports a write failure, use **Save .md** instead.
+Click **Disconnect file** to stop writing without stopping the session.
 
-Стенограмма пишется в `chrome.storage.local` раз в 15 секунд. Это переживает перезапуск Chrome и перезагрузку Windows, поэтому обрыв встречи больше не означает её потерю: при следующем открытии панель предложит «Восстановить» или «Удалить».
+## Recover a transcript
 
-Сохранённые стенограммы удаляются автоматически через 7 дней, хранится не больше 10 последних. Долговременный результат по-прежнему создаётся только явным «Сохранить .md» или живой записью в файл.
+During capture, the extension saves changed transcripts to
+`chrome.storage.local` at most once every 15 seconds. These copies survive a
+browser or Windows restart. A crash can still cost you the most recent text.
 
-Полная инструкция по перезапуску Docker Desktop и повседневной работе находится в [документации проекта](../docs/LOCAL-CONFERENCE-TRANSCRIPTION-RU.md).
+Open the panel before starting another capture. If it already shows a
+transcript, you can export it directly. Otherwise, the panel can offer the
+latest unfinished session. Choose **Open here** to read it and save a file,
+or **Delete permanently** to remove that recovery copy.
 
-## Защита данных
+The store keeps up to 10 sessions and prunes entries older than 7 days when
+it reads the session list or writes changes. Use **Save .md** or a linked
+file for long-term storage.
 
-- Адрес сервера ограничен `ws://` на loopback (`127.0.0.1`, `localhost` или `::1`) и путём `/asr`; расширение не примет внешний WebSocket-адрес.
-- Аудиопоток не записывается расширением на диск.
-- Текст встреч хранится в профиле браузера до 7 дней ради восстановления после сбоя. Кнопка «Удалить» в блоке восстановления стирает конкретную запись. Данные не синхронизируются в Chrome Sync.
-- Во время активного захвата на иконке расширения горит значок `REC` — видно с любой вкладки.
-- Не публикуйте порт Docker в локальную сеть. Для данного PoC он должен оставаться `127.0.0.1:8001`.
-- До реальных встреч уведомляйте участников о транскрибировании и соблюдайте внутреннюю политику обработки данных.
+## Privacy
+
+- The extension accepts only `ws://` URLs with the path `/asr` on
+  `127.0.0.1`, `localhost`, or `[::1]`. Keep the Docker port bound to
+  `127.0.0.1:8001` and off the LAN.
+- The extension doesn't save audio to disk or sync recovery copies through
+  Chrome Sync. Your operating system may keep or sync clipboard history.
+- Tell participants about transcription before the meeting and follow your
+  organization's data handling policy. Review the text and speaker labels
+  before sharing it.

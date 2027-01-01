@@ -1,0 +1,377 @@
+//! Ties the recorder, the meetings and the recognition process together.
+
+use crate::capture::{Recorded, Recorder};
+use crate::meetings::{CALLS, KINDS, Meeting, State, Store};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::error::Error;
+use std::io::{BufRead, BufReader, Read};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Condvar, Mutex};
+
+pub type Res<T> = Result<T, Box<dyn Error>>;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Python with onnx-asr for GigaAM or faster-whisper for Whisper models.
+    pub python: PathBuf,
+    /// Python with transformers and PyTorch, for telling speakers apart.
+    pub speakers_python: PathBuf,
+    /// Hugging Face cache that holds the speaker model; empty means the usual one.
+    pub speakers_cache: PathBuf,
+    pub model: String,
+    /// Where the model lies; empty means the Hugging Face cache.
+    pub model_folder: PathBuf,
+    pub language: String,
+    /// Names and terms to expect. Whisper models only.
+    pub vocabulary: String,
+    pub meetings: PathBuf,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            python: "python".into(),
+            speakers_python: "python".into(),
+            speakers_cache: PathBuf::new(),
+            model: "gigaam-v3".into(),
+            model_folder: PathBuf::new(),
+            language: "ru".into(),
+            vocabulary: String::new(),
+            meetings: data_dir().join("meetings"),
+        }
+    }
+}
+
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("LIVE_STT_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Pikov LiveSTT"))
+}
+
+impl Settings {
+    /// Settings from disk, or defaults written there for the user to edit.
+    pub fn load(dir: &Path) -> Res<Self> {
+        let path = dir.join("settings.json");
+        match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()).into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let settings = Self::default();
+                crate::meetings::write_whole(&path, &serde_json::to_vec_pretty(&settings)?)?;
+                Ok(settings)
+            }
+            Err(error) => Err(format!("{}: {error}", path.display()).into()),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Work {
+    recording: Option<(String, Recorder)>,
+    /// Meetings whose files are still being completed: a stop or a copy.
+    held: BTreeSet<String>,
+    /// Length and warnings of recordings, until they are stored.
+    finished: BTreeMap<String, Recorded>,
+    queue: VecDeque<String>,
+    /// Meeting being transcribed, its stage and progress from 0 to 1.
+    current: Option<(String, String, f64)>,
+}
+
+pub struct App {
+    pub store: Store,
+    settings: Settings,
+    engine: PathBuf,
+    work: Mutex<Work>,
+    wake: Condvar,
+}
+
+impl App {
+    pub fn new(settings: Settings, engine: PathBuf) -> Res<Arc<Self>> {
+        let store = Store::open(settings.meetings.clone())?;
+        let queue = store.recover()?.into();
+        let app = Arc::new(Self {
+            store,
+            settings,
+            engine,
+            work: Mutex::new(Work { queue, ..Work::default() }),
+            wake: Condvar::new(),
+        });
+        let worker = app.clone();
+        std::thread::spawn(move || worker.transcribe_queue());
+        Ok(app)
+    }
+
+    pub fn status(&self) -> Res<Value> {
+        let work = self.work.lock().unwrap();
+        let recording = work.recording.as_ref().map(|(id, r)| {
+            json!({
+                "id": id,
+                "seconds": r.seconds(),
+                "system": {"level": r.system.take_level().max(r.calls.take_level()), "problem": r.system.problem().or(r.calls.problem())},
+                "microphone": {"level": r.microphone.take_level(), "problem": r.microphone.problem()},
+            })
+        });
+        let current =
+            work.current.as_ref().map(|(id, stage, progress)| json!({"id": id, "stage": stage, "progress": progress}));
+        let mut meetings = self.store.list()?;
+        for meeting in &mut meetings {
+            let unfinished =
+                matches!(meeting.state, State::Recording | State::Importing | State::Queued | State::Processing);
+            if unfinished && self.refuse_if_busy(&work, &meeting.id).is_ok() {
+                // Nobody works on it: the last change could not be saved.
+                meeting.state = State::Failed;
+                meeting.note = "The result could not be saved. Check the free space and transcribe again.".into();
+            }
+        }
+        Ok(json!({"recording": recording, "transcribing": current, "meetings": meetings}))
+    }
+
+    pub fn start(&self, title: &str, microphone: bool) -> Res<Meeting> {
+        let mut work = self.work.lock().unwrap();
+        if work.recording.is_some() {
+            return Err("a recording is already running".into());
+        }
+        let id = self.store.create(title)?.id;
+        let meeting = self.store.update(&id, |m| {
+            m.state = State::Recording;
+            m.audio = vec!["system.wav".into()];
+            m.audio.extend(microphone.then(|| "microphone.wav".into()));
+        })?;
+        let recorder = Recorder::start(&self.store.dir(&id)?, microphone);
+        work.recording = Some((id, recorder));
+        Ok(meeting)
+    }
+
+    pub fn stop(&self) -> Res<Meeting> {
+        let (id, recorder) = {
+            let mut work = self.work.lock().unwrap();
+            let (id, recorder) = work.recording.take().ok_or("nothing is being recorded")?;
+            work.held.insert(id.clone());
+            (id, recorder)
+        };
+        let result = recorder.finish();
+        let mut work = self.work.lock().unwrap();
+        work.held.remove(&id);
+        work.finished.insert(id.clone(), result);
+        self.enqueue(&mut work, &id)
+    }
+
+    fn enqueue(&self, work: &mut Work, id: &str) -> Res<Meeting> {
+        let meeting = self.settle(work, id, State::Queued)?;
+        work.queue.push_back(id.to_string());
+        self.wake.notify_one();
+        Ok(meeting)
+    }
+
+    /// Store a new state together with the result of the recording, which may
+    /// still be waiting because the disk was full when it ended.
+    fn settle(&self, work: &mut Work, id: &str, state: State) -> Res<Meeting> {
+        let finished = work.finished.get(id).cloned();
+        let meeting = self.store.update(id, |m| {
+            if let Some(recorded) = finished {
+                m.seconds = recorded.seconds;
+                m.warnings.extend(recorded.warnings);
+                m.audio.extend(recorded.calls.then(|| CALLS.into()));
+            }
+            m.state = state;
+            m.note.clear();
+        })?;
+        work.finished.remove(id);
+        Ok(meeting)
+    }
+
+    /// True while closing the program would lose a part of a recording.
+    pub fn is_recording(&self) -> bool {
+        let work = self.work.lock().unwrap();
+        work.recording.is_some() || !work.held.is_empty() || !work.finished.is_empty()
+    }
+
+    pub fn transcribe(&self, id: &str) -> Res<Meeting> {
+        let mut work = self.work.lock().unwrap();
+        self.refuse_if_busy(&work, id)?;
+        if !self.store.load(id)?.has_source {
+            return Err("the audio of this meeting was deleted".into());
+        }
+        self.enqueue(&mut work, id)
+    }
+
+    fn refuse_if_busy(&self, work: &Work, id: &str) -> Res<()> {
+        if work.recording.as_ref().is_some_and(|(busy, _)| busy == id) {
+            return Err("this meeting is still being recorded".into());
+        }
+        if work.held.contains(id) {
+            return Err("the files of this meeting are still being written".into());
+        }
+        if work.queue.iter().any(|queued| queued == id) || work.current.as_ref().is_some_and(|(busy, ..)| busy == id) {
+            return Err("this meeting is being transcribed".into());
+        }
+        Ok(())
+    }
+
+    /// Run a change that must not touch a meeting in use.
+    pub fn when_idle<T>(&self, id: &str, action: impl FnOnce(&Store) -> std::io::Result<T>) -> Res<T> {
+        let mut work = self.work.lock().unwrap();
+        self.refuse_if_busy(&work, id)?;
+        let result = action(&self.store)?;
+        if !self.store.dir(id)?.exists() {
+            work.finished.remove(id);
+        } else if work.finished.contains_key(id) {
+            self.settle(&mut work, id, State::Recorded)?;
+        }
+        Ok(result)
+    }
+
+    pub fn import(&self, name: &str, size: Option<u64>, body: &mut dyn Read) -> Res<Meeting> {
+        let path = Path::new(name);
+        let kind = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !KINDS.contains(&kind.as_str()) {
+            return Err(format!("unsupported file type: {name}").into());
+        }
+        let id = {
+            let mut work = self.work.lock().unwrap();
+            let id = self.store.create(path.file_stem().and_then(|s| s.to_str()).unwrap_or(""))?.id;
+            work.held.insert(id.clone());
+            id
+        };
+        let copied = self.copy(&id, &kind, size, body);
+        let mut work = self.work.lock().unwrap();
+        work.held.remove(&id);
+        match copied {
+            Ok(()) => self.enqueue(&mut work, &id),
+            Err(error) => {
+                // Only the unfinished copy goes; the user still has the file.
+                self.store.delete(&id)?;
+                Err(format!("the file was not copied completely: {error}").into())
+            }
+        }
+    }
+
+    fn copy(&self, id: &str, kind: &str, size: Option<u64>, body: &mut dyn Read) -> Res<()> {
+        let name = format!("import.{kind}");
+        self.store.update(id, |m| (m.state, m.audio) = (State::Importing, vec![name.clone()]))?;
+        let dir = self.store.dir(id)?;
+        let part = dir.join("import.part");
+        let mut file = std::fs::File::create(&part)?;
+        let copied = std::io::copy(body, &mut file)?;
+        if size.is_some_and(|size| size != copied) {
+            return Err(format!("{copied} bytes of {} arrived", size.unwrap_or(0)).into());
+        }
+        file.sync_all()?;
+        drop(file);
+        Ok(std::fs::rename(&part, dir.join(name))?)
+    }
+
+    fn transcribe_queue(&self) {
+        loop {
+            let id = {
+                let mut work = self.work.lock().unwrap();
+                while work.queue.is_empty() {
+                    work = self.wake.wait(work).unwrap();
+                }
+                let id = work.queue.pop_front().unwrap();
+                work.current = Some((id.clone(), "starting".into(), 0.0));
+                id
+            };
+            let result = self.transcribe_one(&id);
+            let mut work = self.work.lock().unwrap();
+            let saved = self.store.update(&id, |m| match &result {
+                Ok(done) => {
+                    m.state = State::Done;
+                    m.note = done["note"].as_str().unwrap_or("").to_string();
+                    m.seconds = done["seconds"].as_f64().unwrap_or(m.seconds);
+                }
+                Err(error) => {
+                    m.state = State::Failed;
+                    m.note = error.to_string();
+                }
+            });
+            if let Err(error) = saved {
+                eprintln!("{id}: {error}");
+            }
+            work.current = None;
+        }
+    }
+
+    /// Returns the engine's report.
+    fn transcribe_one(&self, id: &str) -> Res<Value> {
+        self.store.update(id, |m| m.state = State::Processing)?;
+        self.store.check_tracks(id)?;
+        let mut bytes = [0u8; 8];
+        getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+        let run = u64::from_le_bytes(bytes).to_string();
+        let done = self.run_engine(id, &run)?;
+        self.store.publish(id, &run)?;
+        Ok(done)
+    }
+
+    fn spawn_engine(&self, id: &str, run: &str) -> Res<Child> {
+        let s = &self.settings;
+        let mut command = Command::new(&s.python);
+        command
+            .arg("-X")
+            .arg("utf8")
+            .arg(self.engine.join("transcribe_meeting.py"))
+            .arg(self.store.dir(id)?)
+            .args(self.store.load(id)?.audio.iter().flat_map(|name| ["--audio", name]))
+            .arg("--run")
+            .arg(run)
+            .arg("--model")
+            .arg(&s.model)
+            .arg("--model-folder")
+            .arg(&s.model_folder)
+            .arg("--language")
+            .arg(&s.language)
+            .arg("--vocabulary")
+            .arg(&s.vocabulary)
+            .arg("--speakers-python")
+            .arg(&s.speakers_python)
+            .arg("--speakers-cache")
+            .arg(&s.speakers_cache)
+            // Models are read from disk only: recognition needs no network.
+            .env("HF_HUB_OFFLINE", "1")
+            .env("HF_HUB_DISABLE_TELEMETRY", "1")
+            // Helper programs are looked up from here, never from a folder the
+            // program happened to be started in.
+            .current_dir(&self.engine)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW);
+        command.spawn().map_err(|e| format!("cannot start {}: {e}", s.python.display()).into())
+    }
+
+    /// The engine reports one JSON object per line; the last one is the result.
+    fn run_engine(&self, id: &str, run: &str) -> Res<Value> {
+        let mut child = self.spawn_engine(id, run)?;
+        let mut errors = child.stderr.take().unwrap();
+        let errors = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = errors.read_to_end(&mut bytes);
+            String::from_utf8_lossy(&bytes).into_owned()
+        });
+        let mut done = None;
+        for line in BufReader::new(child.stdout.take().unwrap()).lines() {
+            let Ok(event) = serde_json::from_str::<Value>(&line?) else { continue };
+            if event["done"] == true {
+                done = Some(event);
+            } else if let Some(stage) = event["stage"].as_str() {
+                let progress = event["progress"].as_f64().unwrap_or(0.0);
+                self.work.lock().unwrap().current = Some((id.to_string(), stage.to_string(), progress));
+            }
+        }
+        let status = child.wait()?;
+        let errors = errors.join().unwrap_or_default();
+        match done {
+            Some(done) if status.success() => Ok(done),
+            _ => {
+                let last = errors.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("no message");
+                Err(format!("recognition stopped ({status}): {last}").into())
+            }
+        }
+    }
+}

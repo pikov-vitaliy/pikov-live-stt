@@ -835,8 +835,9 @@ async function initialize() {
         const stored = await chrome.runtime
             .sendMessage({ target: "background", type: "list-saved-transcripts" })
             .catch(() => null);
-        const unfinished = (stored?.sessions || []).find((session) => !session.finalized);
-        if (unfinished && unfinished.snapshot?.lines?.length && !archive.size) {
+        const unfinished = (stored?.sessions || []).find(({ finalized, snapshot }) =>
+            !finalized && (snapshot?.lines?.length || snapshot?.bufferTranscription));
+        if (unfinished && !archive.size) {
             showRecovery(unfinished);
         }
     }

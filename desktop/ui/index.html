@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pikov LiveSTT</title>
+<style>
+:root{--bg:#f4f5f1;--panel:#fff;--ink:#1d2421;--soft:#5d6964;--line:#d9ded8;--accent:#0c6b58;--accent-ink:#fff;--rec:#b3261e;--rec-ink:#fff;--pick:#e3efe9;--s1:#0c6b58;--s2:#8a4b08;--s3:#5b3f9e;--s4:#9b2457;--s5:#1f5f99;--s6:#58641a;color-scheme:light}
+:root[data-theme=dark]{--bg:#131816;--panel:#1b2220;--ink:#e6ebe7;--soft:#9daaa4;--line:#323c38;--accent:#6fd0b6;--accent-ink:#08231c;--rec:#ff8d83;--rec-ink:#35090a;--pick:#24332d;--s1:#6fd0b6;--s2:#f0b36b;--s3:#bda7f5;--s4:#f39bbd;--s5:#8fc1f0;--s6:#c3d070;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;height:100vh;display:grid;grid-template:auto 1fr/320px 1fr;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+button,input{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:7px 13px;cursor:pointer}
+button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+header{grid-column:1/-1;display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--line)}
+#record{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:600;padding:10px 20px}
+#record.on{background:var(--rec);color:var(--rec-ink)}
+#clock{font:600 22px/1 Consolas,monospace;min-width:5.2em}
+.meter{display:grid;gap:3px;font-size:12px;color:var(--soft);width:150px}
+.meter i{display:block;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.meter b{display:block;height:100%;width:0;background:var(--accent);transition:width .15s}
+.meter.bad{color:var(--rec)}
+header .gap{flex:1}.plain{border-color:transparent;background:none}
+label.check{display:flex;gap:6px;align-items:center}
+#title{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px 11px;width:230px}
+nav{overflow:auto;border-right:1px solid var(--line);padding:10px}
+nav button{display:block;width:100%;text-align:left;border-color:transparent;background:none;padding:10px 12px;margin-bottom:2px}
+nav button[aria-current=true]{background:var(--pick)}
+nav strong{display:block;font-weight:600;overflow-wrap:anywhere}nav small,.soft{color:var(--soft);font-size:13px}
+main{overflow:auto;padding:22px 30px 60px}
+main>*{max-width:820px}
+h1{font-size:25px;line-height:1.25;margin:0 0 4px;overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+audio{width:100%;margin:6px 0 12px}
+.note{border-left:3px solid var(--rec);padding:6px 12px;background:var(--panel)}
+.turn{display:grid;grid-template-columns:150px 1fr;gap:4px 18px;padding:10px 0;border-top:1px solid var(--line)}
+.turn p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.who:disabled{opacity:1}.who{border:0;background:none;padding:0;text-align:left;font-weight:600;overflow-wrap:anywhere}
+.at{border:0;background:none;padding:0;color:var(--soft);font:13px Consolas,monospace}
+progress{width:100%;accent-color:var(--accent)}
+.danger{color:var(--rec)}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);max-width:420px;padding:22px}
+dialog::backdrop{background:#0008}dialog input{width:100%;padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);margin-top:10px}
+#ask-text{white-space:pre-wrap;overflow-wrap:anywhere}dialog .row{justify-content:flex-end;margin-bottom:0}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:8px;max-width:90vw}
+@media(max-width:760px){body{grid-template:auto auto 1fr/1fr;height:auto;min-height:100vh}nav{border:0;border-bottom:1px solid var(--line);max-height:34vh}main{padding:18px 16px 60px}.turn{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+<button id="record" type="button"></button>
+<input id="title" maxlength="200">
+<label class="check" id="mic-label"><input id="mic" type="checkbox" checked><span data-t="mic"></span></label>
+<span id="clock" hidden></span>
+<span class="meter" id="m-system" hidden><span></span><i><b></b></i></span>
+<span class="meter" id="m-microphone" hidden><span></span><i><b></b></i></span>
+<span class="gap"></span>
+<button id="import" type="button" data-t="import"></button>
+<input id="file" type="file" accept=".wav,.mp3,.m4a,.ogg,.opus,.flac,.mp4,.webm,.mkv" hidden>
+<button id="lang" class="plain" type="button"></button>
+<button id="theme" class="plain" type="button"></button>
+</header>
+<nav id="list"></nav>
+<main id="main"></main>
+<dialog id="ask"><form method="dialog"><div id="ask-text"></div><input id="ask-input" maxlength="200"><div class="row"><button value="no" data-t="cancel"></button><button value="yes" id="ask-yes"></button></div></form></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+'use strict';
+const T={en:{record:'Record',stop:'Stop',title:'Meeting title',mic:'My microphone',import:'Open a recording',system:'Computer sound',microphone:'Microphone',cancel:'Cancel',
+empty:'No meetings yet. Press Record before a call: computer sound and your microphone are saved on this computer and turned into text when you stop.',pick:'Choose a meeting on the left.',
+importing:'Copying',recording:'Recording',recorded:'Not transcribed',queued:'Waiting',processing:'Transcribing',done:'Ready',failed:'Failed',again:'Transcribe again',make:'Transcribe',rename:'Rename',copy:'Copy text',save:'Save .md',
+delAudio:'Delete the audio',del:'Delete the meeting',askAudio:'Delete the audio of this meeting? The text stays. This cannot be undone.',askAll:'Delete this meeting with its audio and text? This cannot be undone.',
+askName:'Who is this?',me:'Me',speaker:'Speaker',unknown:'Unknown speaker',copied:'Copied',delete:'Delete',ok:'Save',echo:'Repeated from the loudspeakers:',gone:'The audio was deleted.',live:'Sound is being saved. The text appears after you press Stop.',
+'starting':'Starting','preparing':'Preparing the audio','loading the model':'Loading the model','recognising the meeting':'Recognising the meeting','recognising the microphone':'Recognising the microphone','telling speakers apart':'Telling speakers apart',lost:'The program does not answer. Start it again.',theme:'Change theme'},
+ru:{record:'Записать',stop:'Остановить',title:'Название встречи',mic:'Мой микрофон',import:'Открыть запись',system:'Звук компьютера',microphone:'Микрофон',cancel:'Отмена',
+empty:'Встреч пока нет. Нажмите «Записать» перед разговором: звук компьютера и ваш микрофон сохранятся на этом компьютере, а после остановки превратятся в текст.',pick:'Выберите встречу слева.',
+importing:'Копируется',recording:'Идёт запись',recorded:'Без текста',queued:'В очереди',processing:'Распознаётся',done:'Готово',failed:'Не получилось',again:'Распознать заново',make:'Распознать',rename:'Переименовать',copy:'Скопировать текст',save:'Сохранить .md',
+delAudio:'Удалить звук',del:'Удалить встречу',askAudio:'Удалить звук этой встречи? Текст останется. Вернуть звук будет нельзя.',askAll:'Удалить встречу вместе со звуком и текстом? Вернуть её будет нельзя.',
+askName:'Кто это?',me:'Я',speaker:'Говорящий',unknown:'Неизвестный',copied:'Скопировано',delete:'Удалить',ok:'Сохранить',echo:'Повтор из колонок:',gone:'Звук удалён.',live:'Звук сохраняется. Текст появится после остановки.',
+'starting':'Запуск','preparing':'Подготовка звука','loading the model':'Загрузка модели','recognising the meeting':'Распознавание встречи','recognising the microphone':'Распознавание микрофона','telling speakers apart':'Разделение говорящих',lost:'Программа не отвечает. Запустите её снова.',theme:'Сменить тему'}};
+const $=id=>document.getElementById(id),secret=location.hash.slice(1);
+const keep=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch{return null}};
+let lang=keep('lang')==='ru'?'ru':'en',status={meetings:[],recording:null,transcribing:null},open=null,shown='',listed='';
+const t=k=>T[lang][k]??k;
+const hms=s=>{s=Math.floor(s);return [s/3600|0,String((s%3600)/60|0).padStart(2,'0'),String(s%60).padStart(2,'0')].join(':')};
+function el(tag,text,props={}){const e=document.createElement(tag);if(text!=null)e.textContent=text;Object.assign(e,props);return e}
+async function api(path,body,headers={}){
+  const r=await fetch('/api/'+path,body===undefined?{headers:{'X-Secret':secret}}:{method:'POST',headers:{'X-Secret':secret,...headers},body:body instanceof Blob?body:JSON.stringify(body)});
+  const d=await r.json();if(!r.ok)throw new Error(d.error);return d}
+let hide;function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(hide);hide=setTimeout(()=>$('toast').hidden=true,5000)}
+const act=f=>async(...a)=>{try{await f(...a)}catch(e){toast(e.message)}await refresh()};
+function ask(text,yes,value){return new Promise(done=>{$('ask-text').textContent=text;$('ask-yes').textContent=yes;const input=$('ask-input');input.hidden=value===undefined;input.value=value??'';$('ask-yes').className=value===undefined?'danger':'';
+  const d=$('ask');d.returnValue='no';d.onclose=()=>done(d.returnValue==='yes'?(value===undefined?true:input.value.trim()):null);d.showModal();if(value!==undefined)input.select()})}
+$('ask-input').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('ask').close('yes')}});
+function name(names,s){return names[s]||(s==='me'?t('me'):s==='?'?t('unknown'):t('speaker')+' '+s)}
+function stateText(m){const now=status.transcribing;return now&&now.id===m.id?t(now.stage)+' '+Math.round(now.progress*100)+' %':t(m.state)}
+function drawHeader(){const r=status.recording;$('record').textContent=r?'■ '+t('stop'):'● '+t('record');$('record').classList.toggle('on',!!r);
+  $('title').hidden=$('mic-label').hidden=!!r;$('clock').hidden=!r;if(r)$('clock').textContent=hms(r.seconds);
+  for(const k of ['system','microphone']){const m=$('m-'+k),d=r&&r[k],off=k==='microphone'&&!$('mic').checked;m.hidden=!r||off;if(!d)continue;m.classList.toggle('bad',!!d.problem);m.firstChild.textContent=d.problem||t(k);m.title=d.problem||'';m.querySelector('b').style.width=Math.min(100,Math.sqrt(d.level)*100)+'%'}}
+function drawList(){const key=JSON.stringify([lang,open,status.meetings.map(m=>[m.id,m.title,stateText(m),m.seconds])]);if(key===listed)return;listed=key;
+  const focused=document.activeElement?.dataset?.id;$('list').replaceChildren(...status.meetings.map(m=>{const b=el('button',null,{type:'button'});b.dataset.id=m.id;b.setAttribute('aria-current',m.id===open);
+  b.append(el('strong',m.title),el('small',[new Date(m.started).toLocaleString(lang,{dateStyle:'medium',timeStyle:'short'}),m.seconds?hms(m.seconds):'',stateText(m)].filter(Boolean).join(' · ')));b.onclick=()=>{select(m.id);draw()};return b}));
+  if(focused)$('list').querySelector(`[data-id="${focused}"]`)?.focus()}
+// The buttons of the previous meeting must not outlive the choice.
+function select(id){if(open===id)return;open=id;shown='';$('main').replaceChildren()}
+async function drawMain(){const m=status.meetings.find(x=>x.id===open),now=status.transcribing;
+  if(!m){const k=lang+!!status.meetings.length;if(shown!==k){shown=k;$('main').replaceChildren(el('p',t(status.meetings.length?'pick':'empty')))}return}
+  const busy=['processing','queued','importing'].includes(m.state),key=JSON.stringify([lang,m]);
+  if(shown!==key){const {transcript,problem}=await api('meeting/'+m.id);if(open!==m.id)return;const names=transcript?.names||{};const box=[el('h1',m.title),el('div',new Date(m.started).toLocaleString(lang,{dateStyle:'long',timeStyle:'short'})+(m.seconds?' · '+hms(m.seconds):''),{className:'soft'})];
+    for(const w of m.warnings||[])box.push(el('p',w,{className:'note'}));
+    if(problem)box.push(el('p',problem,{className:'note'}));
+    if(m.note)box.push(el('p',m.note,{className:'note'}));
+    if(m.state==='recording')box.push(el('p',t('live')));
+    if(busy)box.push(el('p','',{id:'stage'}),el('progress',null,{id:'bar',max:1}));
+    const row=el('div',null,{className:'row'}),add=(k,f,c='')=>{const b=el('button',t(k),{type:'button',className:c,onclick:act(f)});row.append(b)};
+    if(transcript){add('copy',async()=>{await navigator.clipboard.writeText((await api('markdown/'+m.id)).text);toast(t('copied'))});
+      add('save',async()=>{const a=el('a',null,{href:URL.createObjectURL(new Blob([(await api('markdown/'+m.id)).text],{type:'text/markdown'})),download:m.title.replace(/[\\/:*?"<>|]/g,'-')+'.md'});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e4)})}
+    if(!busy&&m.state!=='recording'){if(m.has_source)add(m.has_text?'again':'make',()=>api('transcribe',{id:m.id}));
+      add('rename',async()=>{const v=await ask(t('title'),t('ok'),m.title);if(v)await api('rename',{id:m.id,title:v})});
+      if(m.has_audio)add('delAudio',async()=>{if(await ask(m.title+'\n\n'+t('askAudio'),t('delete')))await api('delete-audio',{id:m.id})},'danger');
+      add('del',async()=>{if(await ask(m.title+'\n\n'+t('askAll'),t('delete'))){await api('delete',{id:m.id});select(null)}},'danger')}
+    box.push(row);let audio;
+    if(m.has_source&&transcript){audio=el('audio',null,{controls:true,preload:'metadata',src:`/api/listen/${m.id}?secret=${secret}`});box.push(audio)}else if(transcript&&!m.has_audio)box.push(el('p',t('gone'),{className:'soft'}));
+    const lines=(turns,into)=>{for(const turn of turns){const line=el('div',null,{className:'turn'}),side=el('div'),n=Number(turn.speaker);
+      const who=el('button',name(names,turn.speaker),{type:'button',className:'who',title:t('askName'),disabled:busy,onclick:act(async()=>{const v=await ask(t('askName'),t('ok'),names[turn.speaker]||'');if(v!==null){await api('speaker',{id:m.id,run:transcript.run,speaker:turn.speaker,name:v});shown=''}})});
+      who.style.color=turn.speaker==='me'?'var(--ink)':`var(--s${((n||1)-1)%6+1})`;const at=el('button',hms(turn.start),{type:'button',className:'at',disabled:!audio,onclick:()=>{audio.currentTime=turn.start;audio.play()}});
+      side.append(who,el('br'),at);line.append(side,el('p',turn.text));into(line)}};lines(transcript?.turns||[],line=>box.push(line));
+    if(transcript?.echo?.length){const more=el('details');more.append(el('summary',t('echo')+' '+transcript.echo.length));lines(transcript.echo,line=>more.append(line));box.push(more)}
+    const top=$('main').scrollTop;$('main').replaceChildren(...box);if($('main').dataset.id===m.id)$('main').scrollTop=top;else $('main').scrollTop=0;$('main').dataset.id=m.id;shown=key}
+  if(busy&&$('stage')){const mine=now&&now.id===m.id;$('stage').textContent=mine?t(now.stage):t(m.state);if(mine)$('bar').value=now.progress;else $('bar').removeAttribute('value')}}
+function draw(){drawHeader();drawList();return drawMain()}
+let busyRefresh=false;async function refresh(){if(busyRefresh)return;busyRefresh=true;try{status=await api('status');await draw()}catch(e){toast(e instanceof TypeError?t('lost'):e.message)}finally{busyRefresh=false}}
+function words(){document.documentElement.lang=lang;document.querySelectorAll('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));$('title').placeholder=t('title');$('title').setAttribute('aria-label',t('title'));$('ask-input').setAttribute('aria-label',t('title'));$('lang').textContent=lang==='en'?'Русский':'English';$('theme').setAttribute('aria-label',t('theme'))}
+function theme(v){document.documentElement.dataset.theme=v;$('theme').textContent=v==='dark'?'☀':'☾'}
+function autoTheme(){const h=new Date().getHours();let s=null;try{s=JSON.parse(keep('theme'))}catch{}return s&&s.until>Date.now()?s.value:h>=20||h<7?'dark':'light'}
+$('theme').onclick=()=>{const v=document.documentElement.dataset.theme==='dark'?'light':'dark',d=new Date(),h=d.getHours();d.setHours(h<7?7:h<20?20:31,0,0,0);keep('theme',JSON.stringify({value:v,until:+d}));theme(v)};
+$('lang').onclick=()=>{lang=lang==='en'?'ru':'en';keep('lang',lang);words();draw()};
+$('record').onclick=act(async()=>{$('record').disabled=true;try{if(status.recording)select((await api('stop',{})).id);else{select((await api('start',{title:$('title').value,microphone:$('mic').checked})).id);$('title').value=''}}finally{$('record').disabled=false}});
+$('import').onclick=()=>$('file').click();
+$('file').onchange=act(async()=>{const f=$('file').files[0];$('file').value='';if(f)select((await api('import',f,{'X-Name':encodeURIComponent(f.name)})).id)});
+theme(autoTheme());words();refresh();setInterval(refresh,400);
+</script>
+</body>
+</html>

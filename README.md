@@ -12,9 +12,9 @@ microphone, and save the complete transcript as Markdown. Chrome and Brave were
 live-tested; Edge uses the same required APIs but still needs a separate live
 acceptance test.
 
-> **По-русски:** локальная онлайн-транскрипция аудио вкладок Chromium с
-> экспортом полной стенограммы в Markdown. Основная инструкция находится в
-> [`docs/LOCAL-CONFERENCE-TRANSCRIPTION-RU.md`](docs/LOCAL-CONFERENCE-TRANSCRIPTION-RU.md).
+> See [Transcribe a browser tab on Windows](docs/browser-transcription.md) for
+> instructions on capturing live audio and exporting the full transcript as
+> Markdown.
 
 > [!IMPORTANT]
 > This repository was modified in 2026 by Vitaly Pikov for Pikov LiveSTT and is
@@ -23,6 +23,15 @@ acceptance test.
 > endorsed by OpenAI or the upstream WhisperLiveKit project. The Python package,
 > CLI, and server API retain their upstream `whisperlivekit` / `wlk` names for
 > compatibility.
+
+## Two ways to transcribe
+
+| | Windows program [`desktop`](desktop/README.md) | Browser extension [`chrome-extension`](chrome-extension) |
+|---|---|---|
+| Hears | everything the computer plays, desktop call clients included, and the microphone | one browser tab and, if allowed, the microphone |
+| Text | after the meeting, with speakers told apart | live |
+| Needs | no server and no graphics card for Russian | the Docker server below and an NVIDIA card |
+| Audio | kept until you delete it | not kept |
 
 ## What this fork adds
 
@@ -53,9 +62,9 @@ Inference is local; the Docker model cache is not stored in Git.
 
 Operational and design documentation:
 
-- [restart and usage runbook](docs/LOCAL-CONFERENCE-TRANSCRIPTION-RU.md);
-- [current architecture and decisions](docs/LOCAL-CONFERENCE-STATE-RU.md);
-- [changes from upstream](docs/LOCAL-CONFERENCE-TRANSCRIPTION-CHANGES-RU.md);
+- [restart and usage runbook](docs/browser-transcription.md);
+- [current architecture and decisions](docs/browser-architecture.md);
+- [changes from upstream](docs/changes-from-upstream.md);
 - [third-party provenance and modification record](MODIFICATIONS.md);
 - [publication-candidate dependency audit and VEX decisions](docs/SECURITY-AUDIT-2026-08-16.md);
 - [source SBOM and its scope limitations](sbom/README.md).

@@ -30,6 +30,33 @@ jobs:
       - name: Run extension regression suite
         run: node --test chrome-extension/test/*.test.mjs
 
+  desktop:
+    name: Windows recorder
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check formatting, lints and tests
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          if ($LASTEXITCODE) { exit 1 }
+          cargo fmt --check
+          if ($LASTEXITCODE) { exit 1 }
+          cargo clippy --locked --all-targets -- -D warnings
+          if ($LASTEXITCODE) { exit 1 }
+          cargo test --locked
+
+      - name: Test the merging of both sides
+        run: |
+          python -m pip install --quiet numpy
+          if ($LASTEXITCODE) { exit 1 }
+          python -m unittest discover -s engine -p "test_*.py"
+
   lint:
     name: Lint and lockfile
     runs-on: ubuntu-latest
