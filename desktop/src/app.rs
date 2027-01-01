@@ -249,7 +249,7 @@ impl App {
         {
             let mut live = self.live.lock().unwrap();
             // A draft is shown until the transcript is ready.
-            live.drafts.retain(|draft| self.store.load(&draft.id).is_ok_and(|meeting| !meeting.has_text));
+            live.drafts.retain(|draft| !self.store.load(&draft.id).is_ok_and(|meeting| meeting.has_text));
             live.drafts.push(Draft { id: id.into(), on: self.settings.live, ..Draft::default() });
             live.version += 1;
         }
@@ -283,14 +283,21 @@ impl App {
     fn follow_live(&self, id: &str) -> Res<()> {
         let mut command = self.engine("live.py", id)?;
         self.add_models(&mut command).stdin(Stdio::piped());
-        let mut child = {
+        let wanted = |input: Option<ChildStdin>| {
             let mut live = self.live.lock().unwrap();
-            // The recording may have been stopped in the meantime.
-            let Some(draft) = live.of(id).filter(|draft| draft.on) else { return Ok(()) };
-            let mut child = command.spawn()?;
-            draft.engine = child.stdin.take();
-            child
+            let draft = live.of(id).filter(|draft| draft.on);
+            draft.map(|draft| draft.engine = input).is_some()
         };
+        if !wanted(None) {
+            return Ok(());
+        }
+        let mut child = command.spawn()?;
+        // The recording may have been stopped in the meantime.
+        if !wanted(child.stdin.take()) {
+            child.kill()?;
+            child.wait()?;
+            return Ok(());
+        }
         let errors = collect(child.stderr.take().unwrap());
         for line in BufReader::new(child.stdout.take().unwrap()).lines() {
             let Ok(event) = serde_json::from_str::<Value>(&line?) else { continue };

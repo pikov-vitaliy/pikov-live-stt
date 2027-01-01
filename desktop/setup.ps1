@@ -6,7 +6,8 @@ Checks what the Windows program needs, and with -Download installs what is missi
 Without -Download nothing is changed: the script says what is there, what is
 missing and how much would be downloaded. With -Download it creates two Python
 environments and fetches two models into -Folder, then writes their places to
-settings.json. Settings that already work are left as they are.
+settings.json. If Python or ffmpeg is missing, winget installs it for you.
+Settings that already work are left as they are.
 
 .EXAMPLE
 .\setup.ps1
@@ -82,6 +83,16 @@ function Find-Python {
     }
 }
 
+# Installs a program with the package manager of Windows and makes it visible here.
+function Install-Package([string] $Id) {
+    $code = if (Get-Command winget -ErrorAction Ignore) {
+        Invoke-Program 'winget' @('install', '--id', $Id, '--exact', '--source', 'winget', '--disable-interactivity') -Show
+    } else { 'winget was not found' }
+    # This window was opened before the installation and knows only the old PATH.
+    $env:PATH = (@($env:PATH) + @('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('PATH', $_) })) -join ';'
+    $code
+}
+
 # A new environment, or the one from an earlier start with the missing packages added.
 function Install-Environment([string] $Path, [object[]] $Steps) {
     $python = Join-Path $Path 'Scripts\python.exe'
@@ -92,6 +103,11 @@ function Install-Environment([string] $Path, [object[]] $Steps) {
             throw "$Path holds other files. Choose another place with -Folder."
         }
         $base = @(Find-Python)
+        if (-not $base) {
+            Write-Host '    Python 3.13'
+            $null = Install-Package 'Python.Python.3.13'
+            $base = @(Find-Python)
+        }
         if (-not $base) { throw 'Python 3.11 to 3.14 was not found. Install it from https://www.python.org/downloads/windows/ and start this script again.' }
         $arguments = @($base | Select-Object -Skip 1) + @('-m', 'venv', '--clear', $Path)
         if ((Invoke-Program $base[0] $arguments -Show) -ne 0) { throw "The environment $Path could not be created." }
@@ -162,7 +178,10 @@ function Resolve-Part([string] $Name, [scriptblock] $Test, [string] $Need, [scri
 $nvidia = [bool](Get-Command nvidia-smi -ErrorAction Ignore)
 if ($Download) { New-Item -ItemType Directory -Force $Folder, $Home_ | Out-Null }
 
-Resolve-Part 'ffmpeg' { if (-not (Get-Command ffmpeg -ErrorAction Ignore)) { 'ffmpeg was not found in PATH' } } 'run: winget install Gyan.FFmpeg, then open a new window'
+Resolve-Part 'ffmpeg' { if (-not (Get-Command ffmpeg -ErrorAction Ignore)) { 'ffmpeg was not found in PATH' } } 'about 100 MB, with winget' {
+    $code = Install-Package 'Gyan.FFmpeg'
+    if (-not (Get-Command ffmpeg -ErrorAction Ignore)) { throw "ffmpeg was not installed ($code). Run: winget install Gyan.FFmpeg, open a new window and start again." }
+}
 
 $model = Get-Setting 'model' 'gigaam-v3'
 $modelFolder = { @(Get-Setting 'model_folder' '') | Where-Object { $_ } }

@@ -29,6 +29,8 @@ PAUSE = 0.7
 """After a pause this long the words before it will not change any more."""
 WINDOW = 18 * RATE
 """Without a pause the words are settled after this much speech."""
+MOST = 30 * RATE
+"""Never more than this at once, however far the text is behind."""
 WAIT = 2 * RATE
 """A track this far behind the other one is taken for silent."""
 QUIET = 50
@@ -90,7 +92,7 @@ class Side:
             track.read(now)
         ends = [track.end for track in self.tracks if track.begun]
         # A track may begin late or stop growing, and must not hold up the other one.
-        count = max(min(ends), max(ends) - WAIT) - now if ends else 0
+        count = min(max(min(ends), max(ends) - WAIT) - now, MOST - len(self.sound)) if ends else 0
         new = mix([track.take(count) for track in self.tracks]) if count else np.zeros(0, dtype=np.int16)
         self.sound = np.concatenate([self.sound, new])
         self.fresh += count
@@ -214,7 +216,7 @@ class Conversation:
 
     def __init__(self):
         self.shown, self.soon = [], {}
-        self.voices = ""
+        self.voices, self.until = "", 0
         self.done = []
         """Turns that are finished. Their words are no longer kept."""
         self.numbers, self.named, self.room = {}, [], None
@@ -224,6 +226,7 @@ class Conversation:
         fixed = len(self.named)
         rest = words[fixed:]
         segments, until = voices.known(stream, rest[0]["start"] if rest else 0)
+        self.until = until
         found = merge.assign_speakers(rest, segments)
         for number, word in enumerate(found):
             if word["speaker"] is not None:
@@ -234,19 +237,28 @@ class Conversation:
                 self.named.append(word)
         return self.named + found[len(self.named) - fixed :]
 
-    def finish(self, turns, them, me):
-        """Put old turns aside together with their words. Returns the other turns."""
+    def finish(self, turns, them, me, until):
+        """Put old turns aside together with their words. Returns the other turns.
+
+        `until` is the time up to which the speakers are known.
+        """
         newest = max((turn["end"] for turn in turns), default=0)
         # In a pause, so that an echo is not parted from what it repeats. If there is
         # none for long, at any place where nobody is cut off.
         pause = merge.SAME_MOMENT if turns and newest - turns[0]["start"] < OLD * 4 else 0
-        ended, cut = 0.0, 0
+        # All words, also the echo: half of an echo would look like speech.
+        words = sorted((word["start"], word["end"]) for side in (them, me) for word in side.words)
+        ended, cut, seen = 0.0, 0, 0
         for number, turn in enumerate(turns):
-            if turn["start"] > newest - OLD:
+            if turn["start"] > min(newest - OLD, until - KEEP):
                 break
-            if turn["start"] - ended >= pause:
+            while seen < len(words) and words[seen][0] < turn["start"]:
+                ended = max(ended, words[seen][1])
+                seen += 1
+            # Only where nobody was speaking, so that no turn is cut in two.
+            # Of turns that begin together, the first: their words are told apart by time.
+            if turn["start"] - ended >= pause and turn["start"] > turns[number - 1]["start"]:
                 cut = number
-            ended = max(ended, turn["end"])
         if not cut:
             return turns
         border = turns[cut]["start"]
@@ -272,7 +284,7 @@ class Conversation:
             turns = merge.conversation(
                 self.speakers(them.words, voices, "them"), [{**word, "speaker": "me"} for word in mine]
             )
-        rest = self.finish(turns, them, me)
+        rest = self.finish(turns, them, me, self.until)
         turns = self.done + rest
         later, _ = merge.drop_echo(me.soon, them.words[-60:] + them.soon) if me.soon else ([], [])
         soon = {
@@ -292,6 +304,9 @@ def wait_for_end(ended):
     while os.read(0, 1024):
         pass
     ended.set()
+    # A model that hangs must not stay in the memory after the recording.
+    time.sleep(5)
+    os._exit(0)
 
 
 def main():

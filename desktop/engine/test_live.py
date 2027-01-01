@@ -109,18 +109,19 @@ class LiveTest(unittest.TestCase):
 
     def test_silence_is_forgotten_and_the_time_goes_on(self):
         side = live.Side(self.path)
-        self.grow(np.zeros(60 * RATE + live.LATE))
+        self.grow(np.zeros(25 * RATE + live.LATE))
         side.listen()
         self.assertFalse(side.recognise(lambda *_: self.fail("there is nothing to recognise")))
-        self.assertEqual((side.start, len(side.sound)), (60 * RATE - RATE // 2, RATE // 2))
+        self.assertEqual((side.start, len(side.sound)), (25 * RATE - RATE // 2, RATE // 2))
 
     def test_the_program_and_the_call_are_one_side(self):
         calls = Path(self.folder.name) / "calls.wav"
         side, late = live.Side(self.path, calls), live.LATE
-        self.grow(np.full(61 * RATE + late, 100))
-        self.assertEqual(len(side.listen()), 61 * RATE)
-        # A call begins a minute later: silence up to now, then its sound.
-        self.grow(np.concatenate([np.zeros(61 * RATE), np.full(RATE + late, 200)]), calls)
+        self.grow(np.full(25 * RATE + late, 100))
+        self.assertEqual(len(side.listen()), 25 * RATE)
+        side.drop(25 * RATE)
+        # A call begins later: silence up to now, then its sound.
+        self.grow(np.concatenate([np.zeros(25 * RATE), np.full(RATE + late, 200)]), calls)
         self.grow(np.full(RATE, 100))
         self.assertEqual(levels(side.listen()), [[300, RATE]])
         # The device of the calls goes away. The other one is waited for, but not for long.
@@ -132,6 +133,18 @@ class LiveTest(unittest.TestCase):
         self.grow(np.concatenate([np.zeros(5 * RATE), np.full(RATE, 200)]), calls)
         self.grow(np.full(RATE, 100))
         self.assertEqual(levels(side.listen()), [[100, live.WAIT + late], [300, RATE - late]])
+
+    def test_a_long_delay_is_caught_up_in_pieces(self):
+        side = live.Side(self.path)
+        self.grow(np.arange(200 * RATE + live.LATE) % 1000)
+        heard = []
+        for _ in range(30):
+            side.listen()
+            heard.append(len(side.sound))
+            side.drop(len(side.sound) // 2)
+        self.assertLessEqual(max(heard), live.MOST)
+        self.assertEqual(side.start + len(side.sound), 200 * RATE)
+        self.assertEqual(side.sound[0], side.start % 1000)
 
     def test_why_the_speakers_are_not_told_apart_is_said(self):
         self.assertTrue(live.Voices("no-such-python", "").problem)
@@ -202,6 +215,36 @@ class LiveTest(unittest.TestCase):
         self.assertLess(time.perf_counter() - begun, 0.2)
         self.assertEqual((turns, len(shown.shown)), (750, 751))
         self.assertLess(len(them.words) + len(me.words), 300)
+
+    def test_a_long_monologue_does_not_slow_it_down(self):
+        them, me, shown = live.Side(), live.Side(), live.Conversation()
+        them.words, them.spoke = [word(f"w{n % 900}", n * 0.5, n * 0.5 + 0.4) for n in range(15000)], True
+        with redirect_stdout(io.StringIO()):
+            shown.update(them, me, Nobody())
+            begun = time.perf_counter()
+            shown.update(them, me, Nobody())
+        self.assertLess(time.perf_counter() - begun, 0.5)
+
+    def test_an_echo_is_not_cut_in_two(self):
+        # One microphone phrase repeats what two people said, and a turn of the second one begins inside it.
+        them = [word("one", 100, 100.2), word("two", 101, 101.2), word("three", 101.3, 101.5), word("four", 101.6, 101.8)]
+        echo = [word("one", 100.3, 100.6), word("two", 101.1, 101.25), word("three", 101.4, 101.55), word("four", 101.7, 101.9)]
+        later = [word("later", 300 + n, 300.5 + n) for n in range(60)]
+        both, mine, shown = live.Side(), live.Side(), live.Conversation()
+        both.words, mine.words, both.spoke = them + later, echo, True
+        with redirect_stdout(io.StringIO()):
+            for _ in range(3):
+                shown.update(both, mine, Known([(100, 100.2, 0), (101, 101.8, 1), (300, 360, 0)], 400))
+        self.assertNotIn("me", [turn["speaker"] for turn in shown.shown])
+
+    def test_a_speaker_that_is_not_known_yet_is_not_finished(self):
+        both, mine, shown = live.Side(), live.Side(), live.Conversation()
+        both.words, both.spoke = [word(str(n), n * 3, n * 3 + 1) for n in range(100)], True
+        with redirect_stdout(io.StringIO()):
+            shown.update(both, mine, Known([], 30))
+            self.assertLess(len(shown.done), 11)
+            shown.update(both, mine, Known([(0, 300, 5)], 300))
+        self.assertEqual(shown.shown[-1]["speaker"], "1")
 
     def test_finishing_old_turns_changes_nothing(self):
         words = [word(f"w{n}", at, at + 0.4) for n in range(1000) for at in [n * 0.5 + sum(k % 4 for k in range(n // 9))]]

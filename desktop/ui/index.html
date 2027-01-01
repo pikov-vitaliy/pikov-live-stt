@@ -58,7 +58,7 @@ nav .place{display:block;font-size:13px;color:var(--soft);padding:4px 12px 4px 3
 #minutes h2{font-size:17px;margin:22px 0 6px}#minutes p{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}#minutes ol{margin:0;padding-left:24px}#minutes li{margin:4px 0;overflow-wrap:anywhere}#minutes .at{margin-left:8px}
 #minutes .wide{overflow-x:auto}#minutes table{border-collapse:collapse;width:100%}#minutes th{text-align:left;color:var(--soft);font-size:13px;font-weight:600}#minutes th,#minutes td{border-bottom:1px solid var(--line);padding:7px 12px 7px 0;vertical-align:top;overflow-wrap:anywhere}#minutes td+td{overflow-wrap:break-word}
 #form{max-width:900px!important;width:94vw;max-height:92vh;overflow:auto}#form h2{font-size:16px;margin:18px 0 0}#form .line{display:flex;gap:8px;align-items:start}#form .line>*{margin-top:8px}#form .line .name{flex:0 0 170px}#form .line button{flex:none}#form .bar{position:sticky;bottom:-22px;background:var(--panel);margin:14px 0 -22px;padding:12px 0 22px;display:flex;justify-content:flex-end;gap:8px}@media(max-width:640px){#form .line{flex-wrap:wrap}#form .line .name{flex:1 1 40%}}
-#live .turn p.soon{color:var(--soft);font-style:italic}#live .listening{color:var(--soft);font-style:italic;text-align:center;padding:24px 0}#live .bar{position:sticky;top:-22px;background:var(--bg);z-index:1;padding:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#live .turn p.soon{color:var(--soft);font-style:italic}#live .listening{color:var(--soft);font-style:italic;text-align:center;padding:24px 0}#live>:first-child{position:sticky;top:-22px;background:var(--bg);z-index:1}#live .bar{background:var(--bg);z-index:1;padding:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -199,16 +199,17 @@ async function closing(){if($('form').open)return toast(t('formOpen'));await flu
 function select(id){if(open===id)return;if(timer)flush();open=id;shown='';jump=null;$('card').replaceChildren();$('text').replaceChildren();$('minutes').replaceChildren();$('notes-box').hidden=$('live').hidden=$('minutes').hidden=$('tabs').hidden=true}
 const copied=async text=>{await navigator.clipboard.writeText(text);toast(t('copied'))};
 // The text of the recording in progress. Lines that did not change stay as they are, so a selection survives.
-let live={version:-1,turns:[]},liveLines=[],liveKey='';
+let live={version:-1,turns:[]},liveLines=[],liveKey='',liveList='';
 async function drawLive(m){const box=$('live'),want=!!m&&!m.has_text;
   if(want&&(live.id!==m.id||live.version<status.live)){const fresh=await api('live/'+m.id);if(open!==m.id)return;live=fresh}
   const on=want&&(status.recording?.id===m.id||live.turns.length>0);
-  box.hidden=!on||tab!=='text';if(!on){if(liveLines.length||liveKey){liveLines=[];liveKey='';box.replaceChildren()}return}
+  box.hidden=!on||tab!=='text';if(!on){if(liveKey){liveLines=[];liveKey=liveList='';box.replaceChildren()}return}
   const now=status.recording?.id===m.id,busy=inWork(m),key=JSON.stringify([lang,live.id,now,busy,live.on,live.problem,live.voices]),scrolls=()=>$('main').scrollHeight>$('main').clientHeight?$('main'):document.scrollingElement,at=scrolls(),low=at.scrollHeight-at.scrollTop-at.clientHeight<80;
   const sides=()=>['them','me'].filter(k=>live.soon?.[k]),who=s=>s==='?'?t('them'):name({},s),plainLine=x=>who(x.speaker)+' ('+hms(x.start)+'): '+x.text;
-  if(liveKey!==key){liveKey=key;liveLines=[];const bar=el('div',null,{className:'bar'});bar.append(el('button',t('copyAll'),{type:'button',onclick:act(()=>{const all=[...live.turns.map(plainLine),...sides().map(k=>t(k)+': '+live.soon[k])];return all.length?copied(all.join('\n')):null})}),el('span',t(now?'liveNote':busy?'liveDraft':'liveOnly'),{className:'soft'}));
-    const why=live.problem?t('noLive')+' '+live.problem+(now?' '+t('recordingOn'):''):now&&!live.on?t('recordingOn'):'';bar.hidden=!!why&&!live.turns.length;box.replaceChildren(bar,...[why,now&&live.voices&&!live.problem?t('noVoices')+' '+live.voices:''].filter(Boolean).map(x=>el('p',x,{className:'note'})),el('div'),el('div'))}
-  const list=box.children[box.children.length-2],soon=box.lastChild,make=x=>{const line=el('div',null,{className:'turn'}),side=el('div'),body=el('div'),tools=el('div',null,{className:'tools'}),label=el('strong',who(x.speaker));label.style.color=x.speaker==='me'||x.speaker==='?'?'var(--ink)':`var(--s${(Number(x.speaker)-1)%6+1})`;
+  if(liveList!==lang+live.id){liveList=lang+live.id;liveLines=[];box.replaceChildren(el('div'),el('div'),el('div'))}
+  if(liveKey!==key){liveKey=key;const bar=el('div',null,{className:'bar'});bar.append(el('button',t('copyAll'),{type:'button',onclick:act(()=>{const all=[...live.turns.map(plainLine),...sides().map(k=>t(k)+': '+live.soon[k])];return all.length?copied(all.join('\n')):null})}),el('span',t(now?'liveNote':busy?'liveDraft':'liveOnly'),{className:'soft'}));
+    const why=live.problem?t('noLive')+' '+live.problem+(now?' '+t('recordingOn'):''):now&&!live.on?t('recordingOn'):'';bar.hidden=!!why&&!live.turns.length;box.firstChild.replaceChildren(bar,...[why,now&&live.voices&&!live.problem?t('noVoices')+' '+live.voices:''].filter(Boolean).map(x=>el('p',x,{className:'note'})))}
+  const list=box.children[1],soon=box.lastChild,make=x=>{const line=el('div',null,{className:'turn'}),side=el('div'),body=el('div'),tools=el('div',null,{className:'tools'}),label=el('strong',who(x.speaker));label.style.color=x.speaker==='me'||x.speaker==='?'?'var(--ink)':`var(--s${(Number(x.speaker)-1)%6+1})`;
     side.append(label,el('br'),el('span',hms(x.start),{className:'at'}));tools.append(el('button',t('copyTurn'),{type:'button',onclick:act(()=>copied(x.text))}));body.append(el('p',x.text),tools);line.append(side,body);return line};
   live.turns.forEach((x,i)=>{const k=JSON.stringify(x),had=liveLines[i];if(had?.key===k)return;
     // A turn that only got longer keeps its line.

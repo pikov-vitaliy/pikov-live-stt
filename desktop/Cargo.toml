@@ -1,6 +1,6 @@
 [package]
 name = "pikov-live-stt"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "Record system audio and the microphone on Windows and transcribe meetings locally, with speakers."
@@ -17,6 +17,9 @@ wasapi = "0.29"
 windows-core = "0.101"
 wry = "0.58"
 zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
 
 [profile.release]
 strip = true

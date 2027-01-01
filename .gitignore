@@ -140,3 +140,8 @@ chrome-extension/web/
 # Метаданные инструментов разработки, не часть проекта.
 .serena/
 .codegraph/
+
+# Made by npm/prepack.js.
+npm/app/
+npm/LICENSE
+npm/*.tgz

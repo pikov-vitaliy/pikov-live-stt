@@ -68,6 +68,12 @@ jobs:
           if ((Test-Path $env:LIVE_STT_HOME) -or (Test-Path (Join-Path $env:RUNNER_TEMP 'data'))) { throw 'the check wrote to the disk' }
           exit 0
 
+      - name: Install, update and remove the npm package
+        run: |
+          cargo build --locked --release
+          if ($LASTEXITCODE) { exit 1 }
+          node --test ../npm/install.test.js
+
   lint:
     name: Lint and lockfile
     runs-on: ubuntu-latest
