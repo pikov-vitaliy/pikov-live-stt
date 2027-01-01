@@ -5,7 +5,7 @@ import { CaptureMeetings } from "../capture-meetings.js";
 import { CaptureSession } from "../capture-session.js";
 import { clock, FakeProgram, fakeBrowser, settle, turn } from "./fake-program.mjs";
 
-const request = (tab) => ({ streamId: `tab-${tab}`, address: "a", sourceTabId: tab, title: `Tab ${tab}`, sessionId: `s${tab}` });
+const request = (tab) => ({ streamId: `tab-${tab}`, address: "http://127.0.0.1:47610", sourceTabId: tab, title: `Tab ${tab}`, sessionId: `s${tab}` });
 
 /** Real sessions over a fake browser and a fake program. */
 function setup({ saved = () => true, openTab = async () => {}, answer = async () => {} } = {}) {

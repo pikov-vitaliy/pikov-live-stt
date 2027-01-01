@@ -41,17 +41,20 @@ export async function createSoundInput(tabStream, onSound) {
                 onSound(data);
             }
         };
+        const ask = (on) => {
+            asked += 1;
+            const number = asked;
+            return new Promise((resolve) => {
+                waiting.set(number, resolve);
+                pieces.port.postMessage({ on, number });
+                setTimeout(() => resolve(false), ANSWER_TIMEOUT_MS);
+            });
+        };
         return {
             /** Start or stop. Resolves after the last piece has been handed over; false if it was not. */
-            run(on) {
-                asked += 1;
-                const number = asked;
-                return new Promise((resolve) => {
-                    waiting.set(number, resolve);
-                    pieces.port.postMessage({ on, number });
-                    setTimeout(() => resolve(false), ANSWER_TIMEOUT_MS);
-                });
-            },
+            run: (on) => ask(on),
+            /** Hand over what there is so far and go on as before. */
+            flush: () => ask(),
             setMicrophone(stream) {
                 microphone?.disconnect();
                 microphone = stream ? heard.createMediaStreamSource(stream) : null;

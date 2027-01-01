@@ -18,7 +18,8 @@ export class FakeProgram {
     return this.answer(["start", request]);
   }
 
-  async sound(pieces) {
+  async sound(pieces, age) {
+    this.age = age;
     const answer = this.answer(["sound", pieces[0].from, pieces.reduce((sum, { tab }) => sum + tab.length, 0), Boolean(pieces[0].microphone)]);
     return answer;
   }
@@ -101,6 +102,11 @@ export function fakeBrowser() {
         if (this.rest) this.play(this.rest);
         this.rest = 0;
         this.on = on;
+        return this.complete;
+      },
+      async flush() {
+        if (this.rest) this.play(this.rest);
+        this.rest = 0;
         return this.complete;
       },
       setMicrophone(stream) { this.microphone = stream; },

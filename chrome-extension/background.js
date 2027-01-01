@@ -262,7 +262,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         // prompt cannot: that context has no UI. A one-off extension page in a
         // real tab is the supported way to obtain the grant, after which the
         // offscreen document inherits it.
-        void chrome.tabs.create({ url: chrome.runtime.getURL("requestPermissions.html") })
+        void chrome.tabs.create({ url: `${chrome.runtime.getURL("requestPermissions.html")}?for=${encodeURIComponent(message.sessionId || "")}` })
             .then(() => sendResponse({ ok: true }))
             .catch((error) => sendResponse({ ok: false, error: String(error) }));
         return true;

@@ -269,6 +269,10 @@ impl Recorder {
         }
     }
 
+    pub fn is_tab(&self) -> bool {
+        matches!(self.from, From::Tab(_))
+    }
+
     pub fn is_paused(&self) -> bool {
         match &self.from {
             From::Windows(times, _) => times.spans.lock().unwrap().pauses.last().is_some_and(|(_, to)| *to == i64::MAX),

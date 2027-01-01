@@ -273,6 +273,12 @@ const RUSSIAN = {
         "Pikov LiveSTT уже ведёт запись. Сначала завершите её.",
     "Pikov LiveSTT was started again. What was recorded before is in its library.":
         "Pikov LiveSTT запущен заново. Записанное раньше – в его библиотеке.",
+    "The final text could not be read. Look for the recording in the library of Pikov LiveSTT.":
+        "Чистовой текст не читается. Запись ищите в библиотеке Pikov LiveSTT.",
+    "The browser hands over no sound of the tab. Finish and start again.":
+        "Браузер не передаёт звук вкладки. Завершите запись и начните снова.",
+    "The microphone was disconnected.":
+        "Микрофон отключился.",
     "The program was closed. It makes the final text after its next start.":
         "Программа закрыта. Чистовой текст она сделает после следующего запуска.",
     "The program could not make the final text.":

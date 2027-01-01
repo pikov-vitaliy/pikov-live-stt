@@ -1,13 +1,17 @@
 # Changes from upstream WhisperLiveKit
 
+> This describes the browser workflow as it was until version 1.3.0, when the
+> extension used the WhisperLiveKit server. Since 1.4.0 it sends the sound to the
+> Windows program: see [How the Chrome extension works](browser-architecture.md).
+> The sections about the server still apply.
+
 Pikov LiveSTT adds a Windows workflow for transcribing meetings and videos
 in a Chromium tab. The extension streams tab audio and an optional microphone
 to `ws://127.0.0.1:8001/asr`. WhisperLiveKit runs locally on an NVIDIA GPU.
 The side panel shows live text, and the extension keeps the full session
 available for copying or saving to Markdown.
 
-For setup, see [Transcribe a browser tab on Windows](browser-transcription.md).
-For the reasons behind the design, see [Browser architecture](browser-architecture.md).
+To run the server, see [Run the WhisperLiveKit server in Docker](docker-server.md).
 
 ## Comparison baseline
 
@@ -370,7 +374,7 @@ provenance, and scan the image for vulnerabilities.
 
 ## Smoke test after an update
 
-1. Follow the [Windows runbook](browser-transcription.md) to start Docker
+1. Follow the [server guide](docker-server.md) to start Docker
    Desktop and Compose and run the speech check.
 2. Save any active transcript. Open `brave://extensions` or
    `chrome://extensions` and click **Reload** on the unpacked extension.

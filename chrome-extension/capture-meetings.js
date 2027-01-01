@@ -103,7 +103,7 @@ export class CaptureMeetings {
     }
 
     async closeWhenDone() {
-        const busy = () => this.finishing.size > 0 || this.current.session.state !== "idle";
+        const busy = () => this.finishing.size > 0 || this.current.session.state !== "idle" || this.current.session.letting;
         if (busy()) {
             return;
         }

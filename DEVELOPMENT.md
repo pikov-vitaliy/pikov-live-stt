@@ -5,8 +5,8 @@ Transcribes meetings on the user's own computer, without cloud services. Three p
 | Folder | What it is |
 |---|---|
 | `desktop/` | Windows program in Rust: records computer sound and the microphone, transcribes after the meeting, separates speakers |
-| `chrome-extension/` | live transcription of one browser tab |
-| `whisperlivekit/` | the server the extension talks to; a fork of QuentinFuxa/WhisperLiveKit |
+| `chrome-extension/` | records one browser tab into the program; shipped with it |
+| `whisperlivekit/` | a speech recognition server, not used by the other two; a fork of QuentinFuxa/WhisperLiveKit |
 
 Read next: `desktop/README.md`, `chrome-extension/README.md`, `CLAUDE.md` for the server.
 
@@ -30,7 +30,8 @@ docker compose -f compose.conference.local.yml config --quiet
 
 - English everywhere. Russian only as the second interface language and in tests of Russian speech.
 - Recordings, transcripts and names of people never enter the repository, not even as test data.
-- Nothing leaves the computer: no telemetry, no downloads at run time, servers listen on 127.0.0.1.
+- Nothing leaves the computer: no telemetry, no downloads at run time without the consent of the user, servers listen on 127.0.0.1. The one exception is the extension from another computer: off by default, with a key.
+- The program, the npm package and the extension have one version. `EXTENSION` in `tab.rs` is the ID that Chrome makes from the `key` in the manifest.
 - Only the user deletes a recording.
 - "Could not read" is never shown as "empty". Missing sound is written down in the meeting's warnings.
 - Keep server changes small: every one of them has to survive a merge from upstream.

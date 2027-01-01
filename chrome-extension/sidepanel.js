@@ -300,8 +300,9 @@ function restoreTranscript(snapshot) {
     }
 
     archive.replace(snapshot.lines);
-    if (snapshot.sessionId !== transcriptMetadata.sessionId) {
+    if ((snapshot.sessionId || null) !== transcriptMetadata.sessionId) {
         selectedKeys.clear();
+        cleared = null;
     }
     // The program may have corrected a selected line away.
     const there = new Set(archive.lines.map((line) => line.start));
@@ -689,7 +690,7 @@ microphoneToggle.addEventListener("change", async () => {
     }
 
     setMicrophoneStatus(t("Access has to be granted once. Opening the request page."));
-    await chrome.runtime.sendMessage({ target: "background", type: "request-microphone" }).catch(() => {});
+    await chrome.runtime.sendMessage({ target: "background", type: "request-microphone", sessionId: transcriptMetadata.sessionId }).catch(() => {});
 });
 
 copyMarkdownButton.addEventListener("click", () => {

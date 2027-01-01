@@ -22,7 +22,7 @@ async function recording({ start = {}, ...options } = {}) {
     ...time,
     ...options,
   });
-  await session.start({ streamId: "s", address: "a", sourceTabId: 7, title: "Plan", ...start });
+  await session.start({ streamId: "s", address: "http://127.0.0.1:47610", sourceTabId: 7, title: "Plan", ...start });
   await settle();
   program.calls.splice(1); // The first sign of life and the first empty text.
   return { session, program, browser, published, ended, states, ...time, later: (ms) => { now += ms; } };
@@ -148,6 +148,135 @@ test("what is clicked in the window of the program happens here too", async () =
   await beat();
   assert.deepEqual(program.calls.slice(-2), [["sound", 0, 800, true], ["order", { order: "finish", lost: 0 }]]);
   assert.equal(session.state, "stopping");
+});
+
+test("the program hears how old a sound is that had to wait", async () => {
+  const { program, browser, beat, later } = await recording();
+  program.error = OFFLINE;
+  browser.input.play(4000);
+  await settle();
+  later(3000);
+  program.error = null;
+  await beat();
+  assert.equal(program.age, 3000);
+});
+
+test("the program switches the microphone off while the browser is still opening it", async () => {
+  let open;
+  const { session, program, browser, beat } = await recording({ createMicrophoneStream: () => new Promise((resolve) => { open = resolve; }) });
+  // Switched on in the program, and off again before the device is there.
+  program.now.on[1] = true;
+  await beat();
+  assert.equal(typeof open, "function");
+  program.now.on[1] = false;
+  await beat();
+  open(browser.microphone.stream);
+  await settle();
+  assert.equal(session.diagnostics.microphoneActive, false);
+  assert.equal(browser.microphone.stopped, 1);
+  assert.equal(browser.input.microphone, null);
+  assert.ok(!program.orders.some(({ order, on }) => order === "microphone" && on));
+});
+
+test("what the microphone heard before it was switched off is kept", async () => {
+  const { session, program, browser } = await recording({ start: { withMicrophone: true } });
+  browser.input.rest = 1000;
+  await session.setMicrophone(false);
+  await settle();
+  assert.deepEqual(program.calls.slice(-2), [["sound", 0, 1000, true], ["order", { order: "microphone", on: false }]]);
+});
+
+test("a microphone that is pulled out is shown as off", async () => {
+  const { session, program, browser, published } = await recording({ start: { withMicrophone: true } });
+  browser.microphone.ended();
+  await settle();
+  assert.equal(session.diagnostics.microphoneActive, false);
+  assert.deepEqual(program.orders, [{ order: "microphone", on: false }]);
+  assert.ok(published.some(({ type, error }) => type === "background-failure" && /disconnected/.test(error)));
+});
+
+test("a browser that hands over no sound does not look like a recording", async () => {
+  const { session, program, browser, beat } = await recording();
+  for (let second = 0; second < 6; second += 1) await beat();
+  assert.match(session.snapshot.status, /no sound of the tab/);
+  const alive = () => program.calls.filter(([kind]) => kind === "alive").length;
+  const before = alive();
+  await beat();
+  assert.equal(alive(), before, "the program is not told that all is well");
+  browser.input.play(4000);
+  await settle();
+  assert.match(session.snapshot.status, /^Recording/);
+  for (let second = 0; second < 31; second += 1) await beat();
+  assert.deepEqual(program.orders, [{ order: "finish", lost: 0 }]);
+});
+
+test("sound lost before a pause is told at the end", async () => {
+  const { session, program, browser } = await recording();
+  browser.input.complete = false;
+  await session.pause();
+  browser.input.complete = true;
+  await session.stop();
+  assert.deepEqual(program.orders.at(-1), { order: "finish", lost: 0.25 });
+});
+
+test("a new section begins after the sound that is still on its way", async () => {
+  const { session, program, browser, beat } = await recording();
+  browser.input.play(4000);
+  await settle();
+  program.now.seconds = 10;
+  await beat();
+  program.error = OFFLINE;
+  browser.input.play(16_000);
+  await session.pause();
+  await session.resume({ title: "Next" });
+  assert.equal(session.snapshot.transcript.segments[1].fromServerTime, "0:00:11.000");
+});
+
+test("a final text that cannot be read ends the session and keeps the draft", async () => {
+  const { session, program, beat, ended } = await recording();
+  program.say([turn("Hello")]);
+  await beat();
+  await beat();
+  await session.stop();
+  program.now = { phase: "ready" };
+  program.text = async () => { throw new Refused("transcript.json: broken"); };
+  for (let second = 0; second < 4; second += 1) await beat();
+  assert.equal(session.snapshot.state, "idle");
+  assert.match(session.snapshot.status, /could not be read/);
+  assert.deepEqual([ended.length, ended[0].finalized, ended[0].lines[0].text], [1, false, "Hello"]);
+});
+
+test("a start that was called off is called off in the program before the session ends", async () => {
+  let answer;
+  const program = new FakeProgram(), ended = [];
+  const start = program.start.bind(program);
+  program.start = (request) => new Promise((resolve) => { answer = async () => resolve(await start(request)); });
+  const browser = fakeBrowser();
+  const session = new CaptureSession({
+    createCapturedStream: async () => browser.tab.stream, createSoundInput: browser.createSoundInput, createProgram: () => program,
+    publish: () => {}, onEnded: async () => { ended.push(program.orders.length); }, ...clock(),
+  });
+  void session.start({ streamId: "s", address: "http://127.0.0.1:47610" });
+  await settle();
+  void session.stop();
+  await settle();
+  assert.deepEqual([ended, session.letting], [[], true]);
+  await answer();
+  await settle();
+  assert.deepEqual([ended, session.letting], [[1], false]);
+});
+
+test("another computer can switch the microphone off but not on", async () => {
+  const { session, program, browser, beat } = await recording({ start: { address: "http://192.168.5.1:47611" } });
+  program.now.on[1] = true;
+  await beat();
+  assert.equal(browser.input.microphone, null);
+  assert.deepEqual(program.orders, [{ order: "microphone", on: false }], "the program shows what is really there");
+  await session.setMicrophone(true);
+  await settle();
+  program.now.on[1] = false;
+  await beat();
+  assert.equal(session.diagnostics.microphoneActive, false);
 });
 
 test("the microphone is switched during a recording and sound of both kinds is not mixed", async () => {

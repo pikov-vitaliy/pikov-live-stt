@@ -35,11 +35,10 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Include the Pikov LiveSTT commit, browser/extension, Docker/OS/GPU, WhisperLiveKit backend, policy, model, and relevant flags.
+      description: The version and the commit are in the lower left corner of the program. For the WhisperLiveKit server add Docker, the backend, the policy, the model and the flags.
       placeholder: |
-        Pikov LiveSTT commit: abcdef0
-        Browser and version: Chrome 000
-        Extension version: 1.0
+        Pikov LiveSTT: 1.4.0 (abcdef0)
+        Browser and version, for the extension: Chrome 000
         Docker Desktop: 0.0.0
         OS: Windows 11
         GPU: NVIDIA GPU / driver version

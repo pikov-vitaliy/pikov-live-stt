@@ -243,6 +243,7 @@ mod tests {
             seconds: 36_000.0 * 9.0,
             paused: false,
             on: [true; 2],
+            tab: false,
             silent: [Some(1.0), None],
             broken: [false; 3],
         }

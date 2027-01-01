@@ -15,7 +15,7 @@ class Sound extends AudioWorkletProcessor {
         this.port.onmessage = ({ data }) => {
             // What was heard up to this moment goes first, then the answer.
             this.send();
-            this.on = data.on;
+            this.on = data.on ?? this.on;
             this.port.postMessage({ answer: data.number });
         };
     }

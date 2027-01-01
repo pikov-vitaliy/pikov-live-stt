@@ -30,6 +30,41 @@ const DRAIN: Duration = Duration::from_secs(2);
 /// Meetings whose text the extension may still ask for.
 const SESSIONS: usize = 20;
 
+/// Something that can be switched in the window while the sound of a moment ago is
+/// still on its way, so the earlier values are kept for that sound.
+#[derive(Default)]
+struct Knob {
+    now: bool,
+    /// What it was until then.
+    before: Vec<(Instant, bool)>,
+}
+
+impl Knob {
+    fn new(now: bool) -> Self {
+        Self { now, before: Vec::new() }
+    }
+
+    /// Switched in the window, at this moment.
+    fn turn(&mut self, on: bool) {
+        if on != self.now {
+            self.before.retain(|(until, _)| until.elapsed() < Duration::from_secs(120));
+            self.before.push((Instant::now(), self.now));
+            self.now = on;
+        }
+    }
+
+    /// Switched in the browser, then. The window may have had the last word since.
+    fn obey(&mut self, on: bool, then: Instant) {
+        if self.before.last().is_none_or(|(until, _)| *until <= then) {
+            self.now = on;
+        }
+    }
+
+    fn at(&self, moment: Instant) -> bool {
+        self.before.iter().find(|(until, _)| moment < *until).map_or(self.now, |(_, on)| *on)
+    }
+}
+
 /// The recording of a tab. Its time is the sound itself: it stands still when
 /// none comes, so the two tracks cannot drift apart.
 pub struct Feed {
@@ -41,10 +76,10 @@ pub struct Feed {
 struct Tape {
     /// The tab and the microphone.
     tracks: [Track; 2],
-    on: [bool; 2],
+    on: [Knob; 2],
     /// Sides that were on at least once, so they have a file.
     used: [bool; 2],
-    paused: bool,
+    paused: Knob,
     position: i64,
     /// How many samples came, with those from the pauses.
     came: i64,
@@ -64,9 +99,9 @@ impl Feed {
         Self {
             tape: Mutex::new(Tape {
                 tracks: ["system.wav", "microphone.wav"].map(|name| Track::new(dir.join(name))),
-                on,
+                on: on.map(Knob::new),
                 used: on,
-                paused: false,
+                paused: Knob::new(false),
                 position: 0,
                 came: 0,
                 saved: 0,
@@ -83,8 +118,9 @@ impl Feed {
 
     /// Store the sound of the tab and the same stretch of the microphone, if there is
     /// one. `from` counts the samples sent before, so what was stored already is not
-    /// stored again, and what has failed can be sent once more.
-    fn take(&self, from: i64, sound: [&[i16]; 2]) -> Res<()> {
+    /// stored again, and what has failed can be sent once more. `heard` is when the
+    /// browser heard the end of it: what was switched later does not concern it.
+    fn take(&self, from: i64, sound: [&[i16]; 2], heard: Instant) -> Res<()> {
         let mut tape = self.tape.lock().unwrap();
         let tape = &mut *tape;
         if tape.ended {
@@ -95,26 +131,60 @@ impl Feed {
         }
         let known = (tape.came - from) as usize;
         let sound = sound.map(|samples| samples.get(known..).unwrap_or_default());
-        if !tape.paused {
-            let end = tape.position + sound[0].len() as i64;
-            for (side, meter) in [&self.system, &self.microphone].into_iter().enumerate() {
-                if tape.on[side] && !sound[side].is_empty() {
-                    meter.hear(tape.tracks[side].write_at(tape.position, sound[side], 0, i64::MAX)?, clock());
-                } else if tape.used[side] {
-                    tape.tracks[side].fill_to(end)?;
-                }
-            }
-            if end - tape.saved >= 5 * RATE {
+        match self.store(tape, sound, heard) {
+            Ok(end) => tape.position = end,
+            Err(error) => {
+                // All of it or nothing: the same sound comes once more.
                 for track in &mut tape.tracks {
-                    track.save()?;
+                    let _ = track.cut_to(tape.position);
                 }
-                tape.saved = end;
+                return Err(error);
             }
-            tape.position = end;
         }
         tape.came += sound[0].len() as i64;
         self.hear_from(tape);
         Ok(())
+    }
+
+    /// Returns where the recording ends now.
+    fn store(&self, tape: &mut Tape, sound: [&[i16]; 2], heard: Instant) -> Res<i64> {
+        let length = sound[0].len();
+        let moment = |index: usize| {
+            heard.checked_sub(Duration::from_secs_f64((length - index) as f64 / RATE as f64)).unwrap_or(heard)
+        };
+        // Between two cuts nothing was switched.
+        let mut cuts = vec![0, length];
+        for knob in tape.on.iter().chain([&tape.paused]) {
+            for (until, _) in &knob.before {
+                let after = until.saturating_duration_since(moment(0)).as_secs_f64() * RATE as f64;
+                cuts.push((after.ceil() as usize).min(length));
+            }
+        }
+        cuts.sort_unstable();
+        cuts.dedup();
+        let mut end = tape.position;
+        for part in cuts.windows(2).map(|cut| cut[0]..cut[1]) {
+            let when = moment(part.start);
+            if tape.paused.at(when) {
+                continue;
+            }
+            let start = end;
+            end += part.len() as i64;
+            for (side, meter) in [&self.system, &self.microphone].into_iter().enumerate() {
+                if tape.on[side].at(when) && !sound[side].is_empty() {
+                    meter.hear(tape.tracks[side].write_at(start, &sound[side][part.clone()], 0, i64::MAX)?, clock());
+                } else if tape.used[side] {
+                    tape.tracks[side].fill_to(end)?;
+                }
+            }
+        }
+        if end - tape.saved >= 5 * RATE {
+            for track in &mut tape.tracks {
+                track.save()?;
+            }
+            tape.saved = end;
+        }
+        Ok(end)
     }
 
     fn hear_from(&self, tape: &mut Tape) {
@@ -170,39 +240,54 @@ impl Feed {
 
     pub fn switch(&self, side: Side, on: bool) {
         let mut tape = self.tape.lock().unwrap();
-        tape.on[side as usize] = on;
+        tape.on[side as usize].turn(on);
         tape.used[side as usize] |= on;
     }
 
     pub fn pause(&self, on: bool) {
-        self.tape.lock().unwrap().paused = on;
+        self.tape.lock().unwrap().paused.turn(on);
+    }
+
+    /// The same from the browser, which has sent all the sound from before.
+    fn obey(&self, microphone: bool, on: bool, then: Instant) {
+        let mut tape = self.tape.lock().unwrap();
+        if microphone {
+            tape.on[1].obey(on, then);
+            tape.used[1] |= on;
+        } else {
+            tape.paused.obey(on, then);
+        }
     }
 
     pub fn is_on(&self, side: Side) -> bool {
-        self.tape.lock().unwrap().on[side as usize]
+        self.tape.lock().unwrap().on[side as usize].now
     }
 
     pub fn is_paused(&self) -> bool {
-        self.tape.lock().unwrap().paused
+        self.tape.lock().unwrap().paused.now
     }
 
     pub fn finish(&self) -> Recorded {
         let asked = Instant::now();
         let mut tape = self.tape.lock().unwrap();
         tape.ending = true;
-        // Nothing is on its way during a pause or from a browser that is gone.
-        while !(tape.whole || tape.paused || tape.quiet >= WORRY || asked.elapsed() > DRAIN) {
+        // From a browser that is gone nothing comes, and that is in the warnings already.
+        while !(tape.whole || tape.quiet >= PATIENCE || asked.elapsed() > DRAIN) {
             drop(tape);
             std::thread::sleep(Duration::from_millis(10));
             tape = self.tape.lock().unwrap();
         }
         tape.ended = true;
+        if !tape.whole && tape.quiet < PATIENCE {
+            tape.warnings
+                .push("The browser did not answer at the end. The last seconds of its sound may be missing.".into());
+        }
         let (position, used) = (tape.position, tape.used);
         for (side, name) in ["Computer sound", "Microphone"].into_iter().enumerate() {
             let track = &mut tape.tracks[side];
             // The first track is always there, as in every recording.
             let filled = if side == 0 || used[side] { track.fill_to(position) } else { Ok(()) };
-            if let Err(error) = filled.and_then(|()| track.save()) {
+            if let Err(error) = filled.and_then(|()| track.cut_to(position)).and_then(|()| track.save()) {
                 tape.warnings.push(format!("{name}: {error}"));
             }
         }
@@ -332,7 +417,7 @@ impl Door {
                 }
                 let samples: Vec<i16> = body.as_chunks().0.iter().map(|two| i16::from_le_bytes(*two)).collect();
                 let (tab, microphone) = samples.split_at(if both { samples.len() / 2 } else { samples.len() });
-                if let Err(error) = feed.take(from, [tab, microphone])
+                if let Err(error) = feed.take(from, [tab, microphone], then(request))
                     && (self.app.records(&id) || feed.is_ending())
                 {
                     return Err(error);
@@ -341,13 +426,18 @@ impl Door {
             // Nothing to send: a pause, or the end has come.
             "/alive" => feed.alive(),
             "/text" => return self.text(&id),
-            "/order" => self.order(&id, &feed, &serde_json::from_slice(&body)?)?,
+            "/order" => self.order(&id, &feed, &serde_json::from_slice(&body)?, then(request))?,
             _ => return Err("unknown address".into()),
         }
         self.state(&id, &feed)
     }
 
     fn start(&self, body: &Value) -> Res<Value> {
+        // The last files of the previous recording are being closed.
+        let asked = Instant::now();
+        while self.app.is_recording() && self.app.capturing().is_none() && asked.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         if self.app.is_recording() {
             return Err("Pikov LiveSTT is already recording. Finish that recording first.".into());
         }
@@ -382,7 +472,7 @@ impl Door {
         Ok(state)
     }
 
-    fn order(&self, id: &str, feed: &Feed, body: &Value) -> Res<()> {
+    fn order(&self, id: &str, feed: &Feed, body: &Value, then: Instant) -> Res<()> {
         feed.alive();
         let on = body["on"].as_bool();
         if body["order"] == "finish" {
@@ -394,11 +484,17 @@ impl Door {
             return Ok(());
         }
         match (body["order"].as_str().unwrap_or_default(), on) {
-            ("pause", Some(on)) => self.app.pause(id, on),
-            ("microphone", Some(on)) => self.app.switch(id, Side::Microphone, on),
-            ("finish", _) => self.app.stop(Some(id)).map(drop),
-            _ => Err("unknown order".into()),
+            ("pause", Some(on)) => feed.obey(false, on, then),
+            ("microphone", Some(on)) => {
+                if on {
+                    self.app.expect_microphone(id)?;
+                }
+                feed.obey(true, on, then);
+            }
+            ("finish", _) => self.app.stop(Some(id)).map(drop)?,
+            _ => return Err("unknown order".into()),
         }
+        Ok(())
     }
 
     /// Where this recording is, and nothing about any other.
@@ -413,7 +509,7 @@ impl Door {
         if !self.app.store.dir(id)?.try_exists()? {
             return Ok(json!({"phase": "failed", "note": "The meeting was deleted in the program."}));
         }
-        let meeting = self.app.store.load(id)?;
+        let meeting = self.app.as_it_is(self.app.store.load(id)?)?;
         let phase = match meeting.state {
             State::Done => "ready",
             State::Failed => "failed",
@@ -435,9 +531,24 @@ impl Door {
     }
 }
 
+/// When the browser has heard or asked for what this request brings. A sound may have
+/// waited there, but not longer than the recording waits for the browser.
+fn then(request: &Request) -> Instant {
+    let age = field(request, "X-Age").and_then(|ms| ms.parse().ok()).unwrap_or(0).min(120_000);
+    let now = Instant::now();
+    now.checked_sub(Duration::from_millis(age)).unwrap_or(now)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Feed {
+        /// Sound that was heard just now.
+        fn hear(&self, from: i64, sound: [&[i16]; 2]) -> Res<()> {
+            self.take(from, sound, Instant::now() + Duration::from_secs(1))
+        }
+    }
 
     fn feed(name: &str, on: [bool; 2]) -> (Feed, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("live-stt-tab-{name}-{}", std::process::id()));
@@ -456,12 +567,12 @@ mod tests {
     #[test]
     fn a_piece_is_stored_once_and_none_is_skipped() {
         let (feed, dir) = feed("order", [true, true]);
-        feed.take(0, [&[1, 1], &[5, 5]]).unwrap();
-        assert!(feed.take(4, [&[3, 3], &[7, 7]]).is_err());
-        feed.take(2, [&[2, 2], &[6, 6]]).unwrap();
-        feed.take(2, [&[2, 2], &[6, 6]]).unwrap();
+        feed.hear(0, [&[1, 1], &[5, 5]]).unwrap();
+        assert!(feed.hear(4, [&[3, 3], &[7, 7]]).is_err());
+        feed.hear(2, [&[2, 2], &[6, 6]]).unwrap();
+        feed.hear(2, [&[2, 2], &[6, 6]]).unwrap();
         // The answer was lost, and more has come since.
-        feed.take(2, [&[2, 2, 3, 3], &[6, 6, 7, 7]]).unwrap();
+        feed.hear(2, [&[2, 2, 3, 3], &[6, 6, 7, 7]]).unwrap();
         feed.complete();
         assert!(feed.finish().warnings.is_empty());
         assert_eq!(samples(&dir, "system.wav"), [1, 1, 2, 2, 3, 3]);
@@ -472,18 +583,18 @@ mod tests {
     #[test]
     fn both_tracks_keep_one_time() {
         let (feed, dir) = feed("sides", [true, false]);
-        feed.take(0, [&[1, 1], &[5, 5]]).unwrap();
+        feed.hear(0, [&[1, 1], &[5, 5]]).unwrap();
         assert!(!dir.join("microphone.wav").exists());
         feed.switch(Side::Microphone, true);
-        feed.take(2, [&[2, 2], &[6, 6]]).unwrap();
+        feed.hear(2, [&[2, 2], &[6, 6]]).unwrap();
         feed.switch(Side::Computer, false);
-        feed.take(4, [&[3, 3], &[7, 7]]).unwrap();
+        feed.hear(4, [&[3, 3], &[7, 7]]).unwrap();
         feed.pause(true);
-        feed.take(6, [&[9, 9], &[9, 9]]).unwrap();
+        feed.hear(6, [&[9, 9], &[9, 9]]).unwrap();
         feed.pause(false);
         feed.switch(Side::Computer, true);
         // The browser has no microphone now.
-        feed.take(8, [&[4, 4], &[]]).unwrap();
+        feed.hear(8, [&[4, 4], &[]]).unwrap();
         feed.complete();
         assert_eq!(feed.finish().seconds, 8.0 / RATE as f64);
         assert_eq!(samples(&dir, "system.wav"), [1, 1, 2, 2, 0, 0, 4, 4]);
@@ -492,14 +603,78 @@ mod tests {
     }
 
     #[test]
+    fn what_was_switched_since_does_not_concern_the_sound_from_before() {
+        let (feed, dir) = feed("late", [true, true]);
+        let second = Duration::from_secs(1);
+        let start = Instant::now();
+        // Three seconds of sound wait in the browser. In the window the second one was a
+        // pause, and the microphone was off in the last one.
+        {
+            let mut tape = feed.tape.lock().unwrap();
+            tape.paused.before = vec![(start + second, false), (start + 2 * second, true)];
+            tape.on[1].before = vec![(start + 2 * second, true)];
+            tape.on[1].now = false;
+        }
+        let tab: Vec<i16> = [1, 2, 3].into_iter().flat_map(|n| [n; RATE as usize]).collect();
+        let microphone: Vec<i16> = [5, 6, 7].into_iter().flat_map(|n| [n; RATE as usize]).collect();
+        feed.take(0, [&tab, &microphone], start + 3 * second).unwrap();
+        // Switched on in the browser before it was switched off here: it stays off.
+        feed.obey(true, true, start + second);
+        assert!(!feed.is_on(Side::Microphone));
+        feed.obey(true, true, start + 3 * second);
+        assert!(feed.is_on(Side::Microphone));
+        feed.complete();
+        assert_eq!(feed.finish().seconds, 2.0);
+        let parts = |name| {
+            let mut all = samples(&dir, name);
+            all.dedup();
+            all
+        };
+        assert_eq!(parts("system.wav"), [1, 3]);
+        assert_eq!(parts("microphone.wav"), [5, 0]);
+        assert_eq!(samples(&dir, "microphone.wav").iter().filter(|s| **s == 5).count(), RATE as usize);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn half_a_piece_is_not_kept() {
+        let (feed, dir) = feed("half", [true, true]);
+        feed.hear(0, [&[1, 1], &[5, 5]]).unwrap();
+        // The microphone cannot be written: a folder has the name of a file of its own.
+        feed.tape.lock().unwrap().tracks[1] = Track::new(dir.clone());
+        assert!(feed.hear(2, [&[2, 2], &[6, 6]]).is_err());
+        assert_eq!(std::fs::metadata(dir.join("system.wav")).unwrap().len(), 44 + 4);
+        feed.switch(Side::Microphone, false);
+        feed.tape.lock().unwrap().used[1] = false;
+        feed.hear(2, [&[2, 2], &[6, 6]]).unwrap();
+        feed.complete();
+        feed.finish();
+        assert_eq!(samples(&dir, "system.wav"), [1, 1, 2, 2]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_end_without_the_browser_is_told() {
+        for paused in [false, true] {
+            let (feed, dir) = feed(if paused { "told-paused" } else { "told" }, [true, false]);
+            feed.hear(0, [&[1, 1], &[]]).unwrap();
+            feed.pause(paused);
+            let recorded = feed.finish();
+            assert_eq!(recorded.warnings.len(), 1);
+            assert!(recorded.warnings[0].starts_with("The browser did not answer at the end."));
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
     fn nothing_is_stored_after_the_end() {
         let (feed, dir) = feed("end", [true, false]);
-        feed.take(0, [&[1, 1], &[]]).unwrap();
+        feed.hear(0, [&[1, 1], &[]]).unwrap();
         feed.lose(0.5);
         feed.complete();
         let recorded = feed.finish();
         assert_eq!(recorded.warnings, ["The last 0.5 s of the sound did not arrive from the browser."]);
-        assert!(feed.take(2, [&[2, 2], &[]]).is_err());
+        assert!(feed.hear(2, [&[2, 2], &[]]).is_err());
         assert_eq!(samples(&dir, "system.wav"), [1, 1]);
         assert!(!dir.join("microphone.wav").exists());
         std::fs::remove_dir_all(dir).unwrap();
@@ -508,13 +683,13 @@ mod tests {
     #[test]
     fn the_end_is_waited_for() {
         let (feed, dir) = feed("drain", [true, false]);
-        feed.take(0, [&[1, 1], &[]]).unwrap();
+        feed.hear(0, [&[1, 1], &[]]).unwrap();
         std::thread::scope(|scope| {
             let stop = scope.spawn(|| feed.finish());
             while !feed.is_ending() {
                 std::thread::yield_now();
             }
-            feed.take(2, [&[2, 2], &[]]).unwrap();
+            feed.hear(2, [&[2, 2], &[]]).unwrap();
             feed.complete();
             assert_eq!(stop.join().unwrap().seconds, 4.0 / RATE as f64);
         });
@@ -526,7 +701,7 @@ mod tests {
     #[test]
     fn a_silent_browser_is_noticed_and_the_recording_ends() {
         let (feed, dir) = feed("quiet", [true, false]);
-        feed.take(0, [&[1; 16_000], &[]]).unwrap();
+        feed.hear(0, [&[1; 16_000], &[]]).unwrap();
         for _ in 0..WORRY {
             assert_eq!(feed.wait(), Ok(true));
         }

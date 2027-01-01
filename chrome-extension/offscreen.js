@@ -98,7 +98,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     } else if (message.type === "resume") {
         void meetings.current.session.resume({ title: message.title || "" });
     } else if (message.type === "microphone") {
-        void meetings.current.session.setMicrophone(Boolean(message.on));
+        const { session } = meetings.current;
+        // A permission that was asked for an earlier meeting comes too late.
+        if (!message.sessionId || message.sessionId === session.sessionId) {
+            void session.setMicrophone(Boolean(message.on));
+        }
     } else if (message.type === "get-state") {
         // Answer over the response channel so the panel can tell an absent
         // offscreen document from a live one, instead of guessing from whether

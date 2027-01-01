@@ -51,11 +51,24 @@ export class Program {
         } catch {
             throw new Error(NOT_RUNNING);
         }
-        const answer = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
+        // A broken answer says nothing about the sound, so it must not count as "stored".
+        const answer = await response.json().catch(() => null);
         if (!response.ok) {
-            throw new Refused(answer.error || `HTTP ${response.status}`);
+            throw new Refused(answer?.error || `HTTP ${response.status}`);
+        }
+        if (!answer || typeof answer !== "object") {
+            throw new Error(NOT_RUNNING);
         }
         return answer;
+    }
+
+    /** Where the recording is now. */
+    async askState(...request) {
+        const state = await this.ask(...request);
+        if (typeof state.phase !== "string") {
+            throw new Error(NOT_RUNNING);
+        }
+        return state;
     }
 
     async start({ title, microphone }) {
@@ -65,27 +78,35 @@ export class Program {
                 ? "This extension is older than the program. Press the round arrow on its card on chrome://extensions."
                 : "This program is older than the extension. Update Pikov LiveSTT.");
         }
-        const state = await this.ask("/start", JSON.stringify({ title, system: true, microphone }));
+        const state = await this.askState("/start", JSON.stringify({ title, system: true, microphone }));
         this.key = state.key;
         return state;
     }
 
-    /** `pieces` follow one another; all of them have a microphone, or none has. */
-    sound(pieces) {
+    /**
+     * `pieces` follow one another; all of them have a microphone, or none has.
+     * `age` tells how many milliseconds ago the last one was heard: what the user
+     * has switched in the program since does not concern it.
+     */
+    sound(pieces, age = 0) {
         const { from, microphone } = pieces[0];
         const samples = [...pieces.map((piece) => piece.tab), ...(microphone ? pieces.map((piece) => piece.microphone) : [])];
-        return this.ask("/sound", new Blob(samples), { "X-From": String(from), ...(microphone ? { "X-Microphone": "1" } : {}) });
+        return this.askState("/sound", new Blob(samples), { "X-From": String(from), "X-Age": String(Math.round(age)), ...(microphone ? { "X-Microphone": "1" } : {}) });
     }
 
-    order(order) {
-        return this.ask("/order", JSON.stringify(order));
+    order(order, age = 0) {
+        return this.askState("/order", JSON.stringify(order), { "X-Age": String(Math.round(age)) });
     }
 
     alive() {
-        return this.ask("/alive");
+        return this.askState("/alive");
     }
 
-    text() {
-        return this.ask("/text");
+    async text() {
+        const text = await this.ask("/text");
+        if (!Array.isArray(text.turns)) {
+            throw new Error(NOT_RUNNING);
+        }
+        return text;
     }
 }

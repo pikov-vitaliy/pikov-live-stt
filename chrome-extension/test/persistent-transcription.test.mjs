@@ -366,6 +366,42 @@ test("a new capture snapshot clears the previous meeting text from the side pane
   }
 });
 
+test("a screen cleared in one meeting hides nothing of the next", async () => {
+  const harness = await createSidePanelHarness();
+  try {
+    const show = async (sessionId) => {
+      const transcript = { sessionId, lines: [{ start: "0:00:01.000", end: "0:00:09.000", speaker: "1", text: "Hello" }] };
+      harness.panelMessageHandler()({ target: "ui", type: "session-state", snapshot: { state: "recording", status: "", transcript } });
+      await settleRender();
+      return harness.elements.get("transcript").children.length;
+    };
+    assert.equal(await show("one"), 1);
+    await harness.elements.get("clearScreenButton").trigger("click");
+    await settleRender();
+    assert.equal(await show("one"), 0);
+    assert.equal(await show("two"), 1);
+  } finally {
+    harness.restore();
+  }
+});
+
+test("a permission that comes late switches on only the microphone it was asked for", async () => {
+  const source = readFileSync(new URL("../requestPermissions.js", import.meta.url), "utf8").replace(/^import .*$/m, "");
+  for (const [wanted, search, sent] of [[true, "?for=s1", [["microphone", "s1"]]], [false, "?for=s1", []], [true, "?for=", []]]) {
+    const messages = [], element = { addEventListener() {} };
+    const chrome = {
+      storage: { local: { get: async (defaults) => ({ ...defaults, recordMicrophone: wanted }) } },
+      runtime: { sendMessage: async ({ type, sessionId }) => { messages.push([type, sessionId]); } },
+    };
+    const navigator = { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } };
+    new Function("chrome", "navigator", "document", "location", "setTimeout", "setLanguage", "translatePage", "t", source)(
+      chrome, navigator, { getElementById: () => element }, { search }, () => {}, () => {}, () => {}, (text) => text,
+    );
+    await settleRender();
+    assert.deepEqual(messages, sent);
+  }
+});
+
 test("clearing the screen drops what was said and keeps only what follows", async () => {
   const harness = await createSidePanelHarness();
   try {

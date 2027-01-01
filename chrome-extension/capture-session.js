@@ -1,5 +1,5 @@
 // Modified in 2026 by Vitaly Pikov for Pikov LiveSTT; based on WhisperLiveKit.
-import { Refused } from "./program.js";
+import { isElsewhere, Refused } from "./program.js";
 import { TranscriptArchive, toTimestamp } from "./transcript-archive.js";
 
 /** What goes to the program at once after it did not answer for a while. */
@@ -7,12 +7,18 @@ const MOST_PIECES = 20;
 /** Below this loudest sample a tab plays nothing. The same limit as in the program. */
 const QUIET = 50;
 const RATE = 16_000;
+/** The longest stretch that the browser holds back; see sound-worklet.js. */
+const PIECE_SECONDS = 0.25;
 
 const RECORDING = "Recording the tab. Pikov LiveSTT writes the text.";
 const PAUSED = "Paused. The microphone is off. Click Resume to continue.";
 const COMPLETE = "The recording is complete. Pikov LiveSTT is making the final text…";
 const NO_ANSWER = "Pikov LiveSTT does not answer. The sound waits here for up to 30 seconds.";
 const HANDING_OVER = "Handing the last of the sound over…";
+const NO_SOUND = "The browser hands over no sound of the tab. Finish and start again.";
+/** Seconds without a piece of sound: when to say so, and when to end the recording. */
+const WORRY = 5;
+const PATIENCE = 30;
 const CLOSED_WHILE_WAITING = "The program was closed. It makes the final text after its next start.";
 
 /**
@@ -90,6 +96,17 @@ export class CaptureSession {
         this.microphoneActive = false;
         this.switching = false;
         this.microphoneWanted = false;
+        /** What the program knew last. Another value there is a click of the user. */
+        this.microphoneThere = false;
+        /** The next piece does not follow the previous one: there was a pause in between. */
+        this.apart = false;
+        /** Seconds of sound that the browser did not hand over. */
+        this.lost = 0;
+        /** Seconds since the last piece from the browser. */
+        this.soundless = 0;
+        this.textRefused = 0;
+        /** Ended, but the program may still have to be told. */
+        this.letting = false;
         // Without these an empty transcript looks the same for a silent tab, a
         // closed program and a recogniser that did not start.
         this.tabHeard = false;
@@ -184,6 +201,7 @@ export class CaptureSession {
         this.reset({ sourceTabId, title, sessionId: sessionId || `session-${this.now()}` });
         this.startedAt = new Date().toISOString();
         this.free = free;
+        this.elsewhere = Boolean(address) && isElsewhere(address);
         this.microphoneWanted = withMicrophone;
         this.setState("connecting", "Connecting to Pikov LiveSTT…");
 
@@ -217,6 +235,7 @@ export class CaptureSession {
                 return;
             }
             this.program = program;
+            this.microphoneThere = state.on[1];
             this.openSegment(this.title);
             // From here on Stop has something to tell the program.
             this.setState("recording", RECORDING);
@@ -274,6 +293,14 @@ export class CaptureSession {
                 return false;
             }
             this.microphoneStream = microphone;
+            for (const track of microphone.getTracks()) {
+                track.addEventListener?.("ended", () => {
+                    if (this.microphoneStream === microphone) {
+                        this.reportBackgroundFailure("microphone", new Error("The microphone was disconnected."));
+                        void this.setMicrophone(false);
+                    }
+                }, { once: true });
+            }
             input.setMicrophone(microphone);
             this.microphoneActive = true;
         } catch (error) {
@@ -301,11 +328,14 @@ export class CaptureSession {
         this.switching = true;
         while (running() && this.microphoneWanted !== this.microphoneActive) {
             if (!this.microphoneWanted) {
+                // Nothing is heard from this instant. What was heard before goes first.
+                this.silenceMicrophone(true);
+                await this.input?.flush();
                 this.closeMicrophone();
             } else if (await this.openMicrophone()) {
                 this.silenceMicrophone(this.state !== "recording");
             } else {
-                break;
+                this.microphoneWanted = false;
             }
         }
         this.switching = false;
@@ -321,21 +351,28 @@ export class CaptureSession {
         if (this.state !== "recording" && this.state !== "stopping") {
             return;
         }
+        if (this.soundless >= WORRY && this.status === NO_SOUND) {
+            this.status = RECORDING;
+            this.publishState();
+        }
+        this.soundless = 0;
         this.tabHeard ||= tab.some((sample) => Math.abs(sample) > QUIET);
-        this.queue.push({ from: this.sent, tab, microphone: this.microphoneActive ? microphone : null });
+        this.queue.push({ from: this.sent, tab, microphone: this.microphoneActive ? microphone : null, at: this.now(), apart: this.apart });
+        this.apart = false;
         this.sent += tab.length;
         void this.send();
     }
 
     order(order) {
-        this.queue.push({ order });
+        this.queue.push({ order, at: this.now() });
         void this.send();
     }
 
     /** What can go together: pieces of the same kind, or one order. */
     nextPieces() {
         const [first] = this.queue;
-        const other = this.queue.findIndex((item) => item.order || Boolean(item.microphone) !== Boolean(first.microphone));
+        const other = this.queue.findIndex((item, index) => item.order || (index && item.apart)
+            || Boolean(item.microphone) !== Boolean(first.microphone));
         return this.queue.slice(0, Math.min(other < 0 ? this.queue.length : other, MOST_PIECES));
     }
 
@@ -350,7 +387,8 @@ export class CaptureSession {
             const pieces = order ? [] : this.nextPieces();
             let state;
             try {
-                state = await (order ? program.order(order) : program.sound(pieces));
+                const age = this.now() - (order ? queue[0] : pieces.at(-1)).at;
+                state = await (order ? program.order(order, age) : program.sound(pieces, age));
             } catch (error) {
                 if (this.queue === queue && await this.wait(error)) {
                     continue;
@@ -412,8 +450,14 @@ export class CaptureSession {
                 } else {
                     void this.resume({ told: true });
                 }
-            } else if (state.on[1] !== this.microphoneActive) {
-                void this.setMicrophone(state.on[1]);
+            } else if (state.on[1] !== this.microphoneThere) {
+                this.microphoneThere = state.on[1];
+                if (state.on[1] === (this.switching ? this.microphoneWanted : this.microphoneActive)) {
+                    return;
+                }
+                // An answer from the network is not proof enough to open the microphone.
+                // The order tells the program that it stays off.
+                void this.setMicrophone(state.on[1] && !this.elsewhere);
             } else if (state.on[0] !== this.tabOn) {
                 this.tabOn = state.on[0];
                 this.publishState();
@@ -448,7 +492,17 @@ export class CaptureSession {
             return;
         }
         this.timer = this.schedule(() => this.tick(), this.tickMs);
-        if (!this.sending && !this.queue.length) {
+        if (this.state === "recording") {
+            this.soundless += 1;
+            if (this.soundless === WORRY) {
+                this.status = NO_SOUND;
+                this.publishState();
+            } else if (this.soundless === PATIENCE) {
+                void this.stop();
+            }
+        }
+        // Without sound the program is not told that all is well: it warns as well.
+        if (!this.sending && !this.queue.length && (this.state !== "recording" || this.soundless <= WORRY)) {
             this.sending = true;
             void this.signal(program);
         }
@@ -515,13 +569,21 @@ export class CaptureSession {
         this.taking = true;
         try {
             const text = await program.text();
+            if (!text.ready) {
+                throw new Refused("the file is missing");
+            }
             if (this.program === program) {
-                this.finalized = Boolean(text.ready);
+                this.finalized = true;
                 this.show(text);
                 await this.finish("The final text is ready. The recording is in the library of Pikov LiveSTT.");
             }
-        } catch {
-            // The next sign of life asks again.
+        } catch (error) {
+            // The next sign of life asks again, but not for ever.
+            this.textRefused += error instanceof Refused ? 1 : 0;
+            if (this.textRefused >= 3 && this.program === program) {
+                this.reportBackgroundFailure("final text", error);
+                await this.finish("The final text could not be read. Look for the recording in the library of Pikov LiveSTT.");
+            }
         }
         this.taking = false;
     }
@@ -542,7 +604,8 @@ export class CaptureSession {
         this.silenceMicrophone(true);
         const flushed = input.run(false);
         // The rest of the sound up to now still belongs to the recording.
-        await flushed;
+        const complete = await flushed;
+        this.lost += complete ? 0 : PIECE_SECONDS;
         if (this.input !== input || this.state !== "recording") {
             return false;
         }
@@ -561,6 +624,8 @@ export class CaptureSession {
         if (!told) {
             this.order({ order: "pause", on: false });
         }
+        this.apart = true;
+        this.soundless = 0;
         this.openSegment(title);
         this.silenceMicrophone(false);
         this.setState("recording", RECORDING);
@@ -573,11 +638,12 @@ export class CaptureSession {
      * the recording, which stands still during a pause.
      */
     openSegment(title) {
+        const onTheWay = this.queue.reduce((sum, { tab }) => sum + (tab?.length ?? 0), 0) / RATE;
         this.segments.push({
             index: this.segments.length + 1,
             startedAt: new Date().toISOString(),
             title: String(title || ""),
-            fromServerTime: toTimestamp(this.seconds),
+            fromServerTime: toTimestamp(this.seconds + onTheWay),
         });
     }
 
@@ -587,9 +653,8 @@ export class CaptureSession {
             return;
         }
         if (this.state === "connecting") {
-            const { free, opening } = this;
             await this.finish("Transcription stopped.");
-            await Promise.allSettled([free, opening]);
+            await this.free;
             return;
         }
         if (this.state !== "stopping") {
@@ -606,7 +671,7 @@ export class CaptureSession {
             if (this.queue !== queue || this.state !== "stopping") {
                 return;
             }
-            this.order({ order: "finish", lost: complete ? 0 : 4000 / RATE });
+            this.order({ order: "finish", lost: this.lost + (complete ? 0 : PIECE_SECONDS) });
         }
         await this.accepted;
     }
@@ -635,9 +700,13 @@ export class CaptureSession {
         this.queue = [];
         this.sending = false;
         this.endedAt = this.endedAt || new Date().toISOString();
+        this.letting = true;
         this.setState("idle", status);
         this.accept();
         await this.releaseInputs();
+        // A recording that the program is just starting has to be called off first.
+        await Promise.allSettled([this.opening]);
+        this.letting = false;
         await this.onEnded(this.exportSnapshot());
     }
 

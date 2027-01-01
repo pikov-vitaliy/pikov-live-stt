@@ -58,21 +58,21 @@ devices, including sounds from other apps. Switch off **Microphone** at the top
 if you only want computer audio. Muting the call alone won’t do this.
 
 Recordings and transcripts stay on your PC by default. With the built-in model
-nothing leaves your PC. If you enter another model server in `settings.json`, transcripts go there. Exported files are
+nothing leaves your PC. If you enter another model server in `settings.json`, transcripts go there. If you let the extension in from other computers, the sound of the tab
+comes over your network without encryption; this is off by default. Exported files are
 separate copies. Moving a meeting to the trash won’t remove those copies.
 
-## Transcribe a single browser tab
+## Record a single browser tab
 
-The optional Chromium extension ([how to install it](docs/windows-program.md#the-chrome-extension)) sends one tab’s
-audio and, if enabled, your microphone to a local WhisperLiveKit server.
-The [Docker setup](docs/browser-transcription.md) uses an NVIDIA GPU and
-binds to `127.0.0.1:8001`. The extension saves text without keeping audio for playback.
+The optional [Chrome extension](docs/windows-program.md#the-chrome-extension) comes with the app.
+It sends the sound of one tab and, if you switch it on, your microphone to the app, which stores and transcribes it like any other meeting.
+The extension can also run [in a virtual machine or on a second computer](docs/windows-program.md#a-meeting-in-a-virtual-machine) and send the sound to your PC.
 
 ## Project and license
 
 Vitaly Pikov maintains this derivative of [WhisperLiveKit](https://github.com/QuentinFuxa/WhisperLiveKit)
 (© 2025 Quentin Fuxa). Modified by Vitaly Pikov in 2026 and 2027.
-The server retains the `whisperlivekit` package name and `wlk` command.
+The [server](docs/docker-server.md) is not needed for the app. It retains the `whisperlivekit` package name and `wlk` command.
 This fork is not affiliated with or endorsed by OpenAI, WhisperLiveKit, or its author.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE) · [Notice](NOTICE) · [Changelog](CHANGES.md) · [Changes from upstream](MODIFICATIONS.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [License texts](THIRD_PARTY_LICENSES.md)

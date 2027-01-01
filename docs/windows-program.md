@@ -159,55 +159,49 @@ Everything is in `%LOCALAPPDATA%\Pikov LiveSTT`. **Open the files** in the windo
 
 ## The Chrome extension
 
-The program records a meeting in any browser, so you rarely need the extension. Use it to transcribe a single tab without capturing audio from other apps.
+The program records a meeting in any browser, so you rarely need the extension. Use it to record a single tab without the sound of other apps, or a browser on another computer.
 
 ![The panel of the extension next to the page: pause, finish, the microphone, saving, and the text](help/en/extension.webp)
 
-It works separately from the program: it saves the transcript without storing audio and recognizes speech with Whisper. You need:
+The extension sends the sound of the tab to the program on your computer. The program stores it, shows the live text in the panel, and after the recording makes the final transcript, as with any other meeting. Keep the program running; its window may be closed. You need Google Chrome 116 or later, or Brave based on Chromium 116 or later.
 
-- Docker Desktop and an NVIDIA card with about 10 GB of free memory;
-- about 25 GB of disk space for the recognition server;
-- Google Chrome 116 or later, or Brave based on Chromium 116 or later.
+**1. Find the folder.** The extension comes with the program. Open **Settings** and click **Show the folder** under **Chrome extension**. The folder is called `chrome-extension`; after a normal installation it is `%LOCALAPPDATA%\Programs\Pikov LiveSTT\chrome-extension`.
 
-**1. Get the files.** The extension is not in the Chrome Web Store and not in the npm package. On [GitHub](https://github.com/pikov-vitaliy/pikov-live-stt) click **Code**, then **Download ZIP**. Extract the ZIP file to a permanent folder, for example `C:\Tools`: Chrome loads the extension from there every time. If you find two folders called `pikov-live-stt-main`, one inside the other, use the inner one.
+![Settings: the Chrome extension, the button that shows its folder, and the switch for other computers](help/en/extension-settings.webp)
 
-**2. Start the recognition server.** Start Docker Desktop. Open the folder that contains `compose.conference.local.yml`, right-click an empty spot, choose **Open in Terminal** and run the command below. The first run builds the server and downloads the model, which takes a while.
+**2. Add it to Chrome.** Type `chrome://extensions` in the address bar (`brave://extensions` in Brave). Turn on **Developer mode** in the upper right corner: only then does the **Load unpacked** button appear. Click it and select the `chrome-extension` folder. The card **Pikov LiveSTT** appears on the page.
 
-```powershell
-docker compose -f compose.conference.local.yml up -d --wait
-```
+![The chrome://extensions page: the Load unpacked button and the Pikov LiveSTT card that appears after the installation](help/en/extension-install.webp)
 
-Before your first meeting, [check that the server recognizes speech](browser-transcription.md#start-the-service-before-a-meeting).
+**3. Pin the icon.** Click the puzzle piece next to the address bar and then the pin next to **Pikov LiveSTT**.
 
-**3. Add the extension to Chrome.** Type `chrome://extensions` in the address bar (`brave://extensions` in Brave). Turn on **Developer mode** in the upper-right corner, then click **Load unpacked**.
+**4. Try it once.** Open any tab with a video and click the icon: the panel opens and the recording starts at once. Click **Finish**.
 
-![The page chrome://extensions: the button Load unpacked, and the card of Pikov LiveSTT that appears after it](help/en/extension-install.webp)
+To record a meeting, open its tab and click the icon. Use **Pause** and **Finish** in the panel or the buttons in the program: both show the same recording. Check **Record my microphone** to record your own words; the first time, allow access on the page that opens. You can switch the microphone at any moment. Muting yourself in the meeting does not mute the recording.
 
-**4. Choose the folder** `chrome-extension` inside `pikov-live-stt-main`, for example `C:\Tools\pikov-live-stt-main\chrome-extension`. The right folder contains the file `manifest.json`. The **Pikov LiveSTT** card appears on the page.
+After **Finish** the program transcribes the whole recording again. The panel then shows the final text, which you can copy or save, and the meeting with its sound is in the library of the program. Clicking the icon in another tab finishes the current recording and starts a new one. If the browser closes, the recording ends 30 seconds later and everything recorded so far is kept.
 
-**5. Pin the icon.** Click the puzzle piece next to the address bar and the pin next to **Pikov LiveSTT**.
+**Updating.** After you update the program, click the round arrow on the card of the extension.
 
-To update, replace the files in the same folder and click the round arrow on the card. Save your transcript first, because this ends the recording.
-
-**6. Try it once.** Open any tab with a video and click the icon: the panel opens and the recording starts at once. Click **Finish**. Now choose the language with the button in the upper-right corner of the panel; it works only between recordings. If you need your own words too, tick **Record my microphone** and allow access on the page that opens. The choice applies from the next recording.
-
-At the meeting, open its tab and click the icon. At the end click **Finish**, wait for **Finished processing audio.** and click **Save .md**.
-
-**Local server** in **Settings and help** is the address of the recognition server. It can only be on the same computer.
-
-More about the server, the files and problems: [Transcribe a browser tab](browser-transcription.md).
+**If you used the extension before 1.4.0.** It needed Docker; this one does not. Save the texts you still need from the old panel, because they do not move to the new extension. Then click **Remove** on the old card and install the new one as described above. If you set up the recognition server only for the extension, [you can remove it](docker-server.md#manage-the-service).
 
 ## A meeting in a virtual machine
 
-There are two ways. Nothing has to be connected between the two computers in either of them.
+There are three ways.
 
-**The program on the physical computer.** The physical computer plays the sound of the virtual machine, and the program records it as **Computer**. Your voice comes from **Microphone**. Recognition and the minutes run at the full speed of the computer. The sound card of the virtual machine must be connected, and its sound must go to the default playback device of the physical computer.
+**The program on the physical computer records the sound.** The physical computer plays the sound of the virtual machine, and the program records it as **Computer**. Your voice comes from **Microphone**. Nothing has to be set up in the machine. Its sound card must be connected, and its sound must go to the default playback device of the physical computer.
+
+**The program on the physical computer, the extension in the virtual machine.** The browser in the machine sends the sound of a tab to the program over the network:
+
+1. On the physical computer open **Settings** in the program and check **Accept the extension from other computers**. Windows may ask whether to let the program through the firewall: allow it for the kind of network that connects the two machines.
+2. Copy the `chrome-extension` folder into the virtual machine and install it there as described in [The Chrome extension](#the-chrome-extension).
+3. In the machine open the panel, then **Settings and help**. Enter the address and the key that the program shows. If it shows several addresses, take the one from the network that the machine is connected to. Chrome asks for permission to reach this address.
+
+The sound goes through the network without encryption, and whoever has the key can send recordings to the program. Use this only in a network you trust, and turn it off when you no longer need it.
 
 **The program inside the virtual machine.** Install it there in the same way; the machine needs Windows 11 x64, Node.js and the internet for the installation. No graphics card is needed: speech is recognized on the processor. Telling speakers apart takes longer without a card, and the minutes are better left to a computer with one. Your voice is recorded only if the microphone is connected to the machine.
 
-Record one minute and look at both levels before the first important meeting.
-
-The Chrome extension inside a virtual machine cannot use a server on the physical computer.
+Record one minute and look at the levels before the first important meeting.
 
 ## Another language
 

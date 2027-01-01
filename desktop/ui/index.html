@@ -180,19 +180,20 @@ function name(names,s){return names[s]||(s==='me'?t('me'):s==='?'?t('unknown'):t
 const working=m=>status.working?.id===m.id?status.working:null,inWork=m=>!!working(m)||status.waiting.includes(m.id);
 function stageText(now){const stage=now.stage==='minutes'?'makingMinutes':now.stage;return t(stage)+(now.progress?' '+Math.round(now.progress*100)+' %':'')}
 function stateText(m){const now=working(m);return now?stageText(now):inWork(m)?t('queued'):t(m.state)}
-function drawHeader(){const r=status.recording;const little=status.free!=null&&status.free<1e9;$('space').hidden=!little;if(little)$('space').textContent=t('little')+' '+size(status.free);$('record').textContent=r?'■ '+t('stop'):'● '+t('record');$('record').classList.toggle('on',!!r);
-  $('title').hidden=!!r;$('clock').hidden=$('pause').hidden=!r;if(r){$('clock').textContent=hms(r.seconds);const word=t(r.paused?'resume':'pause');$('pause').firstChild.textContent=r.paused?'▶':'❚❚';$('pause').lastChild.textContent=word;$('pause').title=word;$('pause').setAttribute('aria-label',word);SIDES.forEach((k,n)=>take(n,r[k].on))}
+function drawHeader(){const r=status.recording;if(r)ofTab=!!r.tab;const little=status.free!=null&&status.free<1e9;$('space').hidden=!little;if(little)$('space').textContent=t('little')+' '+size(status.free);$('record').textContent=r?'■ '+t('stop'):'● '+t('record');$('record').classList.toggle('on',!!r);
+  $('title').hidden=!!r;$('clock').hidden=$('pause').hidden=!r;if(r){$('clock').textContent=hms(r.seconds);const word=t(r.paused?'resume':'pause');$('pause').firstChild.textContent=r.paused?'▶':'❚❚';$('pause').lastChild.textContent=word;$('pause').title=word;$('pause').setAttribute('aria-label',word);SIDES.forEach((k,n)=>take(n,r[k].on))}else if(!r&&ofTab){ofTab=false;usual().forEach((on,n)=>sides[n]=on)}
   SIDES.forEach((k,n)=>{const m=$('m-'+k),d=r?.[k],problem=sides[n]&&d?.problem||'';m.setAttribute('aria-checked',sides[n]);m.classList.toggle('bad',!!problem);m.firstChild.textContent=problem||t(k);m.title=problem||t(sides[n]?'switchOff':'switchOn');m.querySelector('b').style.width=(d&&sides[n]&&!r.paused?Math.min(100,Math.sqrt(d.level)*100):0)+'%'})}
 // What is recorded: the computer and the microphone. The choice stays for the next recording.
-const SIDES=['system','microphone'],sides=[...(keep('sides')||'11')].map(x=>x!=='0');
-function take(n,on){if(sides[n]===on)return;sides[n]=on;keep('sides',sides.map(Number).join(''))}
+// A browser tab is recorded with a choice of its own.
+const SIDES=['system','microphone'],usual=()=>[...(keep('sides')||'11')].map(x=>x!=='0'),sides=usual();let ofTab=false;
+function take(n,on){if(sides[n]===on)return;sides[n]=on;if(!ofTab)keep('sides',sides.map(Number).join(''))}
 // Start, switches, pause and stop go to the program one after another, in the order of the clicks.
 // Until the last one is done, an answer about the recording that was on its way shows the past.
 let turnOf=Promise.resolve(),waits=0,moves=0,current=null,halted=false;
 function order(f){waits++;moves++;const done=turnOf.then(f);turnOf=done.catch(()=>{}).then(()=>{waits--;moves++});return done}
 const mine=()=>{const r=status.recording;if(r){SIDES.forEach((k,n)=>r[k].on=sides[n]);r.paused=halted}};
 async function readStatus(){const seen=moves;status=await api('status');if(waits||seen!==moves)mine();else{current=status.recording?.id??null;halted=!!status.recording?.paused}}
-function switchSide(n){const on=!sides[n];take(n,on);tell('sides '+sides.map(Number).join(''));mine();drawHeader();act(()=>order(async()=>{const id=current??(await api('status')).recording?.id;if(id)await api('switch',{id,side:SIDES[n],on})}))()}
+function switchSide(n){const on=!sides[n];take(n,on);if(!ofTab)tell('sides '+sides.map(Number).join(''));mine();drawHeader();act(()=>order(async()=>{const id=current??(await api('status')).recording?.id;if(id)await api('switch',{id,side:SIDES[n],on})}))()}
 SIDES.forEach((k,n)=>$('m-'+k).onclick=()=>switchSide(n));
 $('pause').onclick=()=>{const id=status.recording?.id,on=!halted;if(!id)return;halted=on;mine();drawHeader();act(()=>order(()=>api('pause',{id,on})))()};
 function fromMenu(...on){moves++;on.forEach((x,n)=>take(n,x));mine();drawHeader()}

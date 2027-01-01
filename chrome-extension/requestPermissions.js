@@ -36,8 +36,13 @@ async function requestMicrophone() {
         // recording indicator lit for no reason.
         stream.getTracks().forEach((track) => track.stop());
 
-        // A recording that is running takes it at once.
-        void chrome.runtime.sendMessage({ target: "offscreen", type: "microphone", on: true }).catch(() => {});
+        // The recording it was asked for takes it at once, unless the user has
+        // changed their mind while the prompt was open.
+        const { recordMicrophone } = await chrome.storage.local.get({ recordMicrophone: false });
+        const sessionId = new URLSearchParams(location.search).get("for");
+        if (recordMicrophone && sessionId) {
+            void chrome.runtime.sendMessage({ target: "offscreen", type: "microphone", on: true, sessionId }).catch(() => {});
+        }
 
         say(t("Access granted. You can close this tab."));
         setTimeout(() => window.close(), 1200);

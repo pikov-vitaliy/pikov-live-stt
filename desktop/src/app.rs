@@ -199,6 +199,8 @@ pub struct Capturing {
     pub seconds: f64,
     pub paused: bool,
     pub on: [bool; 2],
+    /// A browser tab, recorded through the extension.
+    pub tab: bool,
     /// Seconds since the last sound, nothing if there was none yet.
     pub silent: [Option<f64>; 2],
     /// The computer, the communications device and the microphone do not work.
@@ -408,6 +410,7 @@ impl App {
                 "id": id,
                 "seconds": r.seconds(),
                 "paused": r.is_paused(),
+                "tab": r.is_tab(),
                 "system": {"on": r.is_on(Side::Computer), "level": r.system.take_level().max(r.calls.take_level()), "problem": r.system.problem().or(r.calls.problem())},
                 "microphone": {"on": r.is_on(Side::Microphone), "level": r.microphone.take_level(), "problem": r.microphone.problem()},
             })
@@ -427,20 +430,8 @@ impl App {
     pub fn library(&self) -> Res<Value> {
         let revision = self.store.revision();
         let mut meetings = Vec::new();
-        for mut meeting in self.store.list()? {
-            if unfinished(&meeting) {
-                let work = self.work.lock().unwrap();
-                if self.refuse_if_busy(&work, &meeting.id).is_ok() {
-                    // Work that ended a moment ago has stored its result by now.
-                    meeting = self.store.load(&meeting.id)?;
-                    if unfinished(&meeting) {
-                        // Nobody works on it: the last change could not be saved.
-                        meeting.state = State::Failed;
-                        meeting.note =
-                            "The result could not be saved. Check the free space and transcribe again.".into();
-                    }
-                }
-            }
+        for meeting in self.store.list()? {
+            let meeting = self.as_it_is(meeting)?;
             let (sound, text, whole) = crate::library::sizes(&self.store, &meeting.id);
             let mut value = json!(meeting);
             value["sound"] = sound.into();
@@ -451,6 +442,23 @@ impl App {
             meetings.push(value);
         }
         Ok(json!({"revision": revision, "meetings": meetings, "folder": self.store.root()}))
+    }
+
+    /// The meeting with its true state, even if the last one could not be saved.
+    pub fn as_it_is(&self, mut meeting: Meeting) -> Res<Meeting> {
+        if unfinished(&meeting) {
+            let work = self.work.lock().unwrap();
+            if self.refuse_if_busy(&work, &meeting.id).is_ok() {
+                // Work that ended a moment ago has stored its result by now.
+                meeting = self.store.load(&meeting.id)?;
+                if unfinished(&meeting) {
+                    // Nobody works on it: the last change could not be saved.
+                    meeting.state = State::Failed;
+                    meeting.note = "The result could not be saved. Check the free space and transcribe again.".into();
+                }
+            }
+        }
+        Ok(meeting)
     }
 
     /// The live text. The window asks for it when the version in the status changes.
@@ -573,11 +581,18 @@ impl App {
     pub fn switch(&self, id: &str, side: Side, on: bool) -> Res<()> {
         let work = self.work.lock().unwrap();
         let recorder = running(&work, id)?;
-        // First the list of files: a crash must not lose the new one.
-        if on && side == Side::Microphone && !self.store.load(id)?.audio.iter().any(|name| name == MICROPHONE) {
-            self.store.update(id, |m| m.audio.push(MICROPHONE.into()))?;
+        if on && side == Side::Microphone {
+            self.expect_microphone(id)?;
         }
         recorder.switch(side, on);
+        Ok(())
+    }
+
+    /// First the list of files: a crash must not lose the new one.
+    pub fn expect_microphone(&self, id: &str) -> Res<()> {
+        if !self.store.load(id)?.audio.iter().any(|name| name == MICROPHONE) {
+            self.store.update(id, |m| m.audio.push(MICROPHONE.into()))?;
+        }
         Ok(())
     }
 
@@ -649,6 +664,7 @@ impl App {
             seconds: r.seconds(),
             paused: r.is_paused(),
             on: [Side::Computer, Side::Microphone].map(|side| r.is_on(side)),
+            tab: r.is_tab(),
             silent: [latest, r.microphone.silent_for()],
             broken: [&r.system, &r.calls, &r.microphone].map(|source| source.problem().is_some()),
         })
