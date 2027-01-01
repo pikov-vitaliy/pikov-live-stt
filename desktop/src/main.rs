@@ -129,9 +129,9 @@ fn run() -> Res<()> {
     };
     // The question to the page whether it can be closed, until it answers.
     let mut asked: Option<Instant> = None;
-    // The title and the microphone for a recording that is started without the page.
-    let mut next = (String::new(), true);
-    let (mut dot, mut reported) = (false, false);
+    // The title, the microphone and the folder for a recording started without the page.
+    let mut next = (String::new(), true, String::new());
+    let (mut dot, mut reported) = (false, [false; 3]);
     let kept = home.join("window.json");
     events.run(move |event, _, flow| {
         // The icon follows the recording, whoever has started or stopped it.
@@ -145,11 +145,11 @@ fn run() -> Res<()> {
             window.set_taskbar_icon(icon);
         }
         // A recording without sound must not stay unnoticed behind a hidden window.
-        let problem = capturing.as_ref().is_some_and(|(_, problem)| problem.is_some());
-        if problem && !reported {
+        let broken = capturing.as_ref().map_or([false; 3], |(_, broken)| *broken);
+        if (0..3).any(|source| broken[source] && !reported[source]) {
             show(&window);
         }
-        reported = problem;
+        reported = broken;
         let mut close = || {
             if app.is_recording() {
                 // Closing by accident must not end the recording of a meeting.
@@ -172,12 +172,17 @@ fn run() -> Res<()> {
             Event::UserEvent(Said::Tray(Asked::Show)) => show(&window),
             // Without the page, which may be busy or broken, and not here: the disk may be slow.
             Event::UserEvent(Said::Tray(what @ (Asked::Start | Asked::Stop))) => {
-                let (app, say, (title, microphone)) = (app.clone(), say.clone(), next.clone());
+                let (app, say, (title, microphone, folder)) = (app.clone(), say.clone(), next.clone());
                 std::thread::spawn(move || {
                     // A second click finds the work done.
                     let now = app.capturing().map(|(id, _)| id);
                     let done = match (what, capturing) {
-                        (Asked::Start, None) if now.is_none() => app.start(&title, microphone),
+                        (Asked::Start, None) if now.is_none() => match app.start(&title, microphone) {
+                            Ok(m) => app.store.update(&m.id, |m| m.folder = folder).map_err(Into::into),
+                            // Two quick clicks: the other one was first.
+                            Err(_) if app.capturing().is_some() => return,
+                            failed => failed,
+                        },
                         (Asked::Stop, Some((id, _))) if now.as_ref() == Some(&id) => app.stop(Some(&id)),
                         _ => return,
                     };
@@ -192,6 +197,8 @@ fn run() -> Res<()> {
             }
             Event::UserEvent(Said::Page(text)) => match text.as_str() {
                 // Everything typed in the page is stored.
+                // It is alive and storing what was typed.
+                "closing" => asked = None,
                 "saved" => {
                     asked = None;
                     if !app.is_recording() {
