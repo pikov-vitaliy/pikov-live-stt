@@ -191,12 +191,9 @@ async function finishEarlierMeeting(transcript) {
 
 /** Every meeting is complete and nothing was recording when the last one ended. */
 async function closeOffscreenIfIdle() {
-    closeAsked = startingCaptures > 0;
-    if (closeAsked) {
-        return;
-    }
     const { activeCaptureTabId } = await chrome.storage.session.get({ activeCaptureTabId: null });
-    if (activeCaptureTabId === null) {
+    closeAsked = startingCaptures > 0;
+    if (activeCaptureTabId === null && !closeAsked) {
         await chrome.offscreen.closeDocument();
     }
 }

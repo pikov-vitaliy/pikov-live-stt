@@ -60,7 +60,7 @@ function setup({ saved = () => true, openTab = async () => {}, answer = async ()
   });
   return {
     meetings, published, notified, sockets, recorders, files, tabs,
-    choose: async (name) => { handle = name; await meetings.attachFile(); },
+    choose: async (name, ...id) => { handle = name; await meetings.attachFile(...id); },
     types: () => notified.map(({ type }) => type).filter((type) => type !== "autosave"),
     begin: async (tab) => {
       await meetings.start(request(tab));
@@ -150,14 +150,30 @@ test("a transcript that could not be stored is tried again before the document c
 });
 
 test("the end of a recording is told again with its tab when the first message was lost", async () => {
-  let tries = 0;
-  const room = setup({ saved: ({ type }) => (type === "session-ended" && tries++ === 0 ? "lost" : true) });
-  await room.begin(1);
-  room.sockets[0].message(said("One"));
-  room.sockets[0].message({ type: "ready_to_stop" });
-  await settle();
-  assert.deepEqual(room.types().slice(-3), ["session-ended", "session-ended", "close-offscreen"]);
-  assert.equal(room.notified.at(-2).sourceTabId, 1);
+  for (const text of ["One", ""]) {
+    let tries = 0;
+    const room = setup({ saved: ({ type }) => (type === "session-ended" && tries++ === 0 ? "lost" : true) });
+    await room.begin(1);
+    if (text) room.sockets[0].message(said(text));
+    room.sockets[0].message({ type: "ready_to_stop" });
+    await settle();
+    assert.deepEqual(room.types().slice(-3), ["session-ended", "session-ended", "close-offscreen"]);
+    assert.equal(room.notified.at(-2).sourceTabId, 1);
+  }
+});
+
+test("a meeting stored late does not take the place of the latest one", async () => {
+  let full = true;
+  const room = setup({ saved: () => !full });
+  for (const tab of [1, 2]) {
+    await room.begin(tab);
+    room.sockets.at(-1).message(said(`Text ${tab}`));
+    full = tab === 1;
+    room.sockets.at(-1).message({ type: "ready_to_stop" });
+    await settle();
+  }
+  assert.deepEqual(room.types().slice(-3), ["session-ended", "meeting-finished", "close-offscreen"]);
+  assert.equal(room.notified.at(-2).completedTranscript.sessionId, "s1");
 });
 
 test("a file chosen for a reopened transcript is left to the panel", async () => {
@@ -165,8 +181,9 @@ test("a file chosen for a reopened transcript is left to the panel", async () =>
   await room.begin(1);
   room.sockets[0].message(said("Shown elsewhere"));
   await settle();
-  await room.meetings.attachFile("an older one");
+  await room.choose("older.md", "an older one");
   assert.equal(room.meetings.current.writer.isAttached, false);
+  assert.deepEqual(room.files, {});
   assert.deepEqual(room.meetings.earlier, { unsaved: [], finishing: [] });
   await room.begin(2);
   assert.deepEqual(room.meetings.earlier.finishing, ["s1"]);
@@ -219,6 +236,7 @@ test("a file replaced by the new meeting is not written by the earlier one again
   release();
   await choosing;
   assert.equal(room.files["same.md"], "Two", "a write on its way must not land last");
+  room.sockets[0].message(said("One and its end"));
   room.sockets[0].message({ type: "ready_to_stop" });
   await settle();
   assert.equal(room.files["same.md"], "Two");

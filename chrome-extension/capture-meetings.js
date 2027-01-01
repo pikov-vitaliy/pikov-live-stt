@@ -86,7 +86,7 @@ export class CaptureMeetings {
     async save(message) {
         const transcript = message.completedTranscript;
         const answer = await this.notify(message);
-        if (answer?.saved === true || !hasText(transcript)) {
+        if (answer?.saved === true) {
             this.unsaved.delete(transcript.sessionId);
         } else {
             this.unsaved.set(transcript.sessionId, message);
@@ -98,8 +98,15 @@ export class CaptureMeetings {
         if (busy()) {
             return;
         }
-        for (const message of [...this.unsaved.values()]) {
-            await this.save(message);
+        for (const [id, message] of [...this.unsaved]) {
+            if (id === this.current.session.sessionId) {
+                await this.save(message);
+            } else if (hasText(message.completedTranscript)) {
+                // A later meeting is the latest one by now.
+                await this.save({ type: "meeting-finished", completedTranscript: message.completedTranscript });
+            } else {
+                this.unsaved.delete(id);
+            }
         }
         if (!this.unsaved.size && !busy()) {
             await this.notify({ type: "close-offscreen" });
@@ -127,7 +134,7 @@ export class CaptureMeetings {
     /** What the panel needs to know besides the current recording. */
     get earlier() {
         return {
-            unsaved: [...this.unsaved.values()].map(({ completedTranscript }) => completedTranscript),
+            unsaved: [...this.unsaved.values()].map(({ completedTranscript }) => completedTranscript).filter(hasText),
             finishing: [...this.finishing].map(({ session }) => session.sessionId),
         };
     }
