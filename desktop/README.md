@@ -53,4 +53,5 @@ cargo build --release
 - "Me" is whoever the microphone hears. If nothing was played by the computer, the voices in the room are told apart instead.
 - Sentences that the microphone picked up from loudspeakers are removed by comparing the text. Headphones give a cleaner result.
 - A recording that lost its device, or a track that ends early, is marked in the meeting and in the saved Markdown.
+- When Windows switches to another device, the first fraction of a second on the new one may be missing.
 - Text appears after the meeting. For live text in a browser tab use the extension in `chrome-extension`.

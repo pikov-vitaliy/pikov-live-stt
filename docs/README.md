@@ -1,15 +1,19 @@
-# Документация Pikov LiveSTT
+# Pikov LiveSTT documentation
 
-Pikov LiveSTT выполняет локальную транскрипцию браузерных видеоконференций и роликов: звук вкладки и, по желанию, микрофон уходят в WhisperLiveKit на этой же машине, результат читается в боковой панели браузера и пишется в Markdown.
+Pikov LiveSTT transcribes meetings and videos playing in a Chromium tab. The
+extension sends the tab's audio and, optionally, your microphone to WhisperLiveKit
+on the same computer. You can follow the transcript in the side panel and save
+it as Markdown.
 
-| Документ | Когда открывать |
+| Guide | What it covers |
 |---|---|
-| [Операционная инструкция](LOCAL-CONFERENCE-TRANSCRIPTION-RU.md) | Первый запуск, запуск после перезагрузки Windows, повседневная работа, проверка сервиса, экспорт |
-| [Состояние и принятые решения](LOCAL-CONFERENCE-STATE-RU.md) | Что работает сейчас, почему сделано именно так, что осталось открытым |
-| [Полный перечень изменений](LOCAL-CONFERENCE-TRANSCRIPTION-CHANGES-RU.md) | Чем текущий контур отличается от исходного `v0.2.25` |
-| [Аудит зависимостей и уязвимостей](SECURITY-AUDIT-2026-08-16.md) | Проверка публикационного кандидата, применённое обновление и VEX-решение по ложному срабатыванию |
-| [Инструкция к расширению](../chrome-extension/README.md) | Установка расширения, кнопки панели, микрофон, экспорт |
+| [Transcribe a browser tab on Windows](browser-transcription.md) | First run, startup after a reboot, service checks, meeting controls, and export |
+| [Browser architecture](browser-architecture.md) | How capture, transcription, and recovery work, design decisions, and open questions |
+| [Changes from upstream](changes-from-upstream.md) | How the browser workflow differs from WhisperLiveKit `v0.2.25` |
+| [Dependency audit and VEX decisions](SECURITY-AUDIT-2026-08-16.md) | Publication candidate, build dependency update, and the PyTorch false positive |
+| [Browser extension](../chrome-extension/README.md) | Installation, side panel controls, microphone access, and file formats |
 
-Если распознавание молчит, а сервис выглядит здоровым — начните с
-`pwsh -File scripts\check-conference-service.ps1`: `/health` в этом контуре
-не является доказательством работоспособности.
+If the panel stays blank even though `/health` reports `ready=true`, run
+`pwsh -File scripts\check-conference-service.ps1` from the repository root.
+The script sends a speech sample through the recognizer. The health endpoint
+only checks whether the server has initialized the transcription engine.
