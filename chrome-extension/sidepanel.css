@@ -268,3 +268,15 @@ button:disabled {
         transition: border-color 120ms ease;
     }
 }
+
+.toggle {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    cursor: pointer;
+}
+
+.toggle input {
+    width: auto;
+    margin: 0;
+}

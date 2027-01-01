@@ -489,7 +489,7 @@ test("a revoked write permission is reported instead of throwing", async () => {
 
   await writer.attach();
   assert.equal(await writer.flush("текст"), false);
-  assert.match(writer.lastError, /разрешени/i);
+  assert.match(writer.lastError, /no permission/i);
 });
 
 test("a failing write surfaces its error and does not wedge later writes", async () => {

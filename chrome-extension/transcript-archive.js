@@ -1,3 +1,5 @@
+import { t } from "./language.js";
+
 function parseTimestamp(value) {
     if (typeof value === "number" && Number.isFinite(value)) {
         return value;
@@ -355,7 +357,7 @@ export class TranscriptArchive {
 /**
  * Escape only what would otherwise change how the text renders. Speech is full
  * of parentheses, dashes and quotes; backslash-escaping all of them turns
- * "IT-отдел (3 человека)" into "IT-отдел \(3 человека\)" and makes the export
+ * "IT (3 people)" into "IT \(3 people\)" and makes the export
  * unpleasant to read and to paste anywhere that is not a Markdown renderer.
  * Angle brackets and ampersands stay escaped because an exported transcript may
  * well be rendered as HTML.
@@ -478,7 +480,7 @@ export function makeTranscriptFilename(date = new Date(), title = "") {
     const pad = (number) => String(number).padStart(2, "0");
     const stamp = `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())} ${pad(value.getHours())}-${pad(value.getMinutes())}`;
     const name = sanitizeFilenamePart(title);
-    return `${stamp} ${name || "стенограмма"}.md`;
+    return `${stamp} ${name || t("transcript")}.md`;
 }
 
 export const TRANSCRIPT_FORMATS = ["dialogue", "timestamps", "plain"];
@@ -487,15 +489,15 @@ function renderTimestamped(lines) {
     return lines.map((line) => {
         const span = line.start && line.end
             ? `${toClock(line.start)}–${toClock(line.end)}`
-            : toClock(line.start || line.end) || "без метки времени";
-        return `- **[${span} · Спикер ${line.speaker}]:** ${escapeMarkdownText(line.text)}`;
+            : toClock(line.start || line.end) || t("no time");
+        return `- **[${span} · ${t("Speaker {0}", line.speaker)}]:** ${escapeMarkdownText(line.text)}`;
     });
 }
 
 /**
  * Consecutive lines from one speaker become one block, headed by the moment it
  * started. With diarization off every line carries speaker 1, so the label is
- * dropped entirely rather than repeated as a meaningless "Спикер 1" on
+ * dropped entirely rather than repeated as a meaningless "Speaker 1" on
  * every paragraph.
  */
 function renderDialogue(lines, { markdown = true, groupTurns = true } = {}) {
@@ -528,7 +530,7 @@ function renderDialogue(lines, { markdown = true, groupTurns = true } = {}) {
         if (output.length) {
             output.push("");
         }
-        const label = [labelSpeakers ? `Спикер ${block.speaker}` : "", toClock(block.start)]
+        const label = [labelSpeakers ? t("Speaker {0}", block.speaker) : "", toClock(block.start)]
             .filter(Boolean)
             .join(" · ");
         output.push(markdown ? `**${label}**` : `[${label}]`, "");
@@ -557,7 +559,7 @@ function toLocalClock(value) {
 /**
  * Split the lines into the recorded stretches they belong to.
  *
- * A stretch opens every time the user presses "Продолжить", by which point
+ * A stretch opens every time the user presses "Resume", by which point
  * they are usually watching something else — so each one is headed by the tab
  * title captured at that moment. A line belongs to the last stretch that had
  * opened by the time it started.
@@ -603,32 +605,32 @@ export function formatTranscriptMarkdown({
     const chosen = TRANSCRIPT_FORMATS.includes(format) ? format : "dialogue";
     const plain = chosen === "plain";
     const state = finalized
-        ? "Финализировано сервером"
-        : "Промежуточный экспорт — сервер ещё не подтвердил финализацию";
+        ? t("Completed by the server")
+        : t("Interim export: the server has not confirmed the end yet");
 
-    const heading = title ? `Стенограмма: ${escapeMarkdownText(title)}` : "Стенограмма видеоконференции";
+    const heading = title ? t("Transcript: {0}", escapeMarkdownText(title)) : t("Meeting transcript");
     const documentLines = plain ? [heading, ""] : [
         `# ${heading}`,
         "",
-        "> Автоматическая транскрипция. Перед распространением проверьте текст и атрибуцию спикеров.",
+        t("> Transcribed automatically. Check the text and the speakers before you share it."),
         "",
     ];
 
     documentLines.push(
-        `- Начато: ${toLocalString(startedAt)}`,
-        `- Завершено: ${toLocalString(endedAt)}`,
-        `- Экспортировано: ${toLocalString(exportedAt)}`,
-        `- Начато (UTC): ${toIsoString(startedAt)}`,
-        `- Статус: ${state}`,
-        "- Источник: аудио вкладки браузера",
-        `- Реплик: ${entries.length}`,
+        t("- Started: {0}", toLocalString(startedAt)),
+        t("- Ended: {0}", toLocalString(endedAt)),
+        t("- Exported: {0}", toLocalString(exportedAt)),
+        t("- Started (UTC): {0}", toIsoString(startedAt)),
+        t("- Status: {0}", state),
+        t("- Source: browser tab audio"),
+        t("- Lines: {0}", entries.length),
         "",
-        plain ? "Текст" : "## Текст",
+        plain ? t("Text") : t("## Text"),
         "",
     );
 
     if (entries.length === 0) {
-        documentLines.push(plain ? "Финализированных реплик пока нет." : "_Финализированных реплик пока нет._");
+        documentLines.push(plain ? t("No completed lines yet.") : t("_No completed lines yet._"));
     } else {
         const groups = groupBySegment(entries, segments);
         let first = true;
@@ -638,7 +640,7 @@ export function formatTranscriptMarkdown({
                     documentLines.push("");
                 }
                 const clock = toLocalClock(group.segment.startedAt);
-                const name = group.segment.title ? escapeMarkdownText(group.segment.title) : "фрагмент";
+                const name = group.segment.title ? escapeMarkdownText(group.segment.title) : t("part");
                 const heading = [clock, name].filter(Boolean).join(" — ");
                 documentLines.push(plain ? heading : `### ${heading}`, "");
             }
@@ -654,11 +656,11 @@ export function formatTranscriptMarkdown({
     if (!finalized && unfinished) {
         documentLines.push(
             "",
-            plain ? "Нефинализированный фрагмент" : "## Нефинализированный фрагмент",
+            plain ? t("Unconfirmed text") : t("## Unconfirmed text"),
             "",
         );
         if (!plain) {
-            documentLines.push("> Этот фрагмент может измениться после обработки сервером.", "");
+            documentLines.push(t("> The server may still change this part."), "");
         }
         documentLines.push(plain ? unfinished : escapeMarkdownBlock(unfinished));
     }

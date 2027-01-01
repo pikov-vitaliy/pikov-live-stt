@@ -46,6 +46,14 @@ a separate permission grant. It's off by default.
 See [Transcribe a browser tab on Windows](../docs/browser-transcription.md)
 for Docker Desktop startup, recovery after a reboot, and troubleshooting.
 
+## Interface language
+
+The panel is in English. The **Русский** button switches it to Russian and back.
+It is available between recordings, once the live file is disconnected, so that
+one meeting is always written in one language.
+Exported and linked files use the language of the panel. The text of the meeting itself is never
+translated.
+
 ## Recording controls
 
 | Control | Effect |

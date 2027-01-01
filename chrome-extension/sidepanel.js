@@ -8,6 +8,7 @@ import {
     makeTranscriptFilename,
     toSeconds,
 } from "./transcript-archive.js";
+import { getLanguage, setLanguage, t, translatePage } from "./language.js";
 import { copyMarkdownToClipboard, downloadMarkdown } from "./transcript-actions.js";
 import { TranscriptView, isPinnedToBottom } from "./transcript-view.js";
 import {
@@ -60,6 +61,7 @@ const clearScreenButton = element("clearScreenButton");
 const microphoneToggle = element("microphoneToggle");
 const microphoneStatusElement = element("microphoneStatus");
 const emptyHintElement = element("emptyHint");
+const languageButton = element("languageButton");
 
 const scheduleFrame = typeof globalThis.requestAnimationFrame === "function"
     ? globalThis.requestAnimationFrame.bind(globalThis)
@@ -75,7 +77,7 @@ let fileHandle = null;
 let offscreenWritesFile = false;
 let lastFileError = null;
 let diagnostics = null;
-// "Очистить экран": how much of each line was already on screen when the user
+// "Clear screen": how much of each line was already on screen when the user
 // cleared. The archive and the file are never touched — the screen is a
 // viewport, not the store.
 const hiddenTextByKey = new Map();
@@ -110,13 +112,13 @@ function localWebSocketUrl(value) {
         !loopbackHosts.has(parsed.hostname) ||
         parsed.pathname !== "/asr"
     ) {
-        throw new Error("Укажите локальный адрес вида ws://127.0.0.1:8001/asr.");
+        throw new Error(t("Enter a local address such as ws://127.0.0.1:8001/asr."));
     }
     return parsed.href;
 }
 
 function setStatus(status, error) {
-    statusElement.textContent = error ? `Ошибка: ${error}` : status;
+    statusElement.textContent = error ? t("Error: {0}", t(error)) : t(status);
 }
 
 function normalizeTranscriptFontSize(value) {
@@ -132,7 +134,7 @@ function normalizeTranscriptFontSize(value) {
 function applyTranscriptFontSize(value) {
     transcriptFontSize = normalizeTranscriptFontSize(value);
     doc.documentElement.style.setProperty("--transcript-font-size", `${transcriptFontSize}px`);
-    transcriptFontSizeLabel.textContent = `Размер текста: ${transcriptFontSize} px`;
+    transcriptFontSizeLabel.textContent = t("Text size: {0} px", transcriptFontSize);
     decreaseFontButton.disabled = transcriptFontSize <= MIN_TRANSCRIPT_FONT_SIZE;
     increaseFontButton.disabled = transcriptFontSize >= MAX_TRANSCRIPT_FONT_SIZE;
 }
@@ -173,8 +175,11 @@ function updateControls() {
     const live = isCapturing() || isPaused();
     stopButton.disabled = !live || sessionState === "stopping";
     websocketUrlInput.disabled = live;
+    // Switching reloads the panel, which would drop its link to the live file,
+    // and one meeting must be written in one language.
+    languageButton.disabled = live || Boolean(fileHandle) || offscreenWritesFile;
 
-    // Пауза и Продолжить занимают одно место: показана всегда ровно одна.
+    // Pause and Resume share one place: exactly one of them is shown.
     pauseButton.hidden = isPaused();
     resumeButton.hidden = !isPaused();
     pauseButton.disabled = sessionState !== "recording";
@@ -192,15 +197,15 @@ function updateControls() {
     saveMarkdownButton.disabled = !canExport;
 
     selectionBar.hidden = selectedKeys.size === 0;
-    selectionCount.textContent = `Выбрано реплик: ${selectedKeys.size}`;
+    selectionCount.textContent = t("Lines selected: {0}", selectedKeys.size);
 
     const duration = formatDuration(transcriptMetadata.startedAt);
     sessionClockElement.textContent = archive.size || duration
-        ? [duration, archive.size ? `${archive.size} реплик` : ""].filter(Boolean).join(" · ")
+        ? [duration, archive.size ? t("Lines: {0}", archive.size) : ""].filter(Boolean).join(" · ")
         : "";
 
     linkFileButton.hidden = Boolean(fileHandle);
-    unlinkFileButton.hidden = !fileHandle;
+    unlinkFileButton.hidden = !fileHandle && !offscreenWritesFile;
     emptyHintElement.textContent = describeEmptyTranscript();
 }
 
@@ -219,23 +224,23 @@ function describeEmptyTranscript() {
     const { chunksSent = 0, bytesSent = 0, updatesReceived = 0, serverStatus = "", socketOpen } = diagnostics || {};
 
     if (!socketOpen) {
-        return "Нет соединения с локальным сервером. Проверьте, что контейнер запущен и отвечает на 127.0.0.1:8001.";
+        return t("No connection to the local server. Check that the container is running and answers on 127.0.0.1:8001.");
     }
     if (chunksSent === 0) {
-        return "Соединение есть, но аудио из вкладки ещё не пошло. Убедитесь, что во вкладке действительно играет звук.";
+        return t("Connected, but no audio has come from the tab yet. Make sure the tab is actually playing sound.");
     }
     if (serverStatus === "no_audio_detected") {
         const kb = Math.round(bytesSent / 1024);
-        return `Отправлено ${chunksSent} фрагментов (${kb} КБ), но сервер речи не слышит.`
-            + " Обычно это значит, что вкладка молчит или звук идёт мимо неё.";
+        return t("{0} chunks sent ({1} KB), but the server hears no speech.", chunksSent, kb)
+            + t(" Usually this means the tab is silent or the sound is playing somewhere else.");
     }
-    return `Идёт распознавание: отправлено ${chunksSent} фрагментов, получено ${updatesReceived} обновлений.`
-        + " Первые слова появляются через несколько секунд после начала речи.";
+    return t("Transcribing: {0} chunks sent, {1} updates received.", chunksSent, updatesReceived)
+        + t(" The first words appear a few seconds after someone starts speaking.");
 }
 
 /** Never move the viewport out from under someone reading earlier text. */
 /**
- * What the screen should show, honouring "Очистить экран".
+ * What the screen should show, honouring "Clear screen".
  *
  * Hiding whole lines does not work here. The server keeps one line open until
  * it hears a five-second pause and appends everything said afterwards to that
@@ -370,13 +375,13 @@ function applySnapshot(snapshot, error) {
         // new one is being recorded — accepting it would replace live text.
         hideRecovery();
     }
-    setStatus(snapshot?.status || "Готово к началу транскрипции.", error);
+    setStatus(snapshot?.status || t("Ready to transcribe."), error);
     renderNow();
 }
 
 async function copyText(text, confirmation) {
     if (!text) {
-        setStatus("", "Нет текста для копирования.");
+        setStatus("", t("There is no text to copy."));
         return;
     }
     try {
@@ -396,7 +401,7 @@ function copySingleLine(key) {
     // clear it rather than let it sit there blocking redraws.
     doc.getSelection?.()?.removeAllRanges?.();
     selectionDragActive = false;
-    void copyText(formatLineForCopy(line), "Реплика скопирована.");
+    void copyText(formatLineForCopy(line), t("Line copied."));
 }
 
 function toggleSelection(key) {
@@ -468,7 +473,7 @@ async function writeFileFromPanel() {
             lastFileError = null;
         } catch (error) {
             lastFileError = error instanceof Error ? error.message : String(error);
-            setFileStatus(`Запись в файл не удалась: ${lastFileError}`);
+            setFileStatus(t("Could not write to the file: {0}", t(lastFileError)));
         }
     });
     return panelWriteQueue;
@@ -480,7 +485,7 @@ function releaseFileLink(reason) {
     fileHandle = null;
     panelLastWritten = null;
     offscreenWritesFile = false;
-    // Always clear the status: leaving "файл обновляется" on screen after the
+    // Always clear the status: leaving "the file keeps updating" on screen after the
     // file has been released is exactly the false claim this fix is about.
     setFileStatus(wasLinked ? reason : "");
     updateControls();
@@ -491,8 +496,8 @@ async function linkLiveFile() {
         // Brave ships the File System Access API disabled by default; Chrome and
         // Edge have it on. Say what to do rather than just what is missing.
         setFileStatus(
-            "Запись в файл выключена в браузере. В Brave: откройте brave://flags, найдите «File System Access API», "
-            + "включите и перезапустите браузер. Либо используйте «Сохранить .md» или Chrome/Edge.",
+            t("Writing to files is turned off in this browser. In Brave, open brave://flags, find “File System Access API”, ")
+            + t("enable it and restart the browser. Or use Save .md, Chrome or Edge."),
         );
         return;
     }
@@ -501,7 +506,7 @@ async function linkLiveFile() {
         const suggestedName = makeTranscriptFilename(new Date(), transcriptMetadata.title);
         const handle = await pickTranscriptFile({ suggestedName });
         if (!(await requestWritePermission(handle))) {
-            setFileStatus("Разрешение на запись не выдано.");
+            setFileStatus(t("Permission to write was not granted."));
             return;
         }
 
@@ -512,12 +517,12 @@ async function linkLiveFile() {
         // the file keeps growing after this panel is closed.
         await writeTranscriptFile(handle, markdownForExport("dialogue"));
         await chrome.runtime.sendMessage({ target: "offscreen", type: "file-attached" }).catch(() => {});
-        setFileStatus(`Пишу в ${handle.name}. Во время записи рядом ненадолго появляется файл .crswap — это нормально.`);
+        setFileStatus(t("Writing to {0}. A .crswap file appears next to it for a moment during each save. That is normal.", handle.name));
     } catch (error) {
         if (error?.name === "AbortError") {
             return;
         }
-        setFileStatus(`Не удалось подключить файл: ${error instanceof Error ? error.message : String(error)}`);
+        setFileStatus(t("Could not open the file: {0}", t(error instanceof Error ? error.message : String(error))));
     }
     updateControls();
 }
@@ -531,7 +536,7 @@ async function unlinkLiveFile() {
         // Nothing to clean up if the store was never created.
     }
     await chrome.runtime.sendMessage({ target: "offscreen", type: "file-detached" }).catch(() => {});
-    setFileStatus("Живая запись в файл отключена.");
+    setFileStatus(t("Live saving to a file is off."));
     updateControls();
 }
 
@@ -542,13 +547,13 @@ async function unlinkLiveFile() {
 function describeSaved(session) {
     const when = session?.savedAt ? new Date(session.savedAt) : null;
     const stamp = when && !Number.isNaN(when.getTime())
-        ? `${String(when.getDate()).padStart(2, "0")}.${String(when.getMonth() + 1).padStart(2, "0")} в ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`
-        : "дата неизвестна";
-    const name = session?.title ? `«${session.title}»` : "встреча без названия";
+        ? when.toLocaleString(getLanguage(), { dateStyle: "medium", timeStyle: "short" })
+        : t("date unknown");
+    const name = session?.title ? `“${session.title}”` : t("untitled meeting");
     const count = session?.summary?.lineCount ?? 0;
     const preview = String(session?.summary?.preview || "").trim();
-    const head = `${name}, ${stamp} — ${count} реплик.`;
-    return preview ? `${head} Начало: «${preview.slice(0, 100)}…»` : head;
+    const head = t("{0}, {1}. Lines: {2}.", name, stamp, count);
+    return preview ? t("{0} It begins: “{1}…”", head, preview.slice(0, 100)) : head;
 }
 
 function showRecovery(session) {
@@ -582,27 +587,28 @@ chrome.runtime.onMessage.addListener((message) => {
     } else if (message.type === "error") {
         // Show the failure without touching session state: the capture the
         // panel is attached to may well still be running.
-        setStatus("", message.error || "Не удалось запустить транскрипцию.");
+        setStatus("", message.error || t("Could not start transcription."));
     } else if (message.type === "file-released") {
-        releaseFileLink("Файл этой встречи отвязан. Для новой записи выберите файл заново.");
+        releaseFileLink(t("This meeting’s file is closed. Choose a file again for the next one."));
     } else if (message.type === "file-status") {
         offscreenWritesFile = Boolean(message.status?.attached);
         lastFileError = message.status?.error || null;
         if (lastFileError) {
-            setFileStatus(`Запись в файл не удалась: ${lastFileError}`);
+            setFileStatus(t("Could not write to the file: {0}", t(lastFileError)));
         } else if (offscreenWritesFile) {
-            setFileStatus("Файл обновляется, даже когда панель закрыта.");
+            setFileStatus(t("The file keeps updating even when this panel is closed."));
         } else if (fileHandle) {
-            setFileStatus("Файл обновляется только пока панель открыта.");
+            setFileStatus(t("The file updates only while this panel is open."));
         } else {
             setFileStatus("");
         }
+        updateControls();
     } else if (message.type === "background-failure") {
         // A failure in autosave or file writing must be readable here rather
         // than only as an anonymous rejection in the extension's error log.
-        setStatus("", `Фоновая операция «${message.what}» не удалась: ${message.error}`);
+        setStatus("", t("Background task “{0}” failed: {1}", t(message.what), t(message.error)));
     } else if (message.type === "persistence-error") {
-        setStatus("", message.error || "Не удалось временно сохранить стенограмму. Сохраните .md до начала новой встречи.");
+        setStatus("", message.error || t("Could not keep a copy of the transcript. Save the .md before you start another meeting."));
     }
 });
 
@@ -611,7 +617,7 @@ websocketUrlInput.addEventListener("change", async () => {
         const normalized = localWebSocketUrl(websocketUrlInput.value.trim());
         websocketUrlInput.value = normalized;
         await chrome.storage.local.set({ websocketUrl: normalized });
-        setStatus("Адрес сохранён для следующей встречи.");
+        setStatus(t("Address saved for the next meeting."));
     } catch (error) {
         websocketUrlInput.value = DEFAULT_WEBSOCKET_URL;
         setStatus("", error instanceof Error ? error.message : String(error));
@@ -627,6 +633,12 @@ formatSelect.addEventListener("change", async () => {
     }
 });
 
+languageButton.addEventListener("click", async () => {
+    await chrome.storage.local.set({ language: getLanguage() === "ru" ? "en" : "ru" });
+    // Everything on the panel is rebuilt from the saved state.
+    globalThis.location.reload();
+});
+
 stopButton.addEventListener("click", () => {
     void chrome.runtime.sendMessage({ target: "offscreen", type: "stop" }).catch((error) => {
         setStatus("", error.message);
@@ -636,7 +648,7 @@ stopButton.addEventListener("click", () => {
 pauseButton.addEventListener("click", () => {
     void chrome.runtime.sendMessage({ target: "offscreen", type: "pause" }).catch(() => {});
     void chrome.runtime.sendMessage({ target: "background", type: "paused-capture" }).catch(() => {});
-    setStatus("Пауза. Файл сохранён до этого места; продолжите, когда понадобится.");
+    setStatus(t("Paused. The file is saved up to this point. Resume whenever you are ready."));
 });
 
 resumeButton.addEventListener("click", () => {
@@ -645,8 +657,8 @@ resumeButton.addEventListener("click", () => {
     void chrome.runtime.sendMessage({ target: "background", type: "resume-capture" })
         .then((reply) => {
             setStatus(reply?.title
-                ? `Записываю: ${reply.title}`
-                : "Запись продолжена.");
+                ? t("Recording: {0}", reply.title)
+                : t("Recording resumed."));
         })
         .catch((error) => setStatus("", error?.message || String(error)));
 });
@@ -661,7 +673,7 @@ clearScreenButton.addEventListener("click", () => {
     view.clear();
     followTail = true;
     renderNow();
-    setStatus("Экран очищен. В файл всё продолжает записываться.");
+    setStatus(t("Screen cleared. Everything is still being saved."));
 });
 
 microphoneToggle.addEventListener("change", async () => {
@@ -674,27 +686,27 @@ microphoneToggle.addEventListener("change", async () => {
 
     if (!wanted) {
         setMicrophoneStatus(isCapturing() || isPaused()
-            ? "Текущая запись продолжается с микрофоном — настройка применится со следующего запуска захвата."
-            : "Микрофон не записывается — в стенограмму попадут только участники.");
+            ? t("This recording continues with the microphone. The change applies to the next one.")
+            : t("The microphone is not recorded. Only the other participants will be in the transcript."));
         return;
     }
 
     const applies = isCapturing() || isPaused()
-        ? " Текущая запись уже идёт без него — он подключится со следующего запуска захвата."
+        ? t(" This recording is already running without it. It will be used from the next one.")
         : "";
 
     const granted = await microphoneGranted();
     if (granted) {
-        setMicrophoneStatus(`Доступ к микрофону есть.${applies || " Он будет записан вместе со звуком вкладки."}`);
+        setMicrophoneStatus(t("Microphone access is granted.{0}", applies || t(" It will be recorded together with the tab.")));
         return;
     }
 
-    setMicrophoneStatus(`Нужно один раз разрешить доступ — открываю страницу запроса.${applies}`);
+    setMicrophoneStatus(t("Access has to be granted once. Opening the request page.{0}", applies));
     await chrome.runtime.sendMessage({ target: "background", type: "request-microphone" }).catch(() => {});
 });
 
 copyMarkdownButton.addEventListener("click", () => {
-    void copyText(markdownForExport(), "Стенограмма скопирована в буфер обмена.");
+    void copyText(markdownForExport(), t("Transcript copied."));
 });
 
 copySelectedButton.addEventListener("click", () => {
@@ -702,7 +714,7 @@ copySelectedButton.addEventListener("click", () => {
     const asMarkdown = exportFormat !== "plain";
     void copyText(
         formatLinesForCopy(lines, { markdown: asMarkdown }),
-        `Скопировано реплик: ${lines.length}.`,
+        t("Lines copied: {0}.", lines.length),
     );
 });
 
@@ -718,7 +730,7 @@ saveMarkdownButton.addEventListener("click", () => {
             markdownForExport(),
             makeTranscriptFilename(transcriptMetadata.endedAt || new Date(), transcriptMetadata.title),
         );
-        setStatus(`Файл ${filename} сохранён в папку загрузок браузера.`);
+        setStatus(t("{0} is saved in the browser’s downloads folder.", filename));
     } catch (error) {
         setStatus("", error instanceof Error ? error.message : String(error));
     }
@@ -762,12 +774,12 @@ restoreButton.addEventListener("click", () => {
         return;
     }
     if (isCapturing() || isPaused() || archive.size > 0) {
-        setStatus("", "Сейчас идёт запись. Сначала остановите её, иначе текущая стенограмма будет заменена.");
+        setStatus("", t("A recording is running. Stop it first, or its transcript would be replaced."));
         return;
     }
     restoreTranscript(recoveryCandidate.snapshot);
     hideRecovery();
-    setStatus("Стенограмма восстановлена. Сохраните .md, чтобы закрепить результат.");
+    setStatus(t("Transcript restored. Save the .md to keep it."));
     renderNow();
 });
 
@@ -777,7 +789,7 @@ discardButton.addEventListener("click", () => {
     if (id) {
         void chrome.runtime.sendMessage({ target: "background", type: "delete-saved-transcript", id }).catch(() => {});
     }
-    setStatus("Сохранённая стенограмма удалена.");
+    setStatus(t("Saved transcript deleted."));
 });
 
 decreaseFontButton.addEventListener("click", async () => {
@@ -794,11 +806,15 @@ async function initialize() {
         transcriptFontSize: DEFAULT_TRANSCRIPT_FONT_SIZE,
         exportFormat: "dialogue",
         recordMicrophone: false,
+        language: "en",
     });
+    setLanguage(settings.language);
+    translatePage(doc);
+    languageButton.textContent = getLanguage() === "ru" ? "English" : "Русский";
     microphoneToggle.checked = Boolean(settings.recordMicrophone);
     setMicrophoneStatus(settings.recordMicrophone
-        ? "Микрофон записывается вместе со звуком вкладки."
-        : "Микрофон не записывается — в стенограмму попадут только участники.");
+        ? t("The microphone is recorded together with the tab.")
+        : t("The microphone is not recorded. Only the other participants will be in the transcript."));
     applyTranscriptFontSize(settings.transcriptFontSize);
     exportFormat = TRANSCRIPT_FORMATS.includes(settings.exportFormat) ? settings.exportFormat : "dialogue";
     formatSelect.value = exportFormat;
@@ -825,10 +841,10 @@ async function initialize() {
         const saved = await chrome.storage.session.get({ lastTranscript: null });
         if (restoreTranscript(saved.lastTranscript)) {
             setStatus(saved.lastTranscript.finalized
-                ? "Доступна завершённая стенограмма. Сохраните .md."
-                : "Доступна незавершённая стенограмма. Сохраните .md.");
+                ? t("A finished transcript is available. Save the .md.")
+                : t("An unfinished transcript is available. Save the .md."));
         } else {
-            setStatus("Готово. Откройте вкладку конференции и нажмите иконку расширения.");
+            setStatus(t("Ready. Open the meeting tab and click the extension icon."));
         }
         renderNow();
 

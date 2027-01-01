@@ -1,3 +1,5 @@
+import { t } from "./language.js";
+
 /**
  * Incremental rendering of the live transcript.
  *
@@ -72,15 +74,15 @@ export class TranscriptView {
         if (this.labelSpeakers) {
             const speaker = this.documentObject.createElement("span");
             speaker.className = "line-speaker";
-            speaker.textContent = `Спикер ${line.speaker}`;
+            speaker.textContent = t("Speaker {0}", line.speaker);
             meta.append(speaker);
         }
 
         const copyButton = this.documentObject.createElement("button");
         copyButton.type = "button";
         copyButton.className = "line-copy";
-        copyButton.title = "Копировать реплику";
-        copyButton.textContent = "Копировать";
+        copyButton.title = t("Copy this line");
+        copyButton.textContent = t("Copy");
         copyButton.addEventListener("click", (event) => {
             event?.stopPropagation?.();
             this.onCopyLine(key);

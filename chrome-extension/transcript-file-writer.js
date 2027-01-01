@@ -105,9 +105,9 @@ export async function requestWritePermission(handle) {
  * directory per `id`, so the next meeting opens where the previous one was
  * saved while still letting a different folder be chosen per meeting.
  */
-export async function pickTranscriptFile({ suggestedName = "стенограмма.md", scope = globalThis } = {}) {
+export async function pickTranscriptFile({ suggestedName = "transcript.md", scope = globalThis } = {}) {
     if (!isFileWritingSupported(scope)) {
-        throw new Error("Этот браузер не поддерживает запись в выбранный файл.");
+        throw new Error("This browser cannot write to a chosen file.");
     }
     return scope.showSaveFilePicker({
         id: "wlk-transcript",
@@ -169,7 +169,7 @@ export class TranscriptFileWriter {
                 return false;
             }
             if (!(await hasWritePermission(this.handle))) {
-                this.lastError = "Нет разрешения на запись в выбранный файл.";
+                this.lastError = "There is no permission to write to the chosen file.";
                 return false;
             }
             await this.write(this.handle, contents);
