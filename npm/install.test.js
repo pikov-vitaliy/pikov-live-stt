@@ -32,7 +32,11 @@ const link = path.join(links, 'Pikov LiveSTT.lnk');
 const pointsTo = (file) => fs.readFileSync(link).includes(Buffer.from(file, 'utf16le'));
 
 test('the package has its command and nothing extra', () => {
-  assert.ok(fs.existsSync(path.join(place, 'node_modules', '.bin', 'pikov-live-stt.cmd')));
+  const said = execFileSync(`"${path.join(place, 'node_modules', '.bin', 'pikov-live-stt.cmd')}"`, ['--version'], quiet);
+  assert.equal(said.trim(), packed.version);
+  const made = fs.readdirSync(path.join(__dirname, '..', 'desktop', 'engine')).filter((name) => /^(?!test_).*\.py$/.test(name));
+  const inside = packed.files.map((file) => file.path).filter((name) => name.startsWith('app/engine/'));
+  assert.deepEqual(inside.sort(), made.map((name) => `app/engine/${name}`).sort());
   const top = new Set(packed.files.map((file) => file.path.split('/')[0]));
   assert.deepEqual([...top].sort(), ['LICENSE', 'README.md', 'README.ru.md', 'app', 'cli.js', 'package.json', 'shortcuts.ps1', 'window.png']);
 });
@@ -57,12 +61,13 @@ test('an update replaces the program and leaves what is not its own', () => {
   fs.mkdirSync(path.join(folder, 'meetings'));
   fs.writeFileSync(path.join(folder, 'meetings', 'sound.wav'), 'x');
   fs.writeFileSync(path.join(folder, 'setup.ps1'), 'old');
-  fs.mkdirSync(path.join(folder, '.pikov-live-stt-update-cut'));
+  fs.mkdirSync(path.join(folder, '.pikov-live-stt-update-cut', 'old'), { recursive: true });
+  fs.writeFileSync(path.join(folder, '.pikov-live-stt-update-notes.txt'), 'x');
   assert.equal(run('--no-parts').code, 0);
   assert.ok(!fs.existsSync(path.join(folder, 'engine', 'gone.py')));
   assert.ok(fs.statSync(path.join(folder, 'setup.ps1')).size > 1000);
   assert.deepEqual(fs.readdirSync(folder).sort(),
-    ['LICENSE.txt', 'docs', 'engine', 'icon.ico', 'meetings', 'pikov-live-stt.exe', 'setup.ps1', 'version.txt']);
+    ['.pikov-live-stt-update-notes.txt', 'LICENSE.txt', 'docs', 'engine', 'icon.ico', 'meetings', 'pikov-live-stt.exe', 'setup.ps1', 'version.txt']);
 });
 
 test('a program that is open is not touched', async () => {
@@ -108,8 +113,8 @@ test('uninstall leaves the meetings and the shortcuts of another copy', () => {
   const done = run('uninstall');
   assert.equal(done.code, 0, done.text);
   assert.ok(!fs.existsSync(link));
-  assert.deepEqual(fs.readdirSync(folder), ['meetings']);
-  assert.match(done.text, /does not belong to the program: meetings/);
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['.pikov-live-stt-update-notes.txt', 'meetings']);
+  assert.match(done.text, /does not belong to the program: .*meetings/);
   assert.ok(fs.existsSync(path.join(home, 'data')));
   assert.match(done.text, /meetings and settings stay/);
   fs.rmSync(folder, { recursive: true });

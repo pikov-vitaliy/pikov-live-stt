@@ -247,10 +247,20 @@ class LiveTest(unittest.TestCase):
                 shown.update(both, mine, Known([(100, 100.2, 0), (101, 101.8, 1), (500, 520, 0)], 600))
         self.assertNotIn("me", [turn["speaker"] for turn in shown.shown])
 
+    def test_an_echo_keeps_what_it_repeats(self):
+        them = [word(text, 10 + n * 0.3, 10.1 + n * 0.3) for n, text in enumerate(("one", "two", "three", "four"))]
+        echo = [word("one", 10.35, 10.4), word("two", 10.5, 10.55), word("three", 10.75, 10.8), word("four", 11.05, 11.1)]
+        both, mine, shown = live.Side(), live.Side(), live.Conversation()
+        both.words, mine.words, both.spoke = them + [word("later", 500 + n, 500.5 + n) for n in range(20)], echo, True
+        with redirect_stdout(io.StringIO()):
+            for _ in range(3):
+                shown.update(both, mine, Known([(10, 10.15, 0), (10.3, 11, 1), (500, 520, 0)], 600))
+        self.assertNotIn("me", [turn["speaker"] for turn in shown.shown])
+
     def test_people_who_talked_at_once_are_not_repeated(self):
         both, mine, shown = live.Side(), live.Side(), live.Conversation()
-        both.words = [word("a", 10, 11), word("b", 11.8, 12.5), word("z", 500, 501), word("y", 600, 601)]
-        mine.words, both.spoke, mine.spoke = [word("no", 11.1, 11.5), word("yes", 11.6, 11.7)], True, True
+        both.words = [word("a", 100, 100.2), word("b", 100.5, 100.8), word("z", 500, 501)]
+        mine.words, both.spoke, mine.spoke = [word("no", 100.3, 100.7)], True, True
         with redirect_stdout(io.StringIO()):
             shown.update(both, mine, Known([(0, 700, 0)], 700))
             first = list(shown.shown)
@@ -274,8 +284,11 @@ class LiveTest(unittest.TestCase):
         def model(sound, _):
             asked.append(len(sound))
             length = len(sound) / RATE
-            return [word("x", n * 0.5, n * 0.5 + (0.05 if n == 1 and len(asked) == 1 else 0.49)) for n in range(int(length * 2))]
+            return [word("x", n * 0.5, n * 0.5 + (0.05 if n == 1 and len(asked) == 1 else 0.49)) for n in range(int(length * 2)) if n != 2 or len(asked) > 1]
 
+        side.listen()
+        side.recognise(model)
+        self.assertLess(side.start, 2 * RATE)
         for _ in range(60):
             side.listen()
             side.recognise(model)

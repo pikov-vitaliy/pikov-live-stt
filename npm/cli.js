@@ -57,7 +57,7 @@ function copyAll(from, to) {
 }
 
 const APP = path.join(__dirname, 'app');
-// The program goes last: while it is there, the folder is known as ours.
+// The program goes last: an update that was cut off is finished by running the command again.
 const ours = () => fs.readdirSync(APP).sort((a, b) => a.endsWith('.exe') - b.endsWith('.exe'));
 const UPDATE = '.pikov-live-stt-update-';
 
@@ -65,14 +65,20 @@ const UPDATE = '.pikov-live-stt-update-';
 // belong to the program are replaced: the folder may hold something else as well.
 function copyProgram(folder) {
   const there = fs.existsSync(folder) ? fs.readdirSync(folder) : [];
-  if (there.length && !there.includes('pikov-live-stt.exe') && !there.some((name) => name.startsWith(UPDATE))) {
+  const known = there.includes('pikov-live-stt.exe') || (there.includes('version.txt') && there.includes('setup.ps1'));
+  if (there.length && !known) {
     throw new Problem(`${folder} holds other files. Choose another place with --folder.`);
   }
   mustBeClosed(folder);
   fs.mkdirSync(folder, { recursive: true });
   const update = fs.mkdtempSync(path.join(folder, UPDATE));
   const [next, old] = [path.join(update, 'new'), path.join(update, 'old')];
-  copyAll(APP, next);
+  try {
+    copyAll(APP, next);
+  } catch (error) {
+    remove(update);
+    throw new Problem(`The new version could not be copied, nothing was changed: ${error.message}`);
+  }
   fs.mkdirSync(old);
   const undo = [];
   try {
@@ -90,7 +96,10 @@ function copyProgram(folder) {
     throw error;
   }
   // Also what an interrupted update left.
-  for (const name of fs.readdirSync(folder)) if (name.startsWith(UPDATE)) remove(path.join(folder, name));
+  for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+    const rest = path.join(folder, entry.name);
+    if (entry.isDirectory() && entry.name.startsWith(UPDATE) && fs.readdirSync(rest).every((name) => ['new', 'old'].includes(name))) remove(rest);
+  }
 }
 
 function remove(target) {

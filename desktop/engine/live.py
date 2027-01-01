@@ -237,7 +237,7 @@ class Conversation:
                 self.named.append(word)
         return self.named + found[len(self.named) - fixed :]
 
-    def finish(self, turns, them, me, until):
+    def finish(self, turns, them, me, echo, until):
         """Put old turns aside together with their words. Returns the other turns.
 
         `until` is the time up to which the speakers are known.
@@ -249,7 +249,7 @@ class Conversation:
         if not self.room:
             heard += [(phrase[0]["start"], max(w["end"] for w in phrase)) for phrase in merge.phrases(me.words)]
         heard.sort()
-        ended, cut, second, seen = 0.0, 0, 0, 0
+        ended, cut, second, seen = 0.0, 0, [], 0
         for number, turn in enumerate(turns):
             if turn["start"] > min(newest - OLD, until - KEEP):
                 break
@@ -262,10 +262,16 @@ class Conversation:
                 if turn["start"] - ended >= merge.SAME_MOMENT:
                     cut = number
                 elif turn["start"] >= ended:
-                    second = number
+                    second.append(number)
             ended = max(ended, turn["end"])
         if not cut and turns and newest - turns[0]["start"] > OLD * 4:
-            cut = second
+            # An echo that loses what it repeats would become speech.
+            near = merge.SAME_MOMENT
+            spans = [(phrase[0]["start"] - near, phrase[-1]["end"] + near) for phrase in merge.phrases(echo)]
+            cut = next(
+                (n for n in reversed(second) if not any(a < turns[n]["start"] < b for a, b in spans)),
+                0,
+            )
         if not cut:
             return turns
         border = turns[cut]["start"]
@@ -285,13 +291,13 @@ class Conversation:
             # It was the user who spoke before the others joined.
             self.done = [{**turn, "speaker": "me"} for turn in self.done]
         if room:
-            turns = merge.conversation(self.speakers(me.words, voices, "me"))
+            turns, echo = merge.conversation(self.speakers(me.words, voices, "me")), []
         else:
-            mine, _ = merge.drop_echo(me.words, them.words + them.soon)
+            mine, echo = merge.drop_echo(me.words, them.words + them.soon)
             turns = merge.conversation(
                 self.speakers(them.words, voices, "them"), [{**word, "speaker": "me"} for word in mine]
             )
-        rest = self.finish(turns, them, me, self.until)
+        rest = self.finish(turns, them, me, echo, self.until)
         turns = self.done + rest
         later, _ = merge.drop_echo(me.soon, them.words[-60:] + them.soon) if me.soon else ([], [])
         soon = {

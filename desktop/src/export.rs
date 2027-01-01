@@ -294,7 +294,7 @@ pub fn files_for_reading(store: &Store, folder: &Path, since: &str, russian: boo
         // It may have been changed while the ones before it were written.
         let meeting = match store.load(&meeting.id) {
             Ok(meeting) => meeting,
-            Err(_) if !store.dir(&meeting.id)?.exists() => continue,
+            Err(_) if !store.dir(&meeting.id)?.try_exists().unwrap_or(true) => continue,
             Err(error) => Meeting { damaged: true, note: error.to_string(), ..meeting },
         };
         // A meeting that cannot be read has nothing but its id, which begins with the day.
