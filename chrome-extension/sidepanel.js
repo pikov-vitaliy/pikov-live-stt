@@ -205,7 +205,7 @@ function updateControls() {
         : "";
 
     linkFileButton.hidden = Boolean(fileHandle);
-    unlinkFileButton.hidden = !fileHandle;
+    unlinkFileButton.hidden = !fileHandle && !offscreenWritesFile;
     emptyHintElement.textContent = describeEmptyTranscript();
 }
 
@@ -602,6 +602,7 @@ chrome.runtime.onMessage.addListener((message) => {
         } else {
             setFileStatus("");
         }
+        updateControls();
     } else if (message.type === "background-failure") {
         // A failure in autosave or file writing must be readable here rather
         // than only as an anonymous rejection in the extension's error log.

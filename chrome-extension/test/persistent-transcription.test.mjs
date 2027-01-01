@@ -791,6 +791,7 @@ test("the panel speaks the saved language and its button switches it", async () 
     harness.panelMessageHandler()({ target: "ui", type: "file-status", status: { attached: true, error: null } });
     harness.panelMessageHandler()({ target: "ui", type: "session-state", snapshot: { state: "idle", status: "", lastData: null } });
     assert.equal(button.disabled, true, "a reload would drop the linked file");
+    assert.equal(harness.elements.get("unlinkFileButton").hidden, false, "the file can be disconnected after the panel was reopened");
     harness.panelMessageHandler()({ target: "ui", type: "file-released" });
     assert.equal(button.disabled, false);
     await button.trigger("click");
