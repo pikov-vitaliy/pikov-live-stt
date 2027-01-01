@@ -184,13 +184,15 @@ struct Tape {
     meter: Arc<Meter>,
     /// An output that answers and sends nothing is silent, not lost.
     answered: i64,
+    /// Samples for which Windows gave no usable time.
+    untimed: usize,
     lost: Option<(i64, String)>,
     warnings: Vec<String>,
 }
 
 impl Tape {
     fn new(source: Source, track: Track, begin: i64, meter: Arc<Meter>) -> Self {
-        Self { source, track, begin, meter, answered: begin, lost: None, warnings: Vec::new() }
+        Self { source, track, begin, meter, answered: begin, untimed: 0, lost: None, warnings: Vec::new() }
     }
 
     fn position(&self, time: i64) -> i64 {
@@ -210,7 +212,10 @@ impl Tape {
                     untimed.extend(samples);
                     self.store(position, std::mem::take(&mut untimed), stop)?;
                 }
-                Ok(Some(packet)) => untimed.extend(packet.samples),
+                Ok(Some(packet)) => {
+                    self.untimed += packet.samples.len();
+                    untimed.extend(packet.samples);
+                }
                 Ok(None) => break Ok(some),
                 Err(error) => break Err(error),
             }
@@ -267,6 +272,13 @@ impl Tape {
             self.fail(end, error.to_string());
         }
         self.works_again(end);
+        if self.untimed > 0 {
+            self.warnings.push(format!(
+                "{}: Windows gave no time for {:.2} s of sound; a fraction of a second around it may be missing.",
+                self.source.name(),
+                self.untimed as f64 / RATE as f64
+            ));
+        }
         (self.track.started(), self.warnings)
     }
 }
@@ -659,7 +671,8 @@ mod tests {
         // Before a silence: the next sound must not pull it away.
         take(&mut tape, 5 * SECOND, 0, &[(None, 6)]);
         take(&mut tape, 7 * SECOND, 0, &[(Some(69 * SECOND / 10), 7)]);
-        tape.close(7 * SECOND);
+        let warning = "Computer sound: Windows gave no time for 0.30 s of sound; a fraction of a second around it may be missing.";
+        assert_eq!(tape.close(7 * SECOND).1, [warning]);
         let heard = samples(&path);
         assert_eq!([0, 1600, 3200, 4800].map(|i| heard[i]), [1, 2, 3, 0]);
         assert_eq!([62_399, 62_400, 64_000, 65_600].map(|i| heard[i]), [0, 4, 5, 0]);
