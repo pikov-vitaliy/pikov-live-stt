@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { setLanguage } from "../language.js";
+
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const extensionDirectory = dirname(testDirectory);
 
@@ -118,12 +120,12 @@ async function createBackgroundHarness() {
   };
 }
 
-async function createSidePanelHarness() {
+async function createSidePanelHarness(saved = {}) {
   let panelMessageHandler;
   const elements = new Map();
   const downloads = [];
   const rootStyleValues = new Map();
-  const localStorage = {};
+  const localStorage = { ...saved };
   const makeElement = () => {
     const listeners = new Map();
     return {
@@ -174,6 +176,7 @@ async function createSidePanelHarness() {
     "clearScreenButton",
     "microphoneToggle",
     "microphoneStatus",
+    "languageButton",
   ]) {
     elements.set(id, makeElement());
   }
@@ -209,6 +212,8 @@ async function createSidePanelHarness() {
     getElementById: (id) => elements.get(id),
     createElement: makeElement,
     createTextNode: (text) => ({ textContent: text }),
+    createTreeWalker: () => ({ nextNode: () => null }),
+    querySelectorAll: () => [],
   };
   const previous = {
     chrome: Object.getOwnPropertyDescriptor(globalThis, "chrome"),
@@ -296,6 +301,7 @@ test("clicking the action starts capture for the clicked conference tab", async 
   assert.deepEqual(plain(calls.find((call) => call.type === "message")?.message), {
     target: "offscreen",
     title: "",
+    language: "en",
     type: "start",
     withMicrophone: false,
     streamId: "stream-42",
@@ -730,7 +736,7 @@ test("the panel lets go of the file when the meeting that owned it ends", async 
     assert.equal(harness.elements.get("unlinkFileButton").hidden, true);
     assert.doesNotMatch(
       harness.elements.get("fileStatus").textContent,
-      /обновляется/i,
+      /keeps updating/i,
       "the panel must stop claiming a released file is still being written",
     );
   } finally {
@@ -765,6 +771,41 @@ test("the microphone can be asked for while a capture is already running", async
   }
 });
 
+test("the panel speaks the saved language and its button switches it", async () => {
+  const location = Object.getOwnPropertyDescriptor(globalThis, "location");
+  let reloads = 0;
+  Object.defineProperty(globalThis, "location", { configurable: true, value: { reload: () => { reloads += 1; } } });
+  const harness = await createSidePanelHarness({ language: "ru" });
+  try {
+    await settleRender();
+    assert.equal(globalThis.document.documentElement.lang, "ru", "the fixed words are translated too");
+    harness.panelMessageHandler()({
+      target: "ui",
+      type: "session-state",
+      snapshot: { state: "recording", status: "Transcribing tab audio locally.", lastData: null },
+    });
+    assert.equal(harness.elements.get("status").textContent, "Распознаю звук вкладки на этом компьютере.");
+    const button = harness.elements.get("languageButton");
+    assert.equal(button.textContent, "English");
+    await button.trigger("click");
+    assert.equal(harness.localStorage.language, "en");
+    setLanguage("en");
+    await button.trigger("click");
+    assert.equal(harness.localStorage.language, "ru");
+    assert.equal(reloads, 2);
+  } finally {
+    setLanguage("en");
+    harness.restore();
+    if (location) Object.defineProperty(globalThis, "location", location);
+    else delete globalThis.location;
+  }
+});
+
+test("the offscreen document writes the live file in the language of the panel", () => {
+  const source = readExtensionFile("offscreen.js").replaceAll("\r\n", "\n");
+  assert.match(source, /if \(message\.type === "start"\) \{\n(?:\s*\/\/.*\n)*\s*setLanguage\(message\.language\);/);
+});
+
 test("the side panel copies the complete local meeting archive as Markdown", async () => {
   const harness = await createSidePanelHarness();
   try {
@@ -793,10 +834,10 @@ test("the side panel copies the complete local meeting archive as Markdown", asy
     await harness.elements.get("copyMarkdownButton").trigger("click");
 
     assert.equal(harness.copied.length, 1);
-    assert.match(harness.copied[0], /# Стенограмма видеоконференции/);
+    assert.match(harness.copied[0], /# Meeting transcript/);
     assert.match(harness.copied[0], /Начало встречи/);
     assert.match(harness.copied[0], /Итог встречи/);
-    assert.match(harness.copied[0], /Финализировано сервером/);
+    assert.match(harness.copied[0], /Completed by the server/);
   } finally {
     harness.restore();
   }
@@ -831,7 +872,7 @@ test("the side panel saves the local archive as a Markdown download", async () =
     const endedAt = new Date("2026-08-16T10:00:00.000Z");
     const pad = (number) => String(number).padStart(2, "0");
     const expected = `${endedAt.getFullYear()}-${pad(endedAt.getMonth() + 1)}-${pad(endedAt.getDate())}`
-      + ` ${pad(endedAt.getHours())}-${pad(endedAt.getMinutes())} стенограмма.md`;
+      + ` ${pad(endedAt.getHours())}-${pad(endedAt.getMinutes())} transcript.md`;
 
     assert.deepEqual(harness.downloads, [{ href: "blob:test", download: expected }]);
   } finally {

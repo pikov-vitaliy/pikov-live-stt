@@ -26,7 +26,7 @@ export class CaptureSession {
         autosaveIntervalMs = 15_000,
         // Long enough for the server to call it real silence and close the open
         // line (its threshold is 5 s of audio time), short enough to be over
-        // before the user presses Продолжить.
+        // before the user presses Resume.
         silenceBeforePauseMs = 6_500,
         now = () => Date.now(),
         // Wrapped rather than passed by reference: storing a native function on
@@ -388,7 +388,7 @@ export class CaptureSession {
         }, this.silenceBeforePauseMs);
 
         this.state = "paused";
-        this.status = "Пауза. Микрофон отключён, запись возобновится по кнопке «Продолжить».";
+        this.status = "Paused. The microphone is off. Click Resume to continue.";
         this.publishState();
         return true;
     }

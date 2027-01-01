@@ -1,13 +1,13 @@
 function requireMarkdown(markdown) {
     if (typeof markdown !== "string" || !markdown.trim()) {
-        throw new Error("Нет текста для экспорта.");
+        throw new Error("There is no text to export.");
     }
 }
 
 export async function copyMarkdownToClipboard(markdown, clipboard = navigator.clipboard) {
     requireMarkdown(markdown);
     if (!clipboard?.writeText) {
-        throw new Error("Браузер не предоставляет доступ к буферу обмена.");
+        throw new Error("The browser does not allow access to the clipboard.");
     }
     await clipboard.writeText(markdown);
 }

@@ -1,4 +1,6 @@
 // Modified in 2026 by Vitaly Pikov for Pikov LiveSTT; based on WhisperLiveKit.
+import { setLanguage, t, translatePage } from "./language.js";
+
 /**
  * Obtains the microphone grant for this extension's origin.
  *
@@ -26,7 +28,7 @@ async function alreadyGranted() {
 
 async function requestMicrophone() {
     requestButton.disabled = true;
-    say("Ожидаю вашего ответа в окне браузера…");
+    say(t("Waiting for your answer in the browser prompt…"));
 
     try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -34,22 +36,24 @@ async function requestMicrophone() {
         // recording indicator lit for no reason.
         stream.getTracks().forEach((track) => track.stop());
 
-        say("Доступ разрешён. Вкладку можно закрыть.");
+        say(t("Access granted. You can close this tab."));
         setTimeout(() => window.close(), 1200);
     } catch (error) {
         requestButton.disabled = false;
         const denied = error?.name === "NotAllowedError";
         say(denied
-            ? "Доступ отклонён. Без него ваши реплики в стенограмму не попадут — нажмите кнопку ещё раз, если передумали."
-            : `Не удалось получить доступ: ${error?.message || error}`);
+            ? t("Access denied. Your own words will not be in the transcript. Click the button again if you change your mind.")
+            : t("Could not get access: {0}", error?.message || error));
     }
 }
 
 requestButton.addEventListener("click", () => { void requestMicrophone(); });
 
 void (async () => {
+    setLanguage((await chrome.storage.local.get({ language: "en" })).language);
+    translatePage(document);
     if (await alreadyGranted()) {
-        say("Доступ уже был разрешён ранее. Вкладку можно закрыть.");
+        say(t("Access was already granted. You can close this tab."));
         setTimeout(() => window.close(), 1200);
         return;
     }

@@ -1,9 +1,9 @@
 <!doctype html>
 <!-- Modified in 2026 by Vitaly Pikov for Pikov LiveSTT; based on WhisperLiveKit. -->
-<html lang="ru">
+<html lang="en">
   <head>
     <meta charset="utf-8">
-    <title>Pikov LiveSTT — доступ к микрофону</title>
+    <title>Pikov LiveSTT: microphone access</title>
     <style>
       :root { color-scheme: light dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
       body { margin: 0; display: grid; place-items: center; min-height: 100vh; padding: 24px; }
@@ -17,22 +17,19 @@
   </head>
   <body>
     <main>
-      <h1>Разрешите доступ к микрофону</h1>
+      <h1>Allow access to the microphone</h1>
       <p>
-        Расширение записывает звук вкладки. Чтобы в стенограмму попадали и ваши
-        собственные реплики, нужен доступ к микрофону — он запрашивается один раз.
+        The extension records the sound of a tab. To have your own words in the transcript too, it needs the microphone. You are asked only once.
       </p>
       <p class="hint">
-        Браузер не показывает такой запрос из фонового документа, поэтому он вынесен
-        на эту страницу. После разрешения вкладку можно закрыть — она закроется сама.
+        The browser cannot show this prompt from a background document, so it is on this page. The tab closes by itself once access is granted.
       </p>
-      <button id="request" type="button">Разрешить доступ</button>
+      <button id="request" type="button">Allow access</button>
       <p id="state" role="status"></p>
       <p class="hint">
-        Микрофон включается только на время захвата и отпускается, когда вы завершаете
-        запись. Отключить его можно в боковой панели в любой момент.
+        The microphone is on only during a recording and is released when you stop. You can turn it off in the side panel at any time.
       </p>
     </main>
-    <script src="requestPermissions.js"></script>
+    <script type="module" src="requestPermissions.js"></script>
   </body>
 </html>

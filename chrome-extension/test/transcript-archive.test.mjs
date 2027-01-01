@@ -224,12 +224,12 @@ test("Markdown export contains the complete archive and marks an unfinished tail
     bufferTranscription: "Незавершённая реплика",
   });
 
-  assert.match(markdown, /# Стенограмма видеоконференции/);
-  assert.match(markdown, /Промежуточный экспорт/);
+  assert.match(markdown, /# Meeting transcript/);
+  assert.match(markdown, /Interim export/);
   assert.match(markdown, /Реплика 300/);
   assert.match(markdown, /&lt;script&gt;/);
   assert.doesNotMatch(markdown, /<script>/i);
-  assert.match(markdown, /## Нефинализированный фрагмент/);
+  assert.match(markdown, /## Unconfirmed text/);
   assert.match(markdown, /Незавершённая реплика/);
 });
 
@@ -244,13 +244,13 @@ test("ordinary speech punctuation survives the export unescaped", async () => {
   assert.doesNotMatch(markdown, /\\-/, "dashes must not be backslash-escaped");
 });
 
-test("a single-speaker transcript is not labelled Спикер 1 on every paragraph", async () => {
+test("a single-speaker transcript is not labelled Speaker 1 on every paragraph", async () => {
   const { formatTranscriptMarkdown } = await loadTranscriptArchive();
   const markdown = formatTranscriptMarkdown({
     lines: [line(0, 4, "Первая мысль."), line(4, 8, "Вторая мысль.")],
   });
 
-  assert.doesNotMatch(markdown, /Спикер 1/, "one speaker means the label carries no information");
+  assert.doesNotMatch(markdown, /Speaker 1/, "one speaker means the label carries no information");
 });
 
 test("two speakers are labelled and each change opens a new block", async () => {
@@ -259,9 +259,9 @@ test("two speakers are labelled and each change opens a new block", async () => 
     lines: [line(0, 4, "Вопрос.", 1), line(4, 8, "Ответ.", 2), line(8, 12, "Уточнение.", 1)],
   });
 
-  assert.match(markdown, /\*\*Спикер 1 · 0:00\*\*/);
-  assert.match(markdown, /\*\*Спикер 2 · 0:04\*\*/);
-  assert.equal(markdown.match(/\*\*Спикер 1/g).length, 2, "returning to a speaker opens a new block");
+  assert.match(markdown, /\*\*Speaker 1 · 0:00\*\*/);
+  assert.match(markdown, /\*\*Speaker 2 · 0:04\*\*/);
+  assert.equal(markdown.match(/\*\*Speaker 1/g).length, 2, "returning to a speaker opens a new block");
 });
 
 test("an hour of uninterrupted speech is broken into readable paragraphs", async () => {
@@ -269,7 +269,7 @@ test("an hour of uninterrupted speech is broken into readable paragraphs", async
   const sentence = "Обсудили распределение задач между командами на следующий квартал. ";
   const markdown = formatTranscriptMarkdown({ lines: [line(0, 3600, sentence.repeat(80).trim())] });
 
-  const body = markdown.split("## Текст")[1];
+  const body = markdown.split("## Text")[1];
   const paragraphs = body.split("\n\n").filter((block) => block.trim());
   assert.ok(paragraphs.length > 5, `one archive entry must not become one wall of text (got ${paragraphs.length})`);
   assert.ok(
@@ -328,7 +328,7 @@ test("the timestamped format is still available for those who want it", async ()
     format: "timestamps",
   });
 
-  assert.match(markdown, /- \*\*\[1:05–1:10 · Спикер 1\]:\*\* Реплика с меткой\./);
+  assert.match(markdown, /- \*\*\[1:05–1:10 · Speaker 1\]:\*\* Реплика с меткой\./);
 });
 
 test("the filename uses local time and the meeting name", async () => {
@@ -337,7 +337,7 @@ test("the filename uses local time and the meeting name", async () => {
   // Built from local components, so the expectation holds in any timezone.
   const at = new Date(2026, 7, 16, 14, 5, 0);
   assert.equal(makeTranscriptFilename(at, "Контур.Толк — планёрка"), "2026-08-16 14-05 Контур.Толк — планёрка.md");
-  assert.equal(makeTranscriptFilename(at, ""), "2026-08-16 14-05 стенограмма.md");
+  assert.equal(makeTranscriptFilename(at, ""), "2026-08-16 14-05 transcript.md");
 
   assert.equal(sanitizeFilenamePart('отчёт: "итоги"/2026?'), "отчёт итоги 2026");
   assert.equal(sanitizeFilenamePart("CON"), "CON_", "Windows reserved device names must not be produced");

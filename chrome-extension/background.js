@@ -81,6 +81,7 @@ async function startCaptureForTab(tab) {
     const settings = await chrome.storage.local.get({
         websocketUrl: DEFAULT_WEBSOCKET_URL,
         recordMicrophone: false,
+        language: "en",
     });
     const websocketUrl = localWebSocketUrl(settings.websocketUrl);
 
@@ -101,6 +102,7 @@ async function startCaptureForTab(tab) {
             title: tab.title || "",
             withMicrophone: Boolean(settings.recordMicrophone),
             websocketUrl,
+            language: settings.language,
         });
         showRecordingBadge(true);
     } catch (error) {
@@ -112,7 +114,7 @@ async function startCaptureForTab(tab) {
 function publishError(message) {
     // Report the failure only. Fabricating a session-state snapshot here would
     // tell the panel the session is idle while the offscreen document is still
-    // capturing, leaving "Остановить транскрипцию" disabled with no way back.
+    // capturing, leaving "Stop" disabled with no way back.
     void chrome.runtime.sendMessage({
         target: "ui",
         type: "error",
@@ -125,7 +127,7 @@ function publishPersistenceError(error) {
     void chrome.runtime.sendMessage({
         target: "ui",
         type: "persistence-error",
-        error: `Не удалось временно сохранить стенограмму: ${detail}`,
+        error: `Could not keep a copy of the transcript: ${detail}`,
     }).catch(() => {});
 }
 

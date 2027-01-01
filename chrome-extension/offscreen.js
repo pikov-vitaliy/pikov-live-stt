@@ -1,3 +1,4 @@
+import { setLanguage } from "./language.js";
 import { CaptureSession } from "./capture-session.js";
 import { formatTranscriptMarkdown } from "./transcript-archive.js";
 import { TranscriptFileWriter, forgetFileHandle } from "./transcript-file-writer.js";
@@ -155,7 +156,7 @@ function publishFileStatus() {
 async function attachLiveFile() {
     try {
         const attached = await fileWriter.attach();
-        fileStatus = { attached, error: attached ? null : "Файл для живой записи не выбран." };
+        fileStatus = { attached, error: attached ? null : "No file is chosen for live saving." };
     } catch (error) {
         // The File System Access API is a web API rather than an extension API,
         // but offscreen documents are a restricted context; if it is unavailable
@@ -251,6 +252,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
 
     if (message.type === "start") {
+        // The live file is written here, in the language of the panel.
+        setLanguage(message.language);
         // Deliberately NOT re-attaching a stored handle here. The handle is
         // scoped to the meeting it was chosen for; picking it up automatically
         // meant the next meeting truncated the previous meeting's .md, because
