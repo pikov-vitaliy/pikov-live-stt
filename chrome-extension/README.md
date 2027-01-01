@@ -35,6 +35,7 @@ node --test "chrome-extension/test/*.test.mjs"
 | `transcript-archive.js` | the text and its export as dialogue, timestamps or plain text |
 | `transcript-store.js`, `transcript-file-writer.js` | recovery copies and the live file |
 | `language.js` | English and Russian |
+| `theme.js`, `studio/` | light by day, dark at night; the drawings of the panel |
 
 ## What the panel keeps
 
