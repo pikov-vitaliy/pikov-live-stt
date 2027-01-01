@@ -87,7 +87,7 @@ One hour takes about 250 MB, almost all of it sound.
 
 The default model knows Russian. For other languages use Whisper, preferably with an NVIDIA card:
 
-1. Create a separate Python environment and download the model, about 3 GB.
+1. In one terminal window, create a separate Python environment and download the model, about 3 GB. Keep the window open for the next steps.
 
    ```powershell
    $whisper = "$env:LOCALAPPDATA\Pikov LiveSTT\engine-data\whisper"
@@ -102,13 +102,14 @@ The default model knows Russian. For other languages use Whisper, preferably wit
    & "$whisper\Scripts\python.exe" -m pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
    ```
 
-3. Close the program and open its settings with `notepad "$env:LOCALAPPDATA\Pikov LiveSTT\settings.json"`. Change these four lines and leave the others alone. Replace `YOU` with the name of your Windows user folder, and keep the forward slashes. `language` takes a code such as `en` or `de`, or `auto`.
+3. Close the program and point its settings to Whisper. `language` takes a code such as `en` or `de`, or `auto`.
 
-   ```json
-   "python": "C:/Users/YOU/AppData/Local/Pikov LiveSTT/engine-data/whisper/Scripts/python.exe",
-   "model": "large-v3",
-   "model_folder": "C:/Users/YOU/AppData/Local/Pikov LiveSTT/engine-data/whisper/large-v3",
-   "language": "en",
+   ```powershell
+   $file = "$env:LOCALAPPDATA\Pikov LiveSTT\settings.json"
+   $settings = Get-Content $file -Raw -Encoding UTF8 | ConvertFrom-Json
+   $new = @{ python = "$whisper\Scripts\python.exe"; model = 'large-v3'; model_folder = "$whisper\large-v3"; language = 'en' }
+   foreach ($name in $new.Keys) { $settings | Add-Member $name $new[$name] -Force }
+   [IO.File]::WriteAllText($file, ($settings | ConvertTo-Json))
    ```
 
 4. Run `setup.ps1` as in step 3 of the installation: it checks the new settings. Then start the program again.
