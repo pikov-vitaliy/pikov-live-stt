@@ -182,6 +182,17 @@ mod tests {
     }
 
     #[test]
+    fn what_a_failed_write_has_left_is_cut_off() {
+        let path = temp("half");
+        let mut track = Track::new(path.clone());
+        track.write_at(0, &[5; 100], TOLERANCE, i64::MAX).unwrap();
+        std::io::Write::write_all(&mut OpenOptions::new().append(true).open(&path).unwrap(), &[1; 33]).unwrap();
+        track.cut_to(100).unwrap();
+        track.save().unwrap();
+        assert_eq!(read(&path), [5; 100]);
+    }
+
+    #[test]
     fn jitter_is_kept_and_an_overlap_is_cut() {
         let path = temp("overlap");
         let mut track = Track::new(path.clone());

@@ -256,10 +256,10 @@ impl Feed {
         self.tape.lock().unwrap().paused.turn(on);
     }
 
-    /// The moment that the browser has named. Nothing comes from the future.
-    fn moment(&self, request: &Request) -> Instant {
+    /// The moment that the browser has named in `X-At`. Nothing comes from the future.
+    fn moment(&self, at: Option<&str>) -> Instant {
         let now = Instant::now();
-        let named = field(request, "X-At").and_then(|ms| ms.parse().ok()).map(Duration::from_millis);
+        let named = at.and_then(|ms| ms.parse().ok()).map(Duration::from_millis);
         named.and_then(|since| self.begun.checked_add(since)).map_or(now, |then| then.min(now))
     }
 
@@ -434,7 +434,7 @@ impl Door {
                 }
                 let samples: Vec<i16> = body.as_chunks().0.iter().map(|two| i16::from_le_bytes(*two)).collect();
                 let (tab, microphone) = samples.split_at(if both { samples.len() / 2 } else { samples.len() });
-                if let Err(error) = feed.take(from, [tab, microphone], feed.moment(request))
+                if let Err(error) = feed.take(from, [tab, microphone], feed.moment(field(request, "X-At")))
                     && (self.app.records(&id) || feed.is_ending())
                 {
                     return Err(error);
@@ -443,7 +443,7 @@ impl Door {
             // Nothing to send: a pause, or the end has come.
             "/alive" => feed.alive(),
             "/text" => return self.text(&id),
-            "/order" => self.order(&id, &feed, &serde_json::from_slice(&body)?, feed.moment(request))?,
+            "/order" => self.order(&id, &feed, &serde_json::from_slice(&body)?, feed.moment(field(request, "X-At")))?,
             _ => return Err("unknown address".into()),
         }
         self.state(&id, &feed)
@@ -650,6 +650,18 @@ mod tests {
         assert_eq!(parts("microphone.wav"), [5, 0]);
         assert_eq!(samples(&dir, "microphone.wav").iter().filter(|s| **s == 5).count(), RATE as usize);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_browser_names_a_moment_on_the_clock_of_the_recording() {
+        let begun = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
+        let feed = Feed { begun, ..Feed::new(Path::new("."), [true, true]) };
+        assert_eq!(feed.moment(Some("1500")), begun + Duration::from_millis(1500));
+        for unclear in [None, Some("soon"), Some("-1"), Some("3600000"), Some("18446744073709551615")] {
+            let asked = Instant::now();
+            let named = feed.moment(unclear);
+            assert!((asked..=Instant::now()).contains(&named), "{unclear:?}");
+        }
     }
 
     #[test]
