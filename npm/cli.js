@@ -42,7 +42,7 @@ function mustBeClosed(folder) {
     fs.closeSync(fs.openSync(program, 'r+'));
   } catch (error) {
     if (error.code !== 'EBUSY') throw new Problem(`The program cannot be replaced: ${error.message}`);
-    throw new Problem('Pikov LiveSTT is open. Right-click its icon near the clock, choose Exit and run the command again; nothing was changed.');
+    throw new Problem('Pikov LiveSTT is open. Right-click its icon near the clock and choose Exit (in version 1.0.0 close the window), then run the command again; nothing was changed.');
   }
 }
 

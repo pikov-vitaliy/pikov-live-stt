@@ -11,43 +11,46 @@ pub const ICON: u16 = 1;
 pub const RECORDING: u16 = 2;
 
 pub enum Asked {
-    /// Start, or stop if a recording is running.
-    Record,
+    Start,
+    Stop,
     Show,
     Exit,
 }
 
 pub struct Tray {
     icon: TrayIcon,
-    record: MenuItem,
+    start: MenuItem,
+    stop: MenuItem,
     show: MenuItem,
     exit: MenuItem,
     recording: bool,
+    busy: bool,
     russian: bool,
 }
 
 impl Tray {
     pub fn new(ask: impl Fn(Asked) + Clone + Send + Sync + 'static) -> Res<Self> {
         let item = || MenuItem::new("", true, None);
-        let (record, show, exit) = (item(), item(), item());
+        let (start, stop, show, exit) = (item(), item(), item(), item());
         let line = PredefinedMenuItem::separator;
-        let menu = Menu::with_items(&[&record, &line(), &show, &line(), &exit])?;
+        let menu = Menu::with_items(&[&start, &stop, &line(), &show, &line(), &exit])?;
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .with_icon(Icon::from_resource(ICON, None)?)
             .build()?;
-        let tray = Self { icon, record, show, exit, recording: false, russian: false };
+        let tray = Self { icon, start, stop, show, exit, recording: false, busy: false, russian: false };
         tray.label();
-        let (first, other) = (tray.record.id().clone(), tray.exit.id().clone());
-        let shown = tray.show.id().clone();
+        let [start, stop, show, exit] = [&tray.start, &tray.stop, &tray.show, &tray.exit].map(|item| item.id().clone());
         let chosen = ask.clone();
         MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
-            if event.id == first {
-                chosen(Asked::Record);
-            } else if event.id == shown {
+            if event.id == start {
+                chosen(Asked::Start);
+            } else if event.id == stop {
+                chosen(Asked::Stop);
+            } else if event.id == show {
                 chosen(Asked::Show);
-            } else if event.id == other {
+            } else if event.id == exit {
                 chosen(Asked::Exit);
             }
         })));
@@ -59,15 +62,23 @@ impl Tray {
         Ok(tray)
     }
 
-    /// Shows the state of the recording. True if it has changed.
-    pub fn recording(&mut self, now: bool) -> bool {
-        if self.recording == now {
-            return false;
+    /// Shows whether a recording is running, and whether closing would lose a part
+    /// of one. Called again and again, so a change that Explorer has missed is repeated.
+    pub fn state(&mut self, recording: bool, busy: bool) {
+        if self.recording != recording
+            && let Ok(icon) = Icon::from_resource(if recording { RECORDING } else { ICON }, None)
+            && self.icon.set_icon(Some(icon)).is_ok()
+        {
+            self.recording = recording;
+            self.label();
         }
-        self.recording = now;
-        let _ = self.icon.set_icon(Icon::from_resource(if now { RECORDING } else { ICON }, None).ok());
-        self.label();
-        true
+        self.start.set_enabled(!recording);
+        self.stop.set_enabled(recording);
+        if self.busy != busy {
+            self.busy = busy;
+            // An accidental click must not end the recording of a meeting.
+            self.exit.set_enabled(!busy);
+        }
     }
 
     pub fn russian(&mut self, russian: bool) {
@@ -81,11 +92,10 @@ impl Tray {
         } else {
             ("Start recording", "Stop recording", "Open Pikov LiveSTT", "Exit", "recording")
         };
-        self.record.set_text(if self.recording { stop } else { start });
+        self.start.set_text(start);
+        self.stop.set_text(stop);
         self.show.set_text(show);
         self.exit.set_text(exit);
-        // An accidental click must not end the recording of a meeting.
-        self.exit.set_enabled(!self.recording);
         let tip = if self.recording { format!("Pikov LiveSTT – {on}") } else { "Pikov LiveSTT".into() };
         let _ = self.icon.set_tooltip(Some(tip));
     }

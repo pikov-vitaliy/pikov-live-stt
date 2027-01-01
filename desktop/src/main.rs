@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tao::platform::windows::IconExtWindows;
+use tao::platform::windows::{IconExtWindows, WindowExtWindows};
 use tao::window::{Icon, Window, WindowBuilder};
 use tray::Asked;
 use wry::{WebContext, WebViewBuilder};
@@ -34,6 +34,7 @@ fn choices(home: &std::path::Path) -> serde_json::Value {
 enum Said {
     Page(String),
     Tray(Asked),
+    Problem(String),
 }
 
 /// The recognition scripts lie next to the program. One that was just built is
@@ -105,7 +106,7 @@ fn run() -> Res<()> {
     let say = move |what| {
         let _ = sender.send_event(what);
     };
-    let (typed, clicked, started) = (say.clone(), say.clone(), say);
+    let (typed, clicked, started) = (say.clone(), say.clone(), say.clone());
     let window = WindowBuilder::new()
         .with_title("Pikov LiveSTT")
         .with_window_icon(Icon::from_resource(tray::ICON, None).ok())
@@ -126,26 +127,40 @@ fn run() -> Res<()> {
         window.set_visible(true);
         window.set_focus();
     };
+    // The question to the page whether it can be closed, until it answers.
     let mut asked: Option<Instant> = None;
+    // The title and the microphone for a recording that is started without the page.
+    let mut next = (String::new(), true);
+    let (mut dot, mut reported) = (false, String::new());
     let kept = home.join("window.json");
     events.run(move |event, _, flow| {
         // The icon follows the recording, whoever has started or stopped it.
         *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(500));
-        if tray.recording(app.is_recording()) {
-            let icon = if app.is_recording() { tray::RECORDING } else { tray::ICON };
-            window.set_window_icon(Icon::from_resource(icon, None).ok());
+        let capturing = app.capturing();
+        tray.state(capturing.is_some(), app.is_recording());
+        if dot != capturing.is_some() {
+            dot = !dot;
+            let icon = Icon::from_resource(if dot { tray::RECORDING } else { tray::ICON }, None).ok();
+            window.set_window_icon(icon.clone());
+            window.set_taskbar_icon(icon);
+        }
+        // A recording without sound must not stay unnoticed behind a hidden window.
+        if let Some((id, Some(_))) = capturing
+            && reported != id
+        {
+            reported = id;
+            show(&window);
         }
         let mut close = || {
-            let again = asked.is_some_and(|at| at.elapsed() < Duration::from_secs(20));
             if app.is_recording() {
                 // Closing by accident must not end the recording of a meeting.
                 window.set_visible(false);
-            } else if again {
-                // The page does not answer, or the user has seen why it stays.
+            } else if asked.is_some_and(|at| at.elapsed() > Duration::from_secs(5)) {
+                // The page does not answer.
                 *flow = ControlFlow::Exit;
             } else {
                 let _ = page.evaluate_script("closing()");
-                asked = Some(Instant::now());
+                asked.get_or_insert_with(Instant::now);
             }
         };
         match event {
@@ -156,18 +171,38 @@ fn run() -> Res<()> {
                 window.set_visible(false)
             }
             Event::UserEvent(Said::Tray(Asked::Show)) => show(&window),
-            Event::UserEvent(Said::Tray(Asked::Record)) => {
-                let _ = page.evaluate_script(&format!("fromTray({})", !app.is_recording()));
+            // Without the page, which may be busy or broken, and not here: the disk may be slow.
+            Event::UserEvent(Said::Tray(what @ (Asked::Start | Asked::Stop))) => {
+                let (app, say, (title, microphone)) = (app.clone(), say.clone(), next.clone());
+                std::thread::spawn(move || {
+                    let done = match (what, app.capturing()) {
+                        (Asked::Start, None) => app.start(&title, microphone),
+                        (Asked::Stop, Some(_)) => app.stop(),
+                        _ => return,
+                    };
+                    if let Err(error) = done {
+                        say(Said::Problem(error.to_string()));
+                    }
+                });
+            }
+            Event::UserEvent(Said::Problem(text)) => {
+                show(&window);
+                let _ = page.evaluate_script(&format!("toast({})", serde_json::json!(text)));
             }
             Event::UserEvent(Said::Page(text)) => match text.as_str() {
                 // Everything typed in the page is stored.
                 "saved" if !app.is_recording() => *flow = ControlFlow::Exit,
                 // The page has something to say.
-                "show" => show(&window),
+                "show" => {
+                    asked = None;
+                    show(&window);
+                }
                 "en" | "ru" => tray.russian(text == "ru"),
-                // The language and the theme. Losing them is not worth a message.
                 text => {
-                    if let Some(choices) = text.strip_prefix("keep ") {
+                    if let Some(about) = text.strip_prefix("next ") {
+                        next = serde_json::from_str(about).unwrap_or_default();
+                    } else if let Some(choices) = text.strip_prefix("keep ") {
+                        // The language and the theme. Losing them is not worth a message.
                         let _ = meetings::write_whole(&kept, choices.as_bytes());
                     }
                 }

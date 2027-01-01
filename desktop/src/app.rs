@@ -387,6 +387,14 @@ impl App {
         Ok(meeting)
     }
 
+    /// The meeting that is being recorded, and what is wrong with its sound.
+    pub fn capturing(&self) -> Option<(String, Option<String>)> {
+        let work = self.work.lock().unwrap();
+        let (id, recorder) = work.recording.as_ref()?;
+        let sources = [&recorder.system, &recorder.calls, &recorder.microphone];
+        Some((id.clone(), sources.iter().find_map(|source| source.problem())))
+    }
+
     /// True while closing the program would lose a part of a recording.
     pub fn is_recording(&self) -> bool {
         let work = self.work.lock().unwrap();

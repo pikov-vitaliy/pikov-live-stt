@@ -124,7 +124,7 @@ nothing:'Nothing found.',noneHere:'Nothing here.',more:'more',unread:'Could not 
 md:'Markdown (.md)',txt:'Text (.txt)',docx:'Word (.docx)',srt:'Subtitles (.srt)',ogg:'Sound (.ogg)','minutes.docx':'Word (.docx)','minutes.md':'Markdown (.md)','minutes.txt':'Text (.txt)',
 makingMinutes:'Creating the minutes',them:'Others',listening:'Listening…',liveNote:'Live text, a draft. After you press Stop, the whole recording is transcribed again, more accurately.',liveDraft:'This is the live draft. The final text is being prepared.',liveOnly:'This is the live draft.',noVoices:'The speakers are not told apart:',noLive:'There is no live text:',recordingOn:'The recording goes on, the text appears after you press Stop.',copyAll:'Copy all',copyTurn:'Copy',copyMinutes:'Copy minutes',saveMinutes:'Save minutes as…',saveText:'Save transcript as…',transcript:'Transcript',minutes:'Minutes',drawUp:'Create minutes',drawAgain:'Create again',aboutMinutes:'A summary, decisions, action items and open questions, drawn up from the transcript by a language model on this computer. Check them: a model can miss things or get them wrong.',
 noMinutes:'The minutes were not created.',outdated:'The transcript was changed after these minutes were created.',askMinutes:'These minutes have corrections. Create new ones? The corrected ones stay among the earlier ones.',earlierMinutes:'Earlier minutes…',backMinutes:'Earlier minutes are back. The ones you had are in the same list.',
-summary:'Summary',decisions:'Decisions',tasks:'Action items',questions:'Open questions',task:'Task',owner:'Owner',due:'Due',add:'Add',nothingDecided:'No decisions, action items or open questions were found.',formOpen:'Save or cancel your changes to the minutes first.',asMade:'as created',standby:'STANDBY',warmUp:'STARTING',onAir:'RECORDING',typing:'TRANSCRIBING',typingMinutes:'MINUTES',ready:'READY',playing:'PLAYING',broken:'FAILED',computerLabel:'COMPUTER',micLabel:'MIC'},
+summary:'Summary',decisions:'Decisions',tasks:'Action items',questions:'Open questions',task:'Task',owner:'Owner',due:'Due',add:'Add',nothingDecided:'No decisions, action items or open questions were found.',formOpen:'Save or cancel your changes to the minutes first.',editOpen:'Save or cancel your correction first.',asMade:'as created',standby:'STANDBY',warmUp:'STARTING',onAir:'RECORDING',typing:'TRANSCRIBING',typingMinutes:'MINUTES',ready:'READY',playing:'PLAYING',broken:'FAILED',computerLabel:'COMPUTER',micLabel:'MIC'},
 ru:{record:'Записать',stop:'Остановить',title:'Название встречи',mic:'Мой микрофон',import:'Открыть запись',system:'Звук компьютера',microphone:'Микрофон',cancel:'Отмена',
 empty:'Встреч пока нет. Нажмите «Записать» перед разговором: звук компьютера и ваш микрофон сохранятся на этом компьютере, а после остановки превратятся в текст.',pick:'Выберите встречу слева.',
 importing:'Копируется',recording:'Идёт запись',recorded:'Без текста',queued:'В очереди',processing:'Распознаётся',done:'Готово',failed:'Не получилось',again:'Распознать заново',make:'Распознать',rename:'Переименовать',copy:'Скопировать текст',saveAs:'Сохранить как…',
@@ -137,7 +137,7 @@ nothing:'Ничего не найдено.',noneHere:'Здесь пусто.',mo
 md:'Markdown (.md)',txt:'Текст (.txt)',docx:'Word (.docx)',srt:'Субтитры (.srt)',ogg:'Звук (.ogg)','minutes.docx':'Word (.docx)','minutes.md':'Markdown (.md)','minutes.txt':'Текст (.txt)',
 makingMinutes:'Составляется протокол',them:'Собеседники',listening:'Слушаю…',liveNote:'Живой текст, черновик. После остановки вся запись распознаётся заново, точнее.',liveDraft:'Это живой черновик. Готовится чистовой текст.',liveOnly:'Это живой черновик.',noVoices:'Говорящие не различаются:',noLive:'Живого текста нет:',recordingOn:'Запись продолжается, текст появится после остановки.',copyAll:'Скопировать всё',copyTurn:'Копировать',copyMinutes:'Скопировать протокол',saveMinutes:'Сохранить протокол как…',saveText:'Сохранить текст как…',transcript:'Текст',minutes:'Протокол',drawUp:'Составить протокол',drawAgain:'Составить заново',aboutMinutes:'Краткое содержание, решения, задачи и открытые вопросы. Их составляет по тексту языковая модель на этом компьютере. Проверьте результат: модель может что-то пропустить или понять неверно.',
 noMinutes:'Протокол не составлен.',outdated:'После составления протокола текст изменился.',askMinutes:'В протоколе есть правки. Составить заново? Правленый протокол останется среди прежних.',earlierMinutes:'Прежние протоколы…',backMinutes:'Прежний протокол возвращён. Тот, что был, остался в этом же списке.',
-summary:'Краткое содержание',decisions:'Решения',tasks:'Задачи',questions:'Открытые вопросы',task:'Что сделать',owner:'Кто',due:'Срок',add:'Добавить',nothingDecided:'Решений, задач и открытых вопросов не найдено.',formOpen:'Сначала сохраните или отмените правки протокола.',asMade:'как составлен',standby:'ОЖИДАНИЕ',warmUp:'ЗАПУСК',onAir:'ИДЁТ ЗАПИСЬ',typing:'РАСПОЗНАЮ',typingMinutes:'ПРОТОКОЛ',ready:'ГОТОВО',playing:'СЛУШАЕМ',broken:'ОШИБКА',computerLabel:'КОМПЬЮТЕР',micLabel:'МИКРОФОН'}};
+summary:'Краткое содержание',decisions:'Решения',tasks:'Задачи',questions:'Открытые вопросы',task:'Что сделать',owner:'Кто',due:'Срок',add:'Добавить',nothingDecided:'Решений, задач и открытых вопросов не найдено.',formOpen:'Сначала сохраните или отмените правки протокола.',editOpen:'Сначала сохраните или отмените исправление.',asMade:'как составлен',standby:'ОЖИДАНИЕ',warmUp:'ЗАПУСК',onAir:'ИДЁТ ЗАПИСЬ',typing:'РАСПОЗНАЮ',typingMinutes:'ПРОТОКОЛ',ready:'ГОТОВО',playing:'СЛУШАЕМ',broken:'ОШИБКА',computerLabel:'КОМПЬЮТЕР',micLabel:'МИКРОФОН'}};
 const $=id=>document.getElementById(id),secret=location.hash.slice(1);
 const tell=text=>window.ipc?.postMessage(text);
 // The address of the window is new each time, and its storage with it: the program keeps the choices.
@@ -220,7 +220,10 @@ function flush(){clearTimeout(timer);timer=0;return saving=saving.then(async()=>
 async function notesStored(ids){await flush();if(ids.some(id=>draft.has(id)))throw new Error(t('unsaved'))}
 $('notes').oninput=()=>{draft.set(noted,$('notes').value);$('notes-state').textContent=t('saving');clearTimeout(timer);timer=setTimeout(flush,700)};$('notes').onblur=()=>{if(timer)flush()};
 // The window is being closed. It stays open if something typed could not be stored.
-async function closing(){if($('form').open){tell('show');return toast(t('formOpen'))}await flush();if(!draft.size)tell('saved');else{tell('show');toast(t('stays'))}}
+let editing=0,refused='',refusedAt=0;
+async function closing(){if($('form').open||editing){tell('show');return toast(t($('form').open?'formOpen':'editOpen'))}await flush();const left=JSON.stringify([...draft]);
+  // The second time the user has seen why it stays, unless more was typed since.
+  if(!draft.size||left===refused&&Date.now()-refusedAt<20000)tell('saved');else{refused=left;refusedAt=Date.now();tell('show');toast(t('stays'))}}
 // The buttons of the previous meeting must not outlive the choice.
 function select(id){if(open===id)return;if(timer)flush();open=id;shown='';jump=null;$('card').replaceChildren();$('text').replaceChildren();$('minutes').replaceChildren();sounding=null;spoken=[];unread=false;$('notes-box').hidden=$('live').hidden=$('minutes').hidden=$('tabs').hidden=true}
 const copied=async text=>{await navigator.clipboard.writeText(text);toast(t('copied'))};
@@ -334,7 +337,7 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&w
       who.style.color=ink(turn.speaker);const at=el('button',hms(turn.start),{type:'button',className:'at',disabled:!audio,onclick:()=>{audio.currentTime=turn.start;audio.play()}});
       body.append(el('p',turn.text));line.append(by(turn.speaker,who,at),body);const tools=el('div',null,{className:'tools'}),tool=(k,f)=>tools.append(el('button',t(k),{type:'button',onclick:act(f)}));body.append(tools);tool('copyTurn',()=>copied(turn.text));
       if(part==='turns'&&!fixed){
-        tool('edit',async()=>{let v=turn.text,why='';while(true){v=await ask(why+t('askEdit'),t('ok'),v,true);if(!v||v===turn.text)return;try{return await change(index,'text',v)}catch(e){why=e.message+'\n\n'}}});
+        tool('edit',async()=>{let v=turn.text,why='';editing++;try{while(true){v=await ask(why+t('askEdit'),t('ok'),v,true);if(!v||v===turn.text)return;try{return await change(index,'text',v)}catch(e){why=e.message+'\n\n'}}}finally{editing--}});
         const s=el('select',null,{onchange:act(()=>change(index,'speaker',s.value))});s.setAttribute('aria-label',t('who'));
         tool('who',()=>{if(!s.options.length){s.append(...speakers.map(x=>el('option',name(names,x),{value:x})),el('option',t('newSpeaker'),{value:'new'}));s.value=turn.speaker;tools.children[2].replaceWith(s);s.focus()}});
         tool('remove',async()=>{if(await ask(t('askRemove')+'\n\n'+turn.text,t('remove')))await change(index,'remove')})}
@@ -345,7 +348,7 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&w
   if(busy&&$('stage')){$('stage').textContent=stateText(m);if(now?.progress)$('bar').value=now.progress;else $('bar').removeAttribute('value')}}
 async function draw(){drawHeader();drawFolders();drawList();try{await drawMain()}finally{room()}}
 // The state is asked often and is small. The list is read again only after a change.
-let refreshing=null,again=false;function refresh(){if(refreshing){again=true;return refreshing}return refreshing=(async()=>{try{do{again=false;try{status=await api('status');if(status.revision!==library.revision){library=await api('library');if(query)await search(false)}await draw()}catch(e){toast(e instanceof TypeError?t('lost'):e.message)}}while(again)}finally{refreshing=null}})()}
+let refreshing=null,again=false;function refresh(){if(refreshing){again=true;return refreshing}return refreshing=(async()=>{try{do{again=false;try{status=await api('status');fromTray();if(status.revision!==library.revision){library=await api('library');if(query)await search(false)}await draw()}catch(e){toast(e instanceof TypeError?t('lost'):e.message)}}while(again)}finally{refreshing=null}})()}
 let asked=0;async function search(redraw=true){const mine=++asked,text=query;const found=text?await api('search',{text}):null;if(mine!==asked)return;answer=found;if(redraw)await draw()}
 let typing;$('find').oninput=()=>{clearTimeout(typing);typing=setTimeout(()=>{query=$('find').value.trim();search().catch(e=>toast(e.message))},250)};
 $('folder').onchange=()=>{folder=$('folder').value;marked.clear();headed='';draw()};
@@ -358,13 +361,14 @@ $('theme').onclick=()=>{const v=document.documentElement.dataset.theme==='dark'?
 $('lang').onclick=()=>{lang=lang==='en'?'ru':'en';keep('lang',lang);words();draw()};
 // What is made while a folder is open belongs to it.
 async function added(m,into){clearTimeout(typing);asked++;$('find').value=query='';answer=null;if(into[0]==='/')await many('folder',[m.id],{folder:into.slice(1)});if(folder!==into||into[0]!=='/')folder='all';headed='';select(m.id)}
-async function record(){$('record').disabled=true;try{if(status.recording)select((await api('stop',{})).id);else{{const into=folder;await added(await api('start',{title:$('title').value,microphone:$('mic').checked}),into)};$('title').value=''}}finally{$('record').disabled=false}}
+async function record(){$('record').disabled=true;try{if(status.recording)select((await api('stop',{})).id);else{{const into=folder;await added(await api('start',{title:$('title').value,microphone:$('mic').checked}),into)};$('title').value='';next()}}finally{$('record').disabled=false}}
 $('record').onclick=act(record);
-// Asked from the icon near the clock: the window may be hidden, so it comes forward if something goes wrong.
-async function fromTray(on){await refresh();if(!!status.recording===on||$('record').disabled)return;try{await record()}catch(e){tell('show');toast(e.message)}await refresh()}
+// The icon near the clock starts a recording without the page, with the title and the microphone chosen here.
+let recorded=null;const next=()=>tell('next '+JSON.stringify([$('title').value,$('mic').checked]));$('title').oninput=$('mic').onchange=next;
+function fromTray(){const id=status.recording?.id;if(id===recorded||$('record').disabled)return;recorded=id;if(!id||open===id)return;$('title').value='';next();if(!editing&&!sounding&&!$('form').open)select(id)}
 $('import').onclick=()=>$('file').click();
 $('file').onchange=act(async()=>{const f=$('file').files[0];$('file').value='';const into=folder;if(f)await added(await api('import',f,{'X-Name':encodeURIComponent(f.name)}),into)});
-theme(autoTheme());words();refresh();setInterval(refresh,400);
+theme(autoTheme());words();next();refresh();setInterval(refresh,400);
 </script>
 </body>
 </html>

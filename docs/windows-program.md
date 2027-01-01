@@ -78,7 +78,7 @@ The program records the default playback and communications devices of Windows, 
 
 A minimised window goes to the notification area. If you do not see the icon, it is under the arrow there; drag it next to the clock to keep it in sight.
 
-- Right-click the icon: **Start recording** or **Stop recording**, **Open Pikov LiveSTT**, **Exit**. The recording starts at once, without the window.
+- Right-click the icon: **Start recording**, **Stop recording**, **Open Pikov LiveSTT**, **Exit**. The recording starts at once, without the window. If a device does not work, the window opens and says so.
 - Click it to open the window. Starting the program a second time does the same.
 - A red dot on the icon means that a recording is running.
 - Closing the window during a recording hides it here, and the recording goes on. **Exit** is not available until the recording is stopped.
@@ -117,7 +117,7 @@ Set it up once:
 Good to know:
 
 - **Read the draft before you send it.** A model can miss a task or misunderstand one. The time next to each point opens the place in the transcript it comes from. **Edit** corrects everything in one window.
-- An owner or a due date is filled in only if it was said near that place. An empty cell means that nothing suitable was found there.
+- Check every owner and due date against the transcript. The model may name anyone who took part in the meeting. Other names and dates are looked up in the lines nearby, and a similar word can mislead the check. An empty cell means that nothing suitable was found there.
 - Name the speakers, yourself included: the names appear in the action items at once.
 - **Save minutes as** writes Word, Markdown or plain text with the minutes only: no transcript, no times.
 - New minutes never erase the old ones: they stay under **Earlier minutes**.
@@ -199,7 +199,7 @@ All settings are described in the [program's README](../desktop/README.md).
 
 ## Update and remove
 
-To update, right-click the icon of the program near the clock, choose **Exit** and run `npx pikov-live-stt@latest`. Meetings and settings stay as they are.
+To update, right-click the icon of the program near the clock, choose **Exit** (version 1.0.0 has no icon there: close the window), and run `npx pikov-live-stt@latest`. Meetings and settings stay as they are.
 
 To remove it, run `npx pikov-live-stt uninstall`. The program and its shortcuts go; the meetings, the settings and the downloaded models stay in `%LOCALAPPDATA%\Pikov LiveSTT`. Delete that folder as well if you do not need them.
 
