@@ -123,7 +123,7 @@ async function createBackgroundHarness({ state = null, tabFree = false, refusal 
   };
 }
 
-async function createSidePanelHarness(saved = {}, { lastTranscript = null, stored = [], live = null } = {}) {
+async function createSidePanelHarness(saved = {}, { lastTranscript = null, stored = [], live = null, loading = null } = {}) {
   let panelMessageHandler;
   const elements = new Map();
   const downloads = [];
@@ -209,7 +209,7 @@ async function createSidePanelHarness(saved = {}, { lastTranscript = null, store
     storage: {
       onChanged: { addListener(handler) { harnessState.storageChanged = handler; } },
       local: {
-        get: async (defaults) => ({ ...defaults, ...localStorage }),
+        get: async (defaults) => { await loading; return { ...defaults, ...localStorage }; },
         set: async (values) => Object.assign(localStorage, values),
       },
       session: {
@@ -1036,6 +1036,7 @@ test("an address saved in the panel of one tab holds in the others", async () =>
     const saved = { programAddress: "http://192.168.5.1:47611", programKey: "secret" };
     Object.assign(harness.localStorage, saved);
     harness.storageChanged({ programAddress: { newValue: "http://ignored" } }, "session");
+    assert.equal(address.value, "http://127.0.0.1:47610");
     harness.storageChanged({ programAddress: { newValue: saved.programAddress }, programKey: { newValue: saved.programKey } }, "local");
     assert.deepEqual([address.value, key.value, field.hidden], [saved.programAddress, "secret", false]);
     await record.trigger("click");
@@ -1048,8 +1049,35 @@ test("an address saved in the panel of one tab holds in the others", async () =>
     harness.panelMessageHandler()({ target: "ui", type: "error", error: "refused" });
     harness.panelMessageHandler()({ target: "ui", type: "tab-opened" });
     assert.match(status.textContent, /^Ready/);
+    harness.panelMessageHandler()({ target: "ui", type: "persistence-error", error: "quota" });
+    harness.panelMessageHandler()({ target: "ui", type: "tab-opened" });
+    assert.equal(status.textContent, "Error: quota", "another message stays");
   } finally {
     harness.restore();
+  }
+});
+
+test("Record waits for the saved address and the state", async () => {
+  let loaded;
+  const harness = await createSidePanelHarness({}, { loading: new Promise((resolve) => { loaded = resolve; }) });
+  try {
+    await settleRender();
+    const buttons = ["recordButton", "saveConnectionButton"].map((id) => harness.elements.get(id));
+    harness.panelMessageHandler()({ target: "ui", type: "session-state", snapshot: { state: "idle", status: "" } });
+    assert.deepEqual(buttons.map(({ disabled }) => disabled), [true, true]);
+    loaded();
+    await settleRender();
+    assert.deepEqual(buttons.map(({ disabled }) => disabled), [false, false]);
+  } finally {
+    harness.restore();
+  }
+
+  const broken = await createSidePanelHarness({}, { loading: new Promise((_, reject) => { setImmediate(() => reject(new Error("storage is broken"))); }) });
+  try {
+    await settleRender();
+    assert.equal(broken.elements.get("status").textContent, "Error: storage is broken");
+  } finally {
+    broken.restore();
   }
 });
 
@@ -1070,6 +1098,32 @@ test("a late answer does not speak for an address typed since", async () => {
     answer();
     await checking;
     assert.equal(line.textContent, "");
+
+    // The same for an address saved in the panel of another tab, and not for the one saved here.
+    for (const [port, told] of [["2", ""], ["1", "Saved. Pikov LiveSTT 1.4.1 answers. You can press Record."]]) {
+      address.value = "http://localhost:1";
+      const again = button.trigger("click");
+      await settleRender();
+      harness.storageChanged({ programAddress: { newValue: `http://localhost:${port}` } }, "local");
+      answer();
+      await again;
+      assert.equal(line.textContent, told);
+    }
+
+    // Typed while Chrome asks for its permission: kept, and still to be saved.
+    let allow;
+    harness.chrome.permissions.request = () => new Promise((resolve) => { allow = resolve; });
+    address.value = "http://192.168.5.1:47611";
+    await address.trigger("input");
+    const saving = button.trigger("click");
+    await settleRender();
+    address.value = "http://localhost:3";
+    await address.trigger("input");
+    allow(true);
+    await saving;
+    assert.equal(address.value, "http://localhost:3");
+    await record.trigger("click");
+    assert.equal(harness.localStorage.programAddress, "http://localhost:3");
   } finally {
     globalThis.fetch = fetch;
     harness.restore();
@@ -1118,6 +1172,17 @@ test("a file chosen for one meeting is let go when the next one is shown", async
     assert.match(written.at(-1), /First, longer/);
     await show("two", "Second");
     assert.equal(written.length, count, "the file of the first meeting stays as it was");
+    assert.match(harness.elements.get("fileStatus").textContent, /file is closed/);
+
+    // The next meeting began while the user was choosing the file.
+    let choose;
+    globalThis.showSaveFilePicker = () => new Promise((resolve) => { choose = () => resolve(handle); });
+    const choosing = harness.elements.get("linkFileButton").trigger("click");
+    await settleRender();
+    await show("three", "Third");
+    choose();
+    await choosing;
+    assert.equal(written.length, count);
     assert.match(harness.elements.get("fileStatus").textContent, /file is closed/);
   } finally {
     names.forEach((name, i) => { if (before[i] === undefined) delete globalThis[name]; else globalThis[name] = before[i]; });

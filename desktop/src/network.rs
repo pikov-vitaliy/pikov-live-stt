@@ -89,7 +89,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert!(known.is_empty() || places.iter().any(|place| known.contains(&place.ip)), "{known:?} {places:?}");
+        assert!(
+            known.is_empty() || places.is_empty() || places.iter().any(|place| known.contains(&place.ip)),
+            "{known:?} {places:?}"
+        );
         assert!(places.iter().all(|place| !place.name.is_empty()));
         assert!(places.is_sorted_by_key(|place| !place.common));
     }

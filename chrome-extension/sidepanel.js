@@ -71,6 +71,8 @@ const scheduleFrame = typeof globalThis.requestAnimationFrame === "function"
     : (callback) => setTimeout(callback, 16);
 
 let sessionState = "idle";
+/** The message of a recording that could not be started. */
+let refusal = "";
 /** The address, the key and the state are known, so the buttons may be used. */
 let initialized = false;
 let transcriptFontSize = DEFAULT_TRANSCRIPT_FONT_SIZE;
@@ -501,6 +503,7 @@ async function linkLiveFile() {
     }
 
     try {
+        const meeting = transcriptMetadata.sessionId;
         const suggestedName = makeTranscriptFilename(new Date(), transcriptMetadata.title);
         const handle = await pickTranscriptFile({ suggestedName });
         if (!(await requestWritePermission(handle))) {
@@ -509,6 +512,10 @@ async function linkLiveFile() {
         }
 
         await storeFileHandle(handle);
+        if (meeting && meeting !== transcriptMetadata.sessionId) {
+            setFileStatus(t("This meeting’s file is closed. Choose a file again for the next one."));
+            return;
+        }
         fileHandle = handle;
         fileSession = transcriptMetadata.sessionId;
 
@@ -584,13 +591,14 @@ chrome.runtime.onMessage.addListener((message) => {
         void writeFileFromPanel();
     } else if (message.type === "tab-opened") {
         // The icon was clicked: a refusal from before no longer holds.
-        if (!isCapturing() && !isPaused()) {
+        if (refusal && statusElement.textContent === refusal) {
             setStatus(t("Ready. Press Record to record this tab."));
         }
     } else if (message.type === "error") {
         // Show the failure without touching session state: the capture the
         // panel is attached to may well still be running.
         setStatus("", message.error || t("Could not start transcription."));
+        refusal = statusElement.textContent;
     } else if (message.type === "file-released") {
         releaseFileLink(t("This meeting’s file is closed. Choose a file again for the next one."));
     } else if (message.type === "file-status") {
@@ -625,6 +633,11 @@ chrome.storage.onChanged.addListener(({ programAddress: address, programKey: key
     if (area !== "local" || connectionEdited) {
         return;
     }
+    if ((address?.newValue ?? addressInput.value) !== addressInput.value || (key && (key.newValue ?? "") !== keyInput.value)) {
+        // What was checked here are other values.
+        connectionVersion += 1;
+        setConnectionStatus("");
+    }
     if (address?.newValue) {
         showAddress(address.newValue);
     }
@@ -635,15 +648,18 @@ chrome.storage.onChanged.addListener(({ programAddress: address, programKey: key
 
 /** Keep the address and the key as they stand in the fields. Returns both for the program. */
 async function saveConnection() {
-    const address = programAddress(addressInput.value), key = keyInput.value.trim();
+    const address = programAddress(addressInput.value), key = keyInput.value.trim(), version = connectionVersion;
     const elsewhere = isElsewhere(address);
     // Chrome asks the user, and only right after a click. Allowed once, it does not ask again.
     if (elsewhere && !await chrome.permissions.request({ origins: [`http://${new URL(address).hostname}/*`] })) {
         throw new Error("Chrome was not allowed to reach that address.");
     }
-    showAddress(address);
     await chrome.storage.local.set({ programAddress: address, programKey: key });
-    connectionEdited = false;
+    if (version === connectionVersion) {
+        // Nothing was typed meanwhile.
+        showAddress(address);
+        connectionEdited = false;
+    }
     if (elsewhere && !key) {
         throw new Error("Saved. The key is missing: copy it from the settings of Pikov LiveSTT on the other computer.");
     }
@@ -961,4 +977,4 @@ async function initialize() {
     updateControls();
 }
 
-void initialize();
+initialize().catch((error) => setStatus("", error instanceof Error ? error.message : String(error)));

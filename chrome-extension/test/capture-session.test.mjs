@@ -418,12 +418,24 @@ test("a microphone switched off while the recording starts is not recorded", asy
 });
 
 test("Stop hands the rest of the sound over and lets the tab go at once", async () => {
-  const { session, program, browser } = await recording({ start: { withMicrophone: true } });
+  const told = [];
+  const { session, program, browser } = await recording({
+    start: { withMicrophone: true },
+    publish: ({ snapshot }) => { if (snapshot?.state === "stopping") told.push([snapshot.diagnostics.tabFree, browser.tab.stopped]); },
+  });
   browser.input.rest = 1600;
   await session.stop();
+  assert.deepEqual([told[0], told.at(-1)], [[false, 0], [true, 1]], "the next recording is offered once the tab is free");
   assert.deepEqual(program.calls.slice(1), [["sound", 0, 1600, true], ["order", { order: "finish", lost: 0 }]]);
   assert.deepEqual([browser.tab.stopped, browser.microphone.stopped, browser.input.closed], [1, 1, 1]);
   assert.equal(session.state, "stopping");
+});
+
+test("the next recording is offered although the program is slow to answer", async () => {
+  const { session, program, published } = await recording();
+  program.order = () => new Promise(() => {});
+  await Promise.race([session.stop(), settle()]);
+  assert.equal(published.at(-1).snapshot.diagnostics.tabFree, true);
 });
 
 test("sound that the browser did not hand over is reported as lost", async () => {

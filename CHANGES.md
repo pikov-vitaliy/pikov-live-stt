@@ -5,7 +5,7 @@ Release notes for Pikov LiveSTT for Windows. Starting with 1.4.0, the Chrome ext
 ## 1.4.1 (2027-01-01)
 
 - The Chrome extension starts a recording only when you click **Record** in its panel. Clicking the icon just opens the panel. When a recording is finished, the same button starts the next one.
-- Trouble with the speakers no longer cuts sound out of a recording made with the extension. If some of the sound is missing all the same, the panel says so, and the library tells how many seconds were lost.
+- Trouble with the speakers or a busy computer no longer cuts sound out of a recording made with the extension. If some of the sound is missing all the same, the panel says so, and the library tells how many seconds were lost.
 - The extension also works in Microsoft Edge.
 - **Save and check** in the panel keeps the address and the key of another computer and says at once whether the program there answers.
 - The settings explain where the address and the key are entered and when they are not needed. The address that other computers usually reach comes first; the rest are under **Other addresses**.
