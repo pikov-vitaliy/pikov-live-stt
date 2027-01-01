@@ -77,7 +77,7 @@ test('a program that is open is not touched', async () => {
     for (const command of [['--no-parts'], ['uninstall']]) {
       const done = run(...command);
       assert.equal(done.code, 1, done.text);
-      assert.match(done.text, /is open\. Close it/);
+      assert.match(done.text, /is open\. .*choose Exit/);
       assert.ok(fs.existsSync(program) && fs.existsSync(link));
     }
   } finally {

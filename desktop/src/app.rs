@@ -339,9 +339,14 @@ impl App {
         Ok(meeting)
     }
 
-    pub fn stop(&self) -> Res<Meeting> {
+    /// Stop the recording, or only the one of this meeting: a late request must
+    /// not end the next one.
+    pub fn stop(&self, only: Option<&str>) -> Res<Meeting> {
         let (id, recorder) = {
             let mut work = self.work.lock().unwrap();
+            if only.is_some_and(|only| work.recording.as_ref().is_none_or(|(id, _)| id != only)) {
+                return Err("this meeting is not being recorded".into());
+            }
             let (id, recorder) = work.recording.take().ok_or("nothing is being recorded")?;
             work.held.insert(id.clone());
             (id, recorder)
@@ -385,6 +390,14 @@ impl App {
         })?;
         work.finished.remove(id);
         Ok(meeting)
+    }
+
+    /// The meeting that is being recorded, and which of its sources do not work.
+    pub fn capturing(&self) -> Option<(String, [bool; 3])> {
+        let work = self.work.lock().unwrap();
+        let (id, recorder) = work.recording.as_ref()?;
+        let sources = [&recorder.system, &recorder.calls, &recorder.microphone];
+        Some((id.clone(), sources.map(|source| source.problem().is_some())))
     }
 
     /// True while closing the program would lose a part of a recording.

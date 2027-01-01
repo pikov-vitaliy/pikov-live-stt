@@ -74,6 +74,15 @@ The program records the default playback and communications devices of Windows, 
 2. Press **Record** and say a few sentences yourself. Both level meters, **Computer sound** and **Microphone**, should move. Press **Stop** after half a minute.
 3. The text appears while people speak, a few seconds behind them. After **Stop** the whole recording is transcribed once more, and the final text replaces the live one. Your lines are marked **Me**; the voices from the video are numbered, and a click on a number gives it a name.
 
+## Record from the icon near the clock
+
+A minimised window goes to the notification area. If you do not see the icon, it is under the arrow there; drag it next to the clock to keep it in sight.
+
+- Right-click the icon: **Start recording**, **Stop recording**, **Open Pikov LiveSTT**, **Exit**. The recording starts at once, without the window. If a device does not work, the window opens and says so.
+- Click it to open the window. Starting the program a second time does the same.
+- A red dot on the icon means that a recording is running.
+- Closing the window during a recording hides it here, and the recording goes on. **Exit** is not available until the recording is stopped.
+
 ## Read along during the meeting
 
 The **Transcript** tab shows who says what while the recording goes on.
@@ -108,7 +117,7 @@ Set it up once:
 Good to know:
 
 - **Read the draft before you send it.** A model can miss a task or misunderstand one. The time next to each point opens the place in the transcript it comes from. **Edit** corrects everything in one window.
-- An owner or a due date is filled in only if it was said near that place. An empty cell means that nothing suitable was found there.
+- Check every owner and due date against the transcript. The model may name anyone who took part in the meeting. Other names and dates are looked up in the lines nearby, and a similar word can mislead the check. An empty cell means that nothing suitable was found there.
 - Name the speakers, yourself included: the names appear in the action items at once.
 - **Save minutes as** writes Word, Markdown or plain text with the minutes only: no transcript, no times.
 - New minutes never erase the old ones: they stay under **Earlier minutes**.
@@ -184,13 +193,13 @@ All settings are described in the [program's README](../desktop/README.md).
 | The meeting says that recognition failed | The audio is still there. Close the program and run the installation again: it finds what is missing. Then open the meeting and press **Transcribe**, or **Transcribe again** if it already has a text |
 | "No speech was found" | Listen to the recording in the meeting. If it is silent, check that the call plays through the default device of Windows and that the right microphone is selected |
 | All lines say "Unknown speaker" | The part that tells speakers apart did not work. Run `npx pikov-live-stt check`: it checks that part too |
-| "Pikov LiveSTT is already running" | The window may be minimised. It stays open while it records |
+| The window has disappeared | It is the icon near the clock, perhaps under the arrow there. Click it, or start the program once more: the same window comes back |
 | "The minutes were not created" | The reason is next to it. Most often Ollama or its model is missing: see [Minutes](#minutes). The transcript is not affected |
 | A warning that a track ended early | The track is shorter than the meeting: a device was disconnected, or the disk was full. Listen to the recording to see where it ends, and read the other warnings of the meeting |
 
 ## Update and remove
 
-To update, close the program and run `npx pikov-live-stt@latest`. Meetings and settings stay as they are.
+To update, right-click the icon of the program near the clock, choose **Exit** (version 1.0.0 has no icon there: close the window), and run `npx pikov-live-stt@latest`. Meetings and settings stay as they are.
 
 To remove it, run `npx pikov-live-stt uninstall`. The program and its shortcuts go; the meetings, the settings and the downloaded models stay in `%LOCALAPPDATA%\Pikov LiveSTT`. Delete that folder as well if you do not need them.
 

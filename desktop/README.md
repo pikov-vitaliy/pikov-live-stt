@@ -19,7 +19,7 @@ The list on the left is the library:
 
 **Open a recording** does the same for a file: wav, mp3, m4a, ogg, opus, flac, mp4, webm, mkv.
 
-Closing the window during a recording only minimises it.
+A minimised window stays as an icon near the clock. Right-click the icon to start or stop a recording at once; a red dot on it means that a recording is running. Closing the window during a recording hides it there as well.
 
 ## Set up
 
@@ -67,7 +67,7 @@ cargo build --release
 
 ## Limits
 
-- The minutes are a draft. Owners and due dates that were not said near a task are left out, but a model can still miss a task or misunderstand it.
+- The minutes are a draft. The model may name any participant as the owner of a task, other names and dates are checked against the lines nearby only roughly, and a task can be missed or misunderstood, so compare them with the transcript.
 - The folder of a meeting belongs to the program: files in it with the names of its tracks are repaired, transcribed and deleted with the meeting. Keep your own files elsewhere.
 - "Me" is whoever the microphone hears. If nothing was played by the computer, the voices in the room are told apart instead.
 - Sentences that the microphone picked up from loudspeakers are recognised by comparing the text and listed under the transcript instead of inside it. Headphones give a cleaner result.

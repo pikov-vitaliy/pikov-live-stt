@@ -148,7 +148,7 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
     let whole = |name: &str| body[name].as_str().map(str::to_string).ok_or(format!("{name} is missing"));
     Ok(match path {
         "/api/start" => json!(app.start(&text("title"), body["microphone"] != false)?),
-        "/api/stop" => json!(app.stop()?),
+        "/api/stop" => json!(app.stop(body["id"].as_str())?),
         "/api/transcribe" => json!(app.transcribe(id)?),
         "/api/draw-up" => json!(app.draw_up(id)?),
         "/api/minutes" => {
