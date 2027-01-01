@@ -1,5 +1,5 @@
 // Modified in 2026 by Vitaly Pikov for Pikov LiveSTT; based on WhisperLiveKit.
-import { DEFAULT_ADDRESS, programAddress } from "./program.js";
+import { DEFAULT_ADDRESS, isElsewhere, programAddress } from "./program.js";
 import { TranscriptStore } from "./transcript-store.js";
 
 const OFFSCREEN_DOCUMENT_PATH = "offscreen.html";
@@ -69,6 +69,7 @@ async function startCaptureForTab(tab) {
 
     const settings = await chrome.storage.local.get({
         programAddress: DEFAULT_ADDRESS,
+        programKey: "",
         recordMicrophone: false,
         language: "en",
     });
@@ -91,6 +92,8 @@ async function startCaptureForTab(tab) {
             title: tab.title || "",
             withMicrophone: Boolean(settings.recordMicrophone),
             address,
+            // This computer needs no key, and none is sent there.
+            access: isElsewhere(address) ? settings.programKey : "",
             language: settings.language,
         });
     } catch (error) {

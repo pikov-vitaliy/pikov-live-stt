@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { test } from "node:test";
 
-import { Program, PROTOCOL, programAddress, Refused } from "../program.js";
+import { isElsewhere, Program, PROTOCOL, programAddress, Refused } from "../program.js";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -25,8 +25,9 @@ async function server(...answers) {
 test("a recording is opened and its sound carries the key, the place and both sides", async () => {
   const there = await server([200, { protocol: PROTOCOL }], [200, { key: "k", phase: "recording" }], [200, {}], [200, {}]);
   try {
-    const program = new Program({ address: there.address });
+    const program = new Program({ address: there.address, access: "secret" });
     await program.start({ title: "Plan", microphone: true });
+    assert.equal(there.asked[0].headers["x-access"], "secret");
     const piece = (from, tab, microphone) => ({ from, tab: new Int16Array([tab]), microphone: microphone && new Int16Array([microphone]) });
     await program.sound([piece(5, 1, 3), piece(6, 2, 4)]);
     await program.sound([piece(7, 9, null)]);
@@ -51,11 +52,12 @@ test("another version, a refusal and a program that is not there are told apart"
   await assert.rejects(program.alive(), (error) => !(error instanceof Refused) && /does not answer/.test(error.message));
 });
 
-test("only an address on this computer is taken", () => {
+test("an address is taken only without anything beside it", () => {
   assert.equal(programAddress(" http://localhost:47610/ "), "http://localhost:47610");
-  for (const address of ["", "https://127.0.0.1:1", "http://example.com", "http://127.0.0.1:1/path", "http://127.0.0.1.example.com"]) {
-    assert.throws(() => programAddress(address), /local address/, address);
+  for (const address of ["", "https://127.0.0.1:1", "ftp://x", "http://127.0.0.1:1/path", "http://a:b@127.0.0.1", "http://127.0.0.1/?a", "http://127.0.0.1/#a"]) {
+    assert.throws(() => programAddress(address), /Enter an address/, address);
   }
+  assert.deepEqual(["http://127.0.0.1:1", "http://localhost", "http://192.168.5.1:47611", "http://127.0.0.1.example.com"].map(isElsewhere), [false, false, true, true]);
 });
 
 test("the extension and the program know each other", async () => {

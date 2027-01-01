@@ -265,8 +265,8 @@ const RUSSIAN = {
         "Запись завершена. Pikov LiveSTT готовит чистовой текст…",
     "The final text is ready. The recording is in the library of Pikov LiveSTT.":
         "Чистовой текст готов. Запись – в библиотеке Pikov LiveSTT.",
-    "Pikov LiveSTT does not answer. Start the program on this computer and click the extension icon again.":
-        "Pikov LiveSTT не отвечает. Запустите программу на этом компьютере и снова щёлкните по значку расширения.",
+    "Pikov LiveSTT does not answer. Start the program and click the extension icon again.":
+        "Pikov LiveSTT не отвечает. Запустите программу и снова щёлкните по значку расширения.",
     "Pikov LiveSTT does not answer. The sound waits here for up to 30 seconds.":
         "Pikov LiveSTT не отвечает. Звук ждёт здесь до 30 секунд.",
     "Pikov LiveSTT is already recording. Finish that recording first.":
@@ -283,8 +283,18 @@ const RUSSIAN = {
         "Расширение старее программы. Нажмите круглую стрелку на его карточке на странице chrome://extensions.",
     "This program is older than the extension. Update Pikov LiveSTT.":
         "Программа старее расширения. Обновите Pikov LiveSTT.",
-    "Enter a local address such as http://127.0.0.1:47610.":
-        "Укажите локальный адрес вида http://127.0.0.1:47610.",
+    "Enter an address such as http://127.0.0.1:47610.":
+        "Укажите адрес вида http://127.0.0.1:47610.",
+    "Chrome was not allowed to reach that address.":
+        "Chrome не получил разрешения обращаться по этому адресу.",
+    "Key":
+        "Ключ",
+    "Key saved for the next meeting.":
+        "Ключ сохранён для следующей встречи.",
+    "The key does not match. Copy it from the settings of Pikov LiveSTT.":
+        "Ключ не подходит. Скопируйте его из настроек Pikov LiveSTT.",
+    "The address and the key are in the settings of Pikov LiveSTT on the other computer. The sound travels there without encryption, so use this in a network you trust.":
+        "Адрес и ключ показаны в настройках Pikov LiveSTT на том компьютере. Звук идёт туда без шифрования, поэтому включайте это только в сети, которой доверяете.",
     "There is no live text: {0}":
         "Живого текста нет: {0}",
     "The live text is off in the settings of Pikov LiveSTT. The final text appears after Finish.":
@@ -299,8 +309,8 @@ const RUSSIAN = {
         "Нужно один раз разрешить доступ – открываю страницу запроса.",
     "Address of Pikov LiveSTT":
         "Адрес Pikov LiveSTT",
-    "The program has to be running on this computer. It keeps the sound and the text of every recording in its library. A change of the address applies to the next meeting.":
-        "Программа должна быть запущена на этом компьютере. Звук и текст каждой записи она хранит в своей библиотеке. Новый адрес действует со следующей встречи.",
+    "The program has to be running. It keeps the sound and the text of every recording in its library. A change of the address applies to the next meeting.":
+        "Программа должна быть запущена. Звук и текст каждой записи она хранит в своей библиотеке. Новый адрес действует со следующей встречи.",
     "Me":
         "Я",
     "Unknown speaker":

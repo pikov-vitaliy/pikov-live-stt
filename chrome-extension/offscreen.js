@@ -62,7 +62,7 @@ const meetings = new CaptureMeetings({
         createCapturedStream,
         createSoundInput,
         createMicrophoneStream,
-        createProgram: (address) => new Program({ address }),
+        createProgram: (address, access) => new Program({ address, access }),
         ...hooks,
     }),
     createWriter: () => new TranscriptFileWriter(),

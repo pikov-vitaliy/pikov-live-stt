@@ -6,7 +6,7 @@ export const DEFAULT_ADDRESS = "http://127.0.0.1:47610";
 export const PROTOCOL = 1;
 
 const ANSWER_TIMEOUT_MS = 10_000;
-const NOT_RUNNING = "Pikov LiveSTT does not answer. Start the program on this computer and click the extension icon again.";
+const NOT_RUNNING = "Pikov LiveSTT does not answer. Start the program and click the extension icon again.";
 
 /** What the program answered: it is there, but it said no. */
 export class Refused extends Error {}
@@ -18,16 +18,22 @@ export function programAddress(value) {
     } catch {
         // Told below.
     }
-    if (parsed?.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(parsed.hostname) || parsed.pathname !== "/") {
-        throw new Error("Enter a local address such as http://127.0.0.1:47610.");
+    if (parsed?.protocol !== "http:" || parsed.username || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+        throw new Error("Enter an address such as http://127.0.0.1:47610.");
     }
     return parsed.origin;
 }
 
+/** Another computer wants the key and a permission of its own in Chrome. */
+export function isElsewhere(address) {
+    return !["127.0.0.1", "localhost"].includes(new URL(address).hostname);
+}
+
 /** One recording in the program. */
 export class Program {
-    constructor({ address = DEFAULT_ADDRESS, fetch = (...request) => globalThis.fetch(...request) } = {}) {
+    constructor({ address = DEFAULT_ADDRESS, access = "", fetch = (...request) => globalThis.fetch(...request) } = {}) {
         this.address = programAddress(address);
+        this.access = access;
         this.fetch = fetch;
         this.key = "";
     }
@@ -38,7 +44,7 @@ export class Program {
             response = await this.fetch(this.address + path, {
                 method: "POST",
                 body,
-                headers: { "X-Key": this.key, ...headers },
+                headers: { "X-Key": this.key, ...(this.access ? { "X-Access": this.access } : {}), ...headers },
                 cache: "no-store",
                 signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
             });

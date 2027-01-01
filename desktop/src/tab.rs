@@ -228,19 +228,59 @@ pub struct Door {
     sessions: Mutex<Vec<Session>>,
 }
 
-/// Let the extension in. An error is no reason to stop the program: the window shows it.
-pub fn open(app: &Arc<App>, port: u16) -> Res<()> {
-    let server = Arc::new(Server::http(("127.0.0.1", port)).map_err(|e| e.to_string())?);
-    let door = Arc::new(Door { app: app.clone(), sessions: Mutex::default() });
-    for _ in 0..4 {
-        let (server, door) = (server.clone(), door.clone());
+impl Door {
+    pub fn new(app: &Arc<App>) -> Arc<Door> {
+        Arc::new(Door { app: app.clone(), sessions: Mutex::default() })
+    }
+
+    /// Listen at this address until the gate is dropped. With an access key only
+    /// those who send it get an answer.
+    pub fn open(self: &Arc<Self>, address: (&str, u16), access: Option<String>) -> Res<Gate> {
+        let server = Arc::new(Server::http(address).map_err(|e| format!("port {}: {e}", address.1))?);
+        for _ in 0..THREADS {
+            let (server, door, access) = (server.clone(), self.clone(), access.clone());
+            std::thread::spawn(move || {
+                while let Ok(request) = server.recv() {
+                    door.answer(request, access.as_deref());
+                }
+            });
+        }
+        Ok(Gate(Some(server)))
+    }
+}
+
+/// Requests that are answered at the same time.
+const THREADS: usize = 4;
+
+/// An open address. Recordings that came through it go on without it until
+/// they miss the browser.
+pub struct Gate(Option<Arc<Server>>);
+
+impl Drop for Gate {
+    fn drop(&mut self) {
+        let Some(server) = self.0.take() else { return };
+        // One thread wakes up every time.
+        for _ in 0..THREADS {
+            server.unblock();
+        }
         std::thread::spawn(move || {
-            while let Ok(request) = server.recv() {
-                door.answer(request);
+            while Arc::strong_count(&server) > 1 {
+                std::thread::sleep(Duration::from_millis(20));
             }
+            let port = server.server_addr().to_ip().map(|address| address.port());
+            drop(server);
+            // The server lets go of the address after one more visitor, and
+            // does not find itself when it listened at all addresses.
+            let _ = port.map(|port| std::net::TcpStream::connect(("127.0.0.1", port)));
         });
     }
-    Ok(())
+}
+
+/// A key that nobody guesses.
+pub fn new_key() -> Res<String> {
+    let mut bytes = [0u8; 24];
+    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn field<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
@@ -248,9 +288,11 @@ fn field<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
 }
 
 impl Door {
-    fn answer(&self, mut request: Request) {
+    fn answer(&self, mut request: Request, access: Option<&str>) {
         let (status, body) = if *request.method() != Method::Post || field(&request, "Origin") != Some(EXTENSION) {
             (403, json!({"error": "no access"}))
+        } else if access.is_some() && field(&request, "X-Access") != access {
+            (403, json!({"error": "The key does not match. Copy it from the settings of Pikov LiveSTT."}))
         } else {
             match self.call(&mut request) {
                 Ok(value) => (200, value),
@@ -311,9 +353,7 @@ impl Door {
         }
         let sides = ["system", "microphone"].map(|side| body[side] != false);
         let (meeting, feed) = self.app.start_tab(body["title"].as_str().unwrap_or("").trim(), sides)?;
-        let mut bytes = [0u8; 24];
-        getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
-        let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let key = new_key()?;
         let (app, id, watched) = (self.app.clone(), meeting.id.clone(), feed.clone());
         // Seconds are counted, not measured: while the computer sleeps nobody is missing.
         std::thread::spawn(move || {
@@ -501,5 +541,62 @@ mod tests {
         assert_eq!(recorded.warnings, ["The browser stopped sending sound at 0:00:01. The recording ends there."]);
         assert_eq!(feed.wait(), Ok(false));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn ask(port: u16, method: &str, path: &str, headers: &str, body: &[u8]) -> (u16, Value) {
+        use std::io::Write;
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let head = format!(
+            "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: {}\r\n{headers}\r\n",
+            body.len()
+        );
+        stream.write_all(head.as_bytes()).unwrap();
+        stream.write_all(body).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        (head.split(' ').nth(1).unwrap().parse().unwrap(), serde_json::from_str(body).unwrap())
+    }
+
+    #[test]
+    fn only_the_extension_gets_in_and_only_with_its_keys() {
+        let root = std::env::temp_dir().join(format!("live-stt-door-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let settings = crate::app::Settings { meetings: root.clone(), live: false, ..Default::default() };
+        // No engine: the text is not made, the recording is.
+        let app = App::new(settings, root.join("none")).unwrap();
+        let door = Door::new(&app);
+        let gate = door.open(("127.0.0.1", 0), Some("secret".into())).unwrap();
+        let port = gate.0.as_ref().unwrap().server_addr().to_ip().unwrap().port();
+        let ours = format!("Origin: {EXTENSION}\r\n");
+        let known = format!("{ours}X-Access: secret\r\n");
+
+        assert_eq!(ask(port, "GET", "/hello", &known, b"").0, 403);
+        assert_eq!(ask(port, "POST", "/hello", "X-Access: secret\r\n", b"{}").0, 403);
+        assert_eq!(ask(port, "POST", "/hello", "Origin: https://example.com\r\nX-Access: secret\r\n", b"{}").0, 403);
+        assert!(ask(port, "POST", "/hello", &ours, b"{}").1["error"].as_str().unwrap().starts_with("The key"));
+        assert_eq!(ask(port, "POST", "/hello", &format!("{ours}X-Access: secre\r\n"), b"{}").0, 403);
+        assert_eq!(ask(port, "POST", "/hello", &known, b"{}").1["protocol"], PROTOCOL);
+
+        let (status, state) = ask(port, "POST", "/start", &known, r#"{"title":"Plan","microphone":false}"#.as_bytes());
+        assert_eq!((status, &state["phase"], &state["on"]), (200, &json!("recording"), &json!([true, false])));
+        assert_eq!(ask(port, "POST", "/start", &known, b"{}").0, 400);
+        let with = |more: &str| format!("{known}X-Key: {}\r\n{more}", state["key"].as_str().unwrap());
+        assert_eq!(ask(port, "POST", "/alive", &format!("{known}X-Key: other\r\n"), b"{}").1, json!({"phase": "gone"}));
+        assert_eq!(ask(port, "POST", "/sound", &with("X-From: 0\r\n"), &[0; 3]).0, 400);
+        assert_eq!(ask(port, "POST", "/sound", &with(""), &[0; 4]).0, 400);
+        assert_eq!(ask(port, "POST", "/sound", &with("X-From: 0\r\n"), &[1; 32_000]).1["seconds"], 1.0);
+        assert_eq!(ask(port, "POST", "/nothing", &with(""), b"{}").0, 400);
+        assert_eq!(ask(port, "POST", "/order", &with(""), br#"{"order":"pause","on":true}"#).1["paused"], true);
+        assert_eq!(ask(port, "POST", "/order", &with(""), br#"{"order":"finish","lost":0}"#).1["seconds"], 1.0);
+
+        // Too much at once, and the address is taken.
+        assert!(door.open(("127.0.0.1", port), None).is_err());
+        drop(gate);
+        while std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop((door, app));
+        let _ = std::fs::remove_dir_all(root);
     }
 }

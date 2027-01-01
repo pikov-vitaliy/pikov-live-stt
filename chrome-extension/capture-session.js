@@ -89,6 +89,7 @@ export class CaptureSession {
         this.readingText = false;
         this.microphoneActive = false;
         this.switching = false;
+        this.microphoneWanted = false;
         // Without these an empty transcript looks the same for a silent tab, a
         // closed program and a recogniser that did not start.
         this.tabHeard = false;
@@ -171,7 +172,7 @@ export class CaptureSession {
     }
 
     /** `free` resolves when the program has finished with the previous meeting. */
-    async start({ streamId, address, sourceTabId, title = "", sessionId = null, withMicrophone = false, free = null }) {
+    async start({ streamId, address, access = "", sourceTabId, title = "", sessionId = null, withMicrophone = false, free = null }) {
         if (this.state !== "idle") {
             throw new Error("This session is already recording.");
         }
@@ -183,10 +184,11 @@ export class CaptureSession {
         this.reset({ sourceTabId, title, sessionId: sessionId || `session-${this.now()}` });
         this.startedAt = new Date().toISOString();
         this.free = free;
+        this.microphoneWanted = withMicrophone;
         this.setState("connecting", "Connecting to Pikov LiveSTT…");
 
         try {
-            const program = this.createProgram(address);
+            const program = this.createProgram(address, access);
             const stream = await this.createCapturedStream(streamId);
             if (!wanted()) {
                 stream.getTracks().forEach((track) => track.stop());
@@ -218,8 +220,12 @@ export class CaptureSession {
             this.openSegment(this.title);
             // From here on Stop has something to tell the program.
             this.setState("recording", RECORDING);
-            await input.run(true);
+            // Before anything can be clicked: an old answer must not undo it.
             this.follow(state);
+            await input.run(true);
+            if (this.microphoneWanted !== this.microphoneActive && withMicrophone !== this.microphoneWanted) {
+                void this.setMicrophone(this.microphoneWanted);
+            }
             this.tick();
         } catch (error) {
             if (!wanted()) {
@@ -285,27 +291,29 @@ export class CaptureSession {
         this.input?.setMicrophone(null);
     }
 
-    /** Switch the microphone of the running recording. */
+    /** Switch the microphone of the running recording. The last word of the user counts. */
     async setMicrophone(on) {
-        if ((this.state !== "recording" && this.state !== "paused") || this.switching) {
+        this.microphoneWanted = on;
+        const running = () => this.state === "recording" || this.state === "paused";
+        if (!running() || this.switching) {
             return;
         }
-        if (on !== this.microphoneActive) {
-            if (on) {
-                this.switching = true;
-                await this.openMicrophone();
-                this.switching = false;
-                if (this.state !== "recording" && this.state !== "paused") {
-                    return;
-                }
-                this.silenceMicrophone(this.state === "paused");
-            } else {
+        this.switching = true;
+        while (running() && this.microphoneWanted !== this.microphoneActive) {
+            if (!this.microphoneWanted) {
                 this.closeMicrophone();
+            } else if (await this.openMicrophone()) {
+                this.silenceMicrophone(this.state !== "recording");
+            } else {
+                break;
             }
         }
-        // What the program shows is what is really there.
-        this.order({ order: "microphone", on: this.microphoneActive });
-        this.publishState();
+        this.switching = false;
+        if (running()) {
+            // What the program shows is what is really there.
+            this.order({ order: "microphone", on: this.microphoneActive });
+            this.publishState();
+        }
     }
 
     /** A piece from the browser: the tab and the same moments of the microphone. */

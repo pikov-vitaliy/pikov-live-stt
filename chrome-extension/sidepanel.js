@@ -9,7 +9,7 @@ import {
     toSeconds,
 } from "./transcript-archive.js";
 import { getLanguage, setLanguage, t, translatePage } from "./language.js";
-import { DEFAULT_ADDRESS, programAddress } from "./program.js";
+import { DEFAULT_ADDRESS, isElsewhere, programAddress } from "./program.js";
 import { copyMarkdownToClipboard, downloadMarkdown } from "./transcript-actions.js";
 import { TranscriptView, isPinnedToBottom } from "./transcript-view.js";
 import {
@@ -35,6 +35,7 @@ const element = (id) => doc.getElementById(id);
 const statusElement = element("status");
 const transcriptElement = element("transcript");
 const addressInput = element("programAddress");
+const keyInput = element("programKey");
 const stopButton = element("stopButton");
 const copyMarkdownButton = element("copyMarkdownButton");
 const saveMarkdownButton = element("saveMarkdownButton");
@@ -162,6 +163,7 @@ function updateControls() {
     const live = isCapturing() || isPaused();
     stopButton.disabled = !live || sessionState === "stopping";
     addressInput.disabled = live;
+    keyInput.disabled = live;
     // Switching reloads the panel, which would drop its link to the live file,
     // and one meeting must be written in one language.
     languageButton.disabled = live || Boolean(fileHandle) || offscreenWritesFile;
@@ -595,14 +597,31 @@ chrome.runtime.onMessage.addListener((message) => {
 addressInput.addEventListener("change", async () => {
     try {
         const normalized = programAddress(addressInput.value);
-        addressInput.value = normalized;
+        // Chrome asks the user, and only right after a click or a key.
+        const allowed = !isElsewhere(normalized)
+            || await chrome.permissions.request({ origins: [`http://${new URL(normalized).hostname}/*`] });
+        if (!allowed) {
+            throw new Error("Chrome was not allowed to reach that address.");
+        }
+        showAddress(normalized);
         await chrome.storage.local.set({ programAddress: normalized });
         setStatus(t("Address saved for the next meeting."));
     } catch (error) {
-        addressInput.value = DEFAULT_ADDRESS;
+        showAddress(DEFAULT_ADDRESS);
+        await chrome.storage.local.set({ programAddress: DEFAULT_ADDRESS });
         setStatus("", error instanceof Error ? error.message : String(error));
     }
 });
+
+keyInput.addEventListener("change", async () => {
+    await chrome.storage.local.set({ programKey: keyInput.value.trim() });
+    setStatus(t("Key saved for the next meeting."));
+});
+
+function showAddress(address) {
+    addressInput.value = address;
+    element("keyField").hidden = element("keyHint").hidden = !isElsewhere(address);
+}
 
 formatSelect.addEventListener("change", async () => {
     exportFormat = TRANSCRIPT_FORMATS.includes(formatSelect.value) ? formatSelect.value : "dialogue";
@@ -773,6 +792,7 @@ increaseFontButton.addEventListener("click", async () => {
 async function initialize() {
     const settings = await chrome.storage.local.get({
         programAddress: DEFAULT_ADDRESS,
+        programKey: "",
         transcriptFontSize: DEFAULT_TRANSCRIPT_FONT_SIZE,
         exportFormat: "dialogue",
         recordMicrophone: false,
@@ -787,10 +807,11 @@ async function initialize() {
     formatSelect.value = exportFormat;
 
     try {
-        addressInput.value = programAddress(settings.programAddress);
+        showAddress(programAddress(settings.programAddress));
     } catch {
-        addressInput.value = DEFAULT_ADDRESS;
+        showAddress(DEFAULT_ADDRESS);
     }
+    keyInput.value = settings.programKey;
 
     // Ask the offscreen document first: only once we know whether a capture is
     // running can we tell a crashed meeting from the one on screen.

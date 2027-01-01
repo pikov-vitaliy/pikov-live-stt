@@ -150,6 +150,9 @@ async function createSidePanelHarness(saved = {}, { lastTranscript = null, store
     "status",
     "transcript",
     "programAddress",
+    "programKey",
+    "keyField",
+    "keyHint",
     "stopButton",
     "copyMarkdownButton",
     "saveMarkdownButton",
@@ -186,6 +189,7 @@ async function createSidePanelHarness(saved = {}, { lastTranscript = null, store
   const messages = [];
 
   const chrome = {
+    permissions: { request: async ({ origins }) => { messages.push({ type: "permission", origins }); return !origins[0].includes("refused"); } },
     runtime: {
       onMessage: { addListener(handler) { panelMessageHandler = handler; } },
       sendMessage: async (message) => {
@@ -311,6 +315,7 @@ test("clicking the action starts capture for the clicked conference tab", async 
     streamId: "stream-42",
     sourceTabId: 42,
     address: "http://127.0.0.1:47610",
+    access: "",
   });
   assert.deepEqual(plain(calls.find((call) => call.type === "set-side-panel")?.options), {
     tabId: 42,
@@ -870,6 +875,38 @@ test("a cleared screen stays clear when the program corrects what was said, and 
     await show(["One", "two", "three"], true);
     assert.deepEqual(rows(), ["One", "two", "three"]);
   } finally {
+    harness.restore();
+  }
+});
+
+test("a program on another computer needs the permission of the user and a key", async () => {
+  const harness = await createSidePanelHarness();
+  try {
+    await settleRender();
+    const address = harness.elements.get("programAddress"), key = harness.elements.get("programKey"), field = harness.elements.get("keyField");
+    assert.equal(field.hidden, true);
+    address.value = "http://192.168.5.1:47611/";
+    await address.trigger("change");
+    assert.deepEqual(harness.messages.at(-1), { type: "permission", origins: ["http://192.168.5.1/*"] });
+    assert.deepEqual([harness.localStorage.programAddress, field.hidden], ["http://192.168.5.1:47611", false]);
+    key.value = " secret ";
+    await key.trigger("change");
+    assert.equal(harness.localStorage.programKey, "secret");
+    address.value = "http://refused:47611";
+    await address.trigger("change");
+    assert.deepEqual([harness.localStorage.programAddress, address.value, field.hidden], ["http://127.0.0.1:47610", "http://127.0.0.1:47610", true]);
+    assert.match(harness.elements.get("status").textContent, /not allowed/);
+  } finally {
+    harness.restore();
+  }
+});
+
+test("the key goes only to another computer", async () => {
+  for (const [programAddress, access] of [["http://192.168.5.1:47611", "secret"], ["http://localhost:47610", ""]]) {
+    const harness = await createBackgroundHarness();
+    Object.assign(harness.localStorage, { programAddress, programKey: "secret" });
+    await harness.getActionClickHandler()({ id: 1, windowId: 1 });
+    assert.equal(harness.calls.find(({ message }) => message?.type === "start").message.access, access);
     harness.restore();
   }
 });

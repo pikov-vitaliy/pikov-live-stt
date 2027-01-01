@@ -185,6 +185,38 @@ test("a microphone that is refused does not cost the meeting", async () => {
   assert.deepEqual(program.orders, [{ order: "microphone", on: false }], "the program shows what is really there");
 });
 
+test("a microphone switched off while it is still opening stays off", async () => {
+  let open;
+  const { session, browser, program } = await recording({ createMicrophoneStream: () => new Promise((resolve) => { open = () => resolve(browser.microphone.stream); }) });
+  const on = session.setMicrophone(true);
+  await session.setMicrophone(false);
+  open();
+  await on;
+  await settle();
+  assert.equal(session.diagnostics.microphoneActive, false);
+  assert.equal(browser.microphone.stopped, 1);
+  assert.deepEqual(program.orders, [{ order: "microphone", on: false }]);
+});
+
+test("a microphone switched off while the recording starts is not recorded", async () => {
+  const program = new FakeProgram(), browser = fakeBrowser();
+  const session = new CaptureSession({
+    createCapturedStream: async () => browser.tab.stream,
+    createSoundInput: browser.createSoundInput,
+    createMicrophoneStream: async () => browser.microphone.stream,
+    createProgram: () => program,
+    publish: () => {},
+    ...clock(),
+  });
+  const { start } = program;
+  program.start = async (request) => { void session.setMicrophone(false); return start.call(program, request); };
+  await session.start({ streamId: "s", sourceTabId: 1, withMicrophone: true });
+  await settle();
+  assert.equal(browser.microphone.stopped, 1);
+  assert.deepEqual(program.orders, [{ order: "microphone", on: false }]);
+  assert.equal(session.diagnostics.microphoneActive, false);
+});
+
 test("Stop hands the rest of the sound over and lets the tab go at once", async () => {
   const { session, program, browser } = await recording({ start: { withMicrophone: true } });
   browser.input.rest = 1600;
