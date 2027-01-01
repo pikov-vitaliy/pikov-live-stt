@@ -150,6 +150,10 @@ fn run() -> Res<()> {
             show(&window);
         }
         reported = broken;
+        if matches!(event, Event::UserEvent(Said::Page(_))) {
+            // Whatever the page says, it is alive.
+            asked = None;
+        }
         let mut close = || {
             if app.is_recording() {
                 // Closing by accident must not end the recording of a meeting.
@@ -162,10 +166,6 @@ fn run() -> Res<()> {
                 asked.get_or_insert_with(Instant::now);
             }
         };
-        if matches!(event, Event::UserEvent(Said::Page(_))) {
-            // Whatever the page says, it is alive.
-            asked = None;
-        }
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => close(),
             Event::UserEvent(Said::Tray(Asked::Exit)) => close(),
