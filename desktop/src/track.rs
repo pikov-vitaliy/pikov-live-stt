@@ -48,15 +48,24 @@ impl Track {
 
     /// Store `samples` whose first sample belongs at `position`. A gap becomes
     /// silence and a repeated part is cut, so tracks from different devices keep
-    /// the same timeline for the whole meeting. Returns what was stored.
-    pub fn write_at<'a>(&mut self, position: i64, samples: &'a [i16]) -> io::Result<&'a [i16]> {
+    /// the same timeline for the whole meeting. Differences up to `tolerance` are
+    /// left alone: the sound goes on without a click. Nothing is stored from `limit`
+    /// on. Returns what was stored.
+    pub fn write_at<'a>(
+        &mut self,
+        position: i64,
+        samples: &'a [i16],
+        tolerance: i64,
+        limit: i64,
+    ) -> io::Result<&'a [i16]> {
         let gap = position - self.heard;
         let (start, skip) = match gap {
-            _ if gap < -TOLERANCE => (self.heard, (-gap) as usize),
-            _ if gap > TOLERANCE || (self.heard == 0 && gap > 0) => (position, 0),
+            _ if gap < -tolerance => (self.heard, (-gap) as usize),
+            _ if gap > tolerance || (self.heard == 0 && gap > 0) => (position, 0),
             _ => (self.heard, 0),
         };
         let rest = samples.get(skip..).unwrap_or_default();
+        let rest = &rest[..rest.len().min((limit - start).max(0) as usize)];
         if !rest.is_empty() {
             self.fill_to(start)?;
             self.put_samples(start, rest)?;
@@ -162,8 +171,8 @@ mod tests {
     fn a_late_start_and_a_gap_become_silence() {
         let path = temp("gap");
         let mut track = Track::new(path.clone());
-        track.write_at(100, &[5; 160]).unwrap();
-        track.write_at(5000, &[7; 10]).unwrap();
+        track.write_at(100, &[5; 160], TOLERANCE, i64::MAX).unwrap();
+        track.write_at(5000, &[7; 10], TOLERANCE, i64::MAX).unwrap();
         track.save().unwrap();
         let samples = read(&path);
         assert_eq!(samples.len(), 5010);
@@ -175,12 +184,12 @@ mod tests {
     fn jitter_is_kept_and_an_overlap_is_cut() {
         let path = temp("overlap");
         let mut track = Track::new(path.clone());
-        track.write_at(0, &[1; 2000]).unwrap();
-        track.write_at(1995, &[2; 100]).unwrap();
+        track.write_at(0, &[1; 2000], TOLERANCE, i64::MAX).unwrap();
+        track.write_at(1995, &[2; 100], TOLERANCE, i64::MAX).unwrap();
         assert_eq!(track.heard(), 2100);
-        track.write_at(1000, &[3; 1200]).unwrap();
+        track.write_at(1000, &[3; 1200], TOLERANCE, i64::MAX).unwrap();
         assert_eq!(track.heard(), 2200);
-        track.write_at(0, &[4; 50]).unwrap();
+        track.write_at(0, &[4; 50], TOLERANCE, i64::MAX).unwrap();
         track.save().unwrap();
         assert_eq!(read(&path).len(), 2200);
         assert_eq!(read(&path)[2150], 3);
@@ -190,10 +199,10 @@ mod tests {
     fn a_late_packet_replaces_only_the_silence_written_ahead() {
         let path = temp("late");
         let mut track = Track::new(path.clone());
-        track.write_at(0, &[1; 1600]).unwrap();
+        track.write_at(0, &[1; 1600], TOLERANCE, i64::MAX).unwrap();
         track.fill_to(16_000).unwrap();
-        assert_eq!(track.write_at(1600, &[2; 1600]).unwrap().len(), 1600);
-        assert_eq!(track.write_at(0, &[9; 3200]).unwrap().len(), 0);
+        assert_eq!(track.write_at(1600, &[2; 1600], TOLERANCE, i64::MAX).unwrap().len(), 1600);
+        assert_eq!(track.write_at(0, &[9; 3200], TOLERANCE, i64::MAX).unwrap().len(), 0);
         track.cut_to(8000).unwrap();
         track.save().unwrap();
         let samples = read(&path);
@@ -217,9 +226,9 @@ mod tests {
     fn an_interrupted_file_is_repaired_with_all_its_audio() {
         let path = temp("repair");
         let mut track = Track::new(path.clone());
-        track.write_at(0, &[9; 16_000]).unwrap();
+        track.write_at(0, &[9; 16_000], TOLERANCE, i64::MAX).unwrap();
         track.save().unwrap();
-        track.write_at(16_000, &[9; 8_000]).unwrap();
+        track.write_at(16_000, &[9; 8_000], TOLERANCE, i64::MAX).unwrap();
         drop(track);
         let mut file = OpenOptions::new().append(true).open(&path).unwrap();
         file.write_all(&[1]).unwrap();

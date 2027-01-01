@@ -117,7 +117,7 @@ impl App {
     }
 
     /// The minutes as they are now: what the user corrects later is not replaced.
-    fn minutes_now(&self, id: &str) -> Option<Vec<u8>> {
+    pub fn minutes_now(&self, id: &str) -> Option<Vec<u8>> {
         std::fs::read(self.store.dir(id).ok()?.join("minutes.json")).ok()
     }
 
@@ -190,11 +190,8 @@ impl App {
                 std::mem::take(&mut model.then)
             };
             for (id, minutes) in then {
-                if app.minutes_now(&id) != minutes {
-                    continue;
-                }
                 // It may have been moved to the trash or be in work again.
-                if let Err(error) = app.draw_up(&id) {
+                if let Err(error) = app.draw_up_unchanged(&id, &minutes) {
                     eprintln!("{id}: {error}");
                 }
             }

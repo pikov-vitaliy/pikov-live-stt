@@ -124,8 +124,10 @@ async function agreed(question, options) {
   return ['', 'y', 'yes', 'д', 'да'].includes(answer);
 }
 
-// What setup.ps1 returns when something is missing; 1 is an error.
+// What setup.ps1 returns when something is missing, and when all works but there is
+// a better model; 1 is an error.
 const MISSING = 2;
+const UPDATE_READY = 3;
 const parts = (folder, ...args) => powershell(path.join(folder, 'setup.ps1'), args, { stdio: 'inherit' }).status;
 
 function start(folder) {
@@ -142,8 +144,8 @@ async function install(folder, options) {
   for (const file of shortcuts(path.join(folder, 'pikov-live-stt.exe'))) console.log(`Shortcut: ${file}`);
   if (options['no-parts']) return 0;
   console.log('\nChecking what transcription needs:');
-  const found = parts(folder);
-  if (found !== 0 && found !== MISSING) throw new Problem('The check did not finish, see the message above. The program itself is installed.');
+  let found = parts(folder);
+  if (![0, MISSING, UPDATE_READY].includes(found)) throw new Problem('The check did not finish, see the message above. The program itself is installed.');
   if (found === MISSING) {
     console.log('');
     const again = `npx pikov-live-stt --yes${options.folder ? ` --folder "${folder}"` : ''}`;
@@ -151,9 +153,13 @@ async function install(folder, options) {
       console.log(`The program can record already. To get text from the recordings, run later: ${again}`);
       return 0;
     }
-    if (parts(folder, '-Download') !== 0) {
+    found = parts(folder, '-Download');
+    if (![0, UPDATE_READY].includes(found)) {
       throw new Problem('Not everything was installed. Run the same command again: it continues where it stopped.');
     }
+  }
+  if (found === UPDATE_READY && (await agreed('Download the better recognition model now?', options)) && parts(folder, '-Download', '-Update') !== 0) {
+    console.log('The model was not installed. The program works as before, with the former one. To try again run the same command.');
   }
   start(folder);
   return 0;

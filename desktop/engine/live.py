@@ -33,6 +33,8 @@ MOST = 30 * RATE
 """Never more than this at once, however far the text is behind."""
 WAIT = 2 * RATE
 """A track this far behind the other one is taken for silent."""
+STILL = 2.0
+"""Seconds without new sound after which a track is complete: a pause, or a source that is switched off."""
 QUIET = 50
 """The same limit as in gigaam.py: below it there is no speech."""
 KEEP = 2.0
@@ -51,6 +53,11 @@ class Track:
         self.end = 0
         """Position in the meeting up to which the samples are read."""
         self.begun = False
+        self.size, self.grew = 0, time.monotonic()
+
+    @property
+    def still(self):
+        return time.monotonic() - self.grew > STILL
 
     def read(self, since):
         """Hold everything that was recorded after this position."""
@@ -58,7 +65,10 @@ class Track:
         try:
             with open(self.path, "rb") as file:
                 self.begun = True
-                end = (os.fstat(file.fileno()).st_size - HEADER) // 2 - LATE
+                size = os.fstat(file.fileno()).st_size
+                if size != self.size:
+                    self.size, self.grew = size, time.monotonic()
+                end = (size - HEADER) // 2 - (0 if self.still else LATE)
                 if end <= self.end:
                     return
                 file.seek(HEADER + self.end * 2)
@@ -98,13 +108,24 @@ class Side:
         self.fresh += count
         return new
 
+    def follow(self, other):
+        """Until the microphone is switched on for the first time it has no file, and is
+        silent. Without this it would begin hours behind. Returns the silence."""
+        count = other.start + len(other.sound) - WAIT - self.start
+        if any(track.begun for track in self.tracks) or count <= 0:
+            return np.zeros(0, dtype=np.int16)
+        self.start += count
+        return np.zeros(count, dtype=np.int16)
+
     def drop(self, count):
         self.sound, self.start = self.sound[count:], self.start + count
 
     def recognise(self, model):
         """Settle what will not change any more. Returns whether anything is new."""
         # The longer the sound, the more it costs to look at it again.
-        if self.fresh < max(RATE * 0.8, len(self.sound) / 8) and len(self.sound) < MOST:
+        # During a pause nothing more will come: the last words must not wait for it.
+        enough = 1 if all(track.still for track in self.tracks) else max(RATE * 0.8, len(self.sound) / 8)
+        if self.fresh < enough and len(self.sound) < MOST:
             return False
         self.fresh = 0
         before = (len(self.words), self.soon)
@@ -341,7 +362,7 @@ def main():
     while not ended.is_set():
         begun = time.monotonic()
         voices.hear("them", them.listen())
-        mine = me.listen()
+        mine = np.concatenate([me.listen(), me.follow(them)])
         if not them.spoke:
             voices.hear("me", mine)
         new = [side.recognise(model) for side in (them, me)]

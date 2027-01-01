@@ -8,7 +8,7 @@ This guide is also in the program: press **Help** or F1. Also in [Russian](windo
 
 ## Install
 
-You need Windows 11 on an x64 computer, [Node.js](https://nodejs.org/) 20 or later for x64, and 2.5 GB of free disk space, or about 6 GB with an NVIDIA card. Such a card is not required; it makes telling speakers apart faster. Open **Terminal** from the Start menu and run:
+You need Windows 11 on an x64 computer, [Node.js](https://nodejs.org/) 20 or later for x64, and 2 GB of free disk space, or about 5.5 GB with an NVIDIA card. Such a card is not required; it makes telling speakers apart faster. Open **Terminal** from the Start menu and run:
 
 ```powershell
 npx pikov-live-stt
@@ -28,11 +28,11 @@ If the connection drops, run the same command again and it continues. `npx pikov
 
 Try it on a test call before the first important meeting. It takes two minutes.
 
-![The window after the first start: the record button, the title and the microphone](help/en/first.webp)
+![The window after the first start: the record button, the title and the two switches](help/en/first.webp)
 
-1. Start a test call in the app you use for meetings, or play a video with speech. The model that is installed understands Russian, so use Russian speech, or set up [another language](#another-language) first. The language of the window does not matter.
-2. Type a title, leave **My microphone** checked and press **Record**.
-3. Say a few sentences. The **Computer sound** meter moves when the others speak, the **Microphone** meter when you do.
+1. Start a test call in the app you use for meetings, or play a video with speech. The model that is installed understands Russian and English. For other speech set up [another language](#another-language) first. The language of the window does not matter.
+2. Type a title, leave **Computer** and **Microphone** switched on and press **Record**.
+3. Say a few sentences. The **Computer** meter moves when the others speak, the **Microphone** meter when you do.
 4. Press **Stop**. The final text is ready soon after and replaces the live one.
 
 If a meter does not move, the sound goes through another device. The program records the devices that Windows uses by default: for playback and for communications, and the default microphone for communications. Choose your headset for both in **Settings > System > Sound**, or choose the default devices in the calling app.
@@ -44,7 +44,7 @@ The numbers are those in the first picture.
 | | |
 |---|---|
 | 1 | **Record** starts and stops a recording |
-| 2 | The title of the next meeting, and whether to record your microphone |
+| 2 | The title of the next meeting. Next to it are the switches for the sound of the computer and for your microphone, with their level meters |
 | 3 | **Open a recording** transcribes a file you already have: wav, mp3, m4a, ogg, opus, flac, mp4, webm, mkv |
 | 4 | Settings, the language of the window, light or dark |
 | 5 | The studio shows what is going on: the reels turn while a meeting is recorded, the record spins while you listen, the cat types while the text or the minutes are being prepared |
@@ -52,6 +52,19 @@ The numbers are those in the first picture.
 | 7 | The meetings. Each one is a cassette |
 | 8 | Help, and the version of the program with the commit it was built from. Mention the version when you report a problem |
 | 9 | The open meeting: **Transcript**, **Minutes**, **Notes** |
+
+## Choose what is recorded
+
+Click **Computer** or **Microphone** at the top to switch that side on or off, before a recording or at any moment during it.
+
+- A talk or a video: switch the microphone off, and only what the computer plays is recorded. Switch it on when you want to take part.
+- A conversation in the room: switch the computer off.
+- What is switched off is silent in the recording, and the other side goes on. The program keeps your choice for the next recording.
+- If both are off while a recording runs, the sign in the studio says **ALL OFF**.
+
+**Pause**, next to **Stop**, stops both sides. The pause is left out: after **Resume** the recording continues where it stopped, and the clock too.
+
+Muting yourself in the calling app does not switch the microphone off here.
 
 ## During the meeting
 
@@ -70,13 +83,14 @@ The live text is a draft and is not stored. The recording does not depend on it:
 
 ## The icon near the clock
 
-![The icon without a recording, with a red dot during a recording, and its menu](help/en/tray.webp)
+![The icon without a recording, during a recording and during a pause, and its menu](help/en/tray.webp)
 
 When you minimize the window, it goes to the notification area. If you do not see the icon, it is under the arrow there; drag it next to the clock to keep it in sight.
 
-- Right-click the icon and choose **Start recording** or **Stop recording**. You do not need to open the window. If a device does not work, the window opens and says so.
+- Right-click the icon to start, pause or stop a recording, or to switch the computer sound or the microphone. You do not need to open the window. If a device does not work, the window opens and says so.
 - Click the icon to open the window. Starting the program a second time does the same.
-- A red dot means that a recording is running.
+- A red dot means that a recording is running, two yellow strokes mean a pause.
+- The two bars under the dot tell whether both sides are heard: the left one is the computer, the right one the microphone. Green: there was sound in the last ten seconds. Gray: silence. Empty: switched off. Red: the device does not work. Point at the icon to read the same in words.
 - Closing the window during a recording hides it here, and the recording goes on. **Exit** is not available until the recording is stopped.
 
 ## After the meeting
@@ -85,7 +99,7 @@ When you minimize the window, it goes to the notification area. If you do not se
 
 - **Listen to any line:** click its time. The line that is playing is highlighted.
 - **Name the speakers:** click a name or a number, and the new name appears throughout the transcript and next to the action items of that speaker. Names in the summary, in the decisions and those you typed yourself are ordinary text. In a call your own lines are marked **Me**; when only the microphone hears speech, all speakers get numbers.
-- **Correct a line:** point at it and choose **Edit**. Product names in English are often misspelled by the model for Russian. **Speaker** assigns the line to somebody else.
+- **Correct a line:** point at it and choose **Edit**. Product names are often misspelled. **Speaker** assigns the line to somebody else.
 - **Go back:** the text before your first correction and the texts replaced by a new transcription are under **Earlier texts…**.
 - **Wear headphones.** Otherwise your microphone hears the other side as well. The program moves the repeats it finds below the transcript, but short ones may remain.
 
@@ -145,7 +159,7 @@ Everything is in `%LOCALAPPDATA%\Pikov LiveSTT`. **Open the files** in the windo
 
 ## Another language
 
-The default model knows Russian. For other languages use Whisper, preferably with an NVIDIA card:
+The default model knows Russian and English. For other languages use Whisper, preferably with an NVIDIA card:
 
 1. In one terminal window, create a separate Python environment and download the model, about 3 GB. Keep the window open for the next steps. If you have another version of Python, `py -0` lists it; put its number in place of `3.13`.
 
@@ -162,12 +176,12 @@ The default model knows Russian. For other languages use Whisper, preferably wit
    & "$whisper\Scripts\python.exe" -m pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
    ```
 
-3. Close the program and point its settings to Whisper. `language` takes a code such as `en` or `de`, or `auto`.
+3. Close the program and point its settings to Whisper. `language` takes a code such as `de` or `fr`, or `auto`.
 
    ```powershell
    $file = "$env:LOCALAPPDATA\Pikov LiveSTT\settings.json"
    $settings = Get-Content $file -Raw -Encoding UTF8 | ConvertFrom-Json
-   $new = @{ python = "$whisper\Scripts\python.exe"; model = 'large-v3'; model_folder = "$whisper\large-v3"; language = 'en' }
+   $new = @{ python = "$whisper\Scripts\python.exe"; model = 'large-v3'; model_folder = "$whisper\large-v3"; language = 'auto' }
    foreach ($name in $new.Keys) { $settings | Add-Member $name $new[$name] -Force }
    if ($settings) { [IO.File]::WriteAllText($file, ($settings | ConvertTo-Json)) }
    ```
@@ -195,7 +209,7 @@ Before an update, stop the recording, right-click the icon near the clock and ch
 
 | Command | What it does |
 |---|---|
-| `npx pikov-live-stt@latest` | installs the newest version. Meetings and settings stay as they are |
+| `npx pikov-live-stt@latest` | installs the newest version. Meetings and settings stay as they are. After a version before 1.3.0 it also offers the new recognition model, 250 MB; if you refuse, the former one keeps working |
 | `npx pikov-live-stt uninstall` | removes the program and its shortcuts. Meetings, settings and the downloaded models stay in `%LOCALAPPDATA%\Pikov LiveSTT` |
 
 If you want to remove the meetings as well, delete that folder.

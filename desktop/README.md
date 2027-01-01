@@ -19,7 +19,7 @@ The list on the left is the library:
 
 **Open a recording** does the same for a file: wav, mp3, m4a, ogg, opus, flac, mp4, webm, mkv.
 
-A minimized window stays as an icon near the clock. Right-click the icon to start or stop a recording at once; a red dot on it means that a recording is running. Closing the window during a recording hides it there as well.
+A minimized window stays as an icon near the clock. Right-click the icon to start, pause or stop a recording. During a recording it has a red dot and two bars that tell whether the computer and the microphone are heard. Closing the window during a recording hides it there as well.
 
 ## Set up
 
@@ -34,7 +34,8 @@ Recognition never downloads anything, so its models must already be here:
 
 | Setting `model` | Model | Runs on | For |
 |---|---|---|---|
-| `gigaam-v3` (default) | `istupakov/gigaam-v3-onnx`, files `v3_e2e_rnnt_*`, `v3_e2e_rnnt.yaml` and `config.json` | processor | Russian |
+| `gigaam-v4` (default) | `istupakov/gigaam-v4-onnx`, files `v4_rnnt_encoder.int8.onnx`, `v4_rnnt_e2e_decoder.int8.onnx`, `v4_rnnt_e2e_joint.int8.onnx`, `v4_rnnt_e2e_vocab.txt` and `config.json` | processor | Russian and English |
+| `gigaam-v3` (up to 1.2.0) | `istupakov/gigaam-v3-onnx`, files `v3_e2e_rnnt_*`, `v3_e2e_rnnt.yaml` and `config.json` | processor | Russian |
 | `large-v3` and other faster-whisper names | `Systran/faster-whisper-large-v3` | graphics card | other languages, many foreign terms |
 
 Set `model_folder` if the model is not in the Hugging Face cache. `nvidia/Nemotron-3-Diarization` tells speakers apart and is taken from the cache in `speakers_cache`.

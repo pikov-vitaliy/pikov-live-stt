@@ -13,6 +13,7 @@ use std::sync::{Mutex, MutexGuard};
 
 /// This track exists only if Windows sends calls to a device of their own.
 pub const CALLS: &str = "calls.wav";
+pub const MICROPHONE: &str = "microphone.wav";
 pub const LISTEN: &str = "listen.ogg";
 /// File types that can be opened, as the names of imported files end.
 pub const KINDS: [&str; 9] = ["wav", "mp3", "m4a", "ogg", "opus", "flac", "mp4", "webm", "mkv"];

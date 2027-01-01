@@ -17,6 +17,7 @@ use app::{App, Res, Settings, data_dir};
 use std::fs::OpenOptions;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -35,6 +36,8 @@ fn choices(home: &std::path::Path) -> serde_json::Value {
 enum Said {
     Page(String),
     Tray(Asked),
+    /// The sides chosen in the menu of the icon.
+    Sides([bool; 2]),
     Problem(String),
 }
 
@@ -141,15 +144,24 @@ fn run() -> Res<()> {
     };
     // The question to the page whether it can be closed, until it answers.
     let mut asked: Option<Instant> = None;
-    // The title, the microphone and the folder for a recording started without the page.
-    let mut next = (String::new(), true, String::new());
+    // The title, the computer sound, the microphone and the folder for a recording started without the page.
+    let chosen = choices(&home);
+    let sides = chosen["sides"].as_str().unwrap_or("11");
+    let next = Arc::new(Mutex::new((String::new(), !sides.starts_with('0'), !sides.ends_with('0'), String::new())));
+    tray.russian(chosen["lang"] == "ru");
+    // One after another: a quick "off" and "on" must not change places.
+    let (orders, waiting) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
+    std::thread::spawn(move || waiting.into_iter().for_each(|order| order()));
     let (mut dot, mut reported) = (false, [false; 3]);
     let kept = home.join("window.json");
     events.run(move |event, _, flow| {
         // The icon follows the recording, whoever has started or stopped it.
         *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(500));
         let capturing = app.capturing();
-        tray.state(capturing.is_some(), app.is_recording());
+        tray.state(capturing.as_ref(), app.is_recording(), {
+            let next = next.lock().unwrap();
+            [next.1, next.2]
+        });
         if dot != capturing.is_some() {
             dot = !dot;
             let icon = Icon::from_resource(if dot { tray::RECORDING } else { tray::ICON }, None).ok();
@@ -157,7 +169,7 @@ fn run() -> Res<()> {
             window.set_taskbar_icon(icon);
         }
         // A recording without sound must not stay unnoticed behind a hidden window.
-        let broken = capturing.as_ref().map_or([false; 3], |(_, broken)| *broken);
+        let broken = capturing.as_ref().map_or([false; 3], |c| c.broken);
         if (0..3).any(|source| broken[source] && !reported[source]) {
             show(&window);
         }
@@ -187,25 +199,49 @@ fn run() -> Res<()> {
             }
             Event::UserEvent(Said::Tray(Asked::Show)) => show(&window),
             // Without the page, which may be busy or broken, and not here: the disk may be slow.
-            Event::UserEvent(Said::Tray(what @ (Asked::Start | Asked::Stop))) => {
-                let (app, say, (title, microphone, folder)) = (app.clone(), say.clone(), next.clone());
-                std::thread::spawn(move || {
+            Event::UserEvent(Said::Tray(what)) => {
+                let (app, say, next) = (app.clone(), say.clone(), next.clone());
+                let _ = orders.send(Box::new(move || {
                     // A second click finds the work done.
-                    let now = app.capturing().map(|(id, _)| id);
-                    let done = match (what, capturing) {
-                        (Asked::Start, None) if now.is_none() => match app.start(&title, microphone) {
-                            Ok(m) => app.store.update(&m.id, |m| m.folder = folder).map_err(Into::into),
-                            // Two quick clicks: the other one was first.
-                            Err(_) if app.capturing().is_some() => return,
-                            failed => failed,
-                        },
-                        (Asked::Stop, Some((id, _))) if now.as_ref() == Some(&id) => app.stop(Some(&id)),
+                    let running = app.capturing();
+                    let now = running.clone().filter(|now| capturing.as_ref().is_some_and(|then| then.id == now.id));
+                    let done = match (what, now) {
+                        (Asked::Start, None) if capturing.is_none() => {
+                            let (title, system, microphone, folder) = next.lock().unwrap().clone();
+                            match app.start(&title, [system, microphone]) {
+                                Ok(m) => app.store.update(&m.id, |m| m.folder = folder).map(drop).map_err(Into::into),
+                                // Two quick clicks: the other one was first.
+                                Err(_) if app.capturing().is_some() => return,
+                                Err(error) => Err(error),
+                            }
+                        }
+                        // Here and not in the page: the next recording may be started before the page hears of it.
+                        (Asked::Switch(side), _) => {
+                            let mut sides = {
+                                let next = next.lock().unwrap();
+                                running.as_ref().map_or([next.1, next.2], |now| now.on)
+                            };
+                            sides[side] = !sides[side];
+                            let which = [capture::Side::Computer, capture::Side::Microphone][side];
+                            let done = running.map_or(Ok(()), |now| app.switch(&now.id, which, sides[side]));
+                            if done.is_ok() {
+                                let mut next = next.lock().unwrap();
+                                (next.1, next.2) = (sides[0], sides[1]);
+                                say(Said::Sides(sides));
+                            }
+                            done
+                        }
+                        (Asked::Stop, Some(now)) => app.stop(Some(&now.id)).map(drop),
+                        (Asked::Pause, Some(now)) => app.pause(&now.id, !now.paused),
                         _ => return,
                     };
                     if let Err(error) = done {
                         say(Said::Problem(error.to_string()));
                     }
-                });
+                }));
+            }
+            Event::UserEvent(Said::Sides([computer, microphone])) => {
+                let _ = page.evaluate_script(&format!("fromMenu({computer},{microphone})"));
             }
             Event::UserEvent(Said::Problem(text)) => {
                 show(&window);
@@ -219,7 +255,14 @@ fn run() -> Res<()> {
                 "en" | "ru" => tray.russian(text == "ru"),
                 text => {
                     if let Some(about) = text.strip_prefix("next ") {
-                        next = serde_json::from_str(about).unwrap_or(next.clone());
+                        if let Ok(about) = serde_json::from_str::<(String, String)>(about) {
+                            let mut next = next.lock().unwrap();
+                            (next.0, next.3) = about;
+                        }
+                    } else if let Some(sides) = text.strip_prefix("sides ") {
+                        // Only what was clicked in the page, never what it has heard from here.
+                        let mut next = next.lock().unwrap();
+                        (next.1, next.2) = (!sides.starts_with('0'), !sides.ends_with('0'));
                     } else if let Some(choices) = text.strip_prefix("keep ") {
                         // The language and the theme. Losing them is not worth a message.
                         let _ = meetings::write_whole(&kept, choices.as_bytes());

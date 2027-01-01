@@ -1,7 +1,7 @@
 //! Ties the recorder, the meetings and the recognition process together.
 
-use crate::capture::{Recorded, Recorder};
-use crate::meetings::{CALLS, KINDS, Meeting, State, Store};
+use crate::capture::{Recorded, Recorder, Side};
+use crate::meetings::{CALLS, KINDS, MICROPHONE, Meeting, State, Store};
 use crate::model::{Group, Model};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -26,6 +26,8 @@ pub struct Settings {
     pub speakers_python: PathBuf,
     /// Hugging Face cache that holds the speaker model; empty means the usual one.
     pub speakers_cache: PathBuf,
+    /// A file without it was written when the only model was v3.
+    #[serde(default = "first_model")]
     pub model: String,
     /// Where the model lies; empty means the Hugging Face cache.
     pub model_folder: PathBuf,
@@ -46,6 +48,10 @@ pub struct Settings {
     pub minutes_download: bool,
 }
 
+fn first_model() -> String {
+    "gigaam-v3".into()
+}
+
 /// What the Settings of the window change. The rest of the file is for editing by hand.
 #[derive(Clone, Copy, Serialize)]
 pub struct Choices {
@@ -60,7 +66,7 @@ impl Default for Settings {
             python: "python".into(),
             speakers_python: "python".into(),
             speakers_cache: PathBuf::new(),
-            model: "gigaam-v3".into(),
+            model: "gigaam-v4".into(),
             model_folder: PathBuf::new(),
             language: "ru".into(),
             vocabulary: String::new(),
@@ -150,6 +156,38 @@ pub struct Work {
     /// Why there are no new minutes. The meeting itself is fine, so this is not
     /// its state; after a restart the user simply asks again.
     no_minutes: BTreeMap<String, String>,
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetDiskFreeSpaceExW(folder: *const u16, free: *mut u64, total: *mut u64, all: *mut u64) -> i32;
+}
+
+/// Free bytes on the disk of this folder, nothing if Windows does not tell.
+fn free_space(folder: &Path) -> Option<u64> {
+    let mut free = 0;
+    let none = std::ptr::null_mut();
+    let folder = windows_core::HSTRING::from(folder);
+    (unsafe { GetDiskFreeSpaceExW(folder.as_ptr(), &mut free, none, none) } != 0).then_some(free)
+}
+
+/// What the icon near the clock shows of a recording. Pairs: the computer, the microphone.
+#[derive(Clone)]
+pub struct Capturing {
+    pub id: String,
+    pub seconds: f64,
+    pub paused: bool,
+    pub on: [bool; 2],
+    /// Seconds since the last sound, nothing if there was none yet.
+    pub silent: [Option<f64>; 2],
+    /// The computer, the communications device and the microphone do not work.
+    pub broken: [bool; 3],
+}
+
+/// The recorder of this meeting: a late request must not change the next recording.
+fn running<'a>(work: &'a Work, id: &str) -> Res<&'a Recorder> {
+    let recording = work.recording.as_ref().filter(|(running, _)| running == id);
+    recording.map(|(_, recorder)| recorder).ok_or_else(|| "this meeting is not being recorded".into())
 }
 
 /// Start a helper program. It ends at the latest together with this one.
@@ -263,8 +301,9 @@ impl App {
             json!({
                 "id": id,
                 "seconds": r.seconds(),
-                "system": {"level": r.system.take_level().max(r.calls.take_level()), "problem": r.system.problem().or(r.calls.problem())},
-                "microphone": {"level": r.microphone.take_level(), "problem": r.microphone.problem()},
+                "paused": r.is_paused(),
+                "system": {"on": r.is_on(Side::Computer), "level": r.system.take_level().max(r.calls.take_level()), "problem": r.system.problem().or(r.calls.problem())},
+                "microphone": {"on": r.is_on(Side::Microphone), "level": r.microphone.take_level(), "problem": r.microphone.problem()},
             })
         });
         let current =
@@ -272,6 +311,7 @@ impl App {
         let waiting: Vec<_> = work.queue.iter().map(|(id, _)| id).collect();
         Ok(
             json!({"recording": recording, "working": current, "waiting": waiting, "live": self.live.lock().unwrap().version, "revision": self.store.revision(),
+                "free": free_space(self.store.root()),
                 "settings": self.choices(), "model": self.model_state()}),
         )
     }
@@ -393,7 +433,8 @@ impl App {
         Ok(())
     }
 
-    pub fn start(self: &Arc<Self>, title: &str, microphone: bool) -> Res<Meeting> {
+    /// `on`: the computer sound, the microphone. Both can be switched later.
+    pub fn start(self: &Arc<Self>, title: &str, on: [bool; 2]) -> Res<Meeting> {
         let mut work = self.work.lock().unwrap();
         if work.recording.is_some() {
             return Err("a recording is already running".into());
@@ -402,12 +443,29 @@ impl App {
         let meeting = self.store.update(&id, |m| {
             m.state = State::Recording;
             m.audio = vec!["system.wav".into()];
-            m.audio.extend(microphone.then(|| "microphone.wav".into()));
+            m.audio.extend(on[1].then(|| MICROPHONE.into()));
         })?;
-        let recorder = Recorder::start(&self.store.dir(&id)?, microphone);
+        let recorder = Recorder::start(&self.store.dir(&id)?, on);
         work.recording = Some((id.clone(), recorder));
         self.start_live(&id);
         Ok(meeting)
+    }
+
+    /// Switch the computer sound or the microphone of the running recording.
+    pub fn switch(&self, id: &str, side: Side, on: bool) -> Res<()> {
+        let work = self.work.lock().unwrap();
+        let recorder = running(&work, id)?;
+        // First the list of files: a crash must not lose the new one.
+        if on && side == Side::Microphone && !self.store.load(id)?.audio.iter().any(|name| name == MICROPHONE) {
+            self.store.update(id, |m| m.audio.push(MICROPHONE.into()))?;
+        }
+        recorder.switch(side, on);
+        Ok(())
+    }
+
+    pub fn pause(&self, id: &str, on: bool) -> Res<()> {
+        running(&self.work.lock().unwrap(), id)?.pause(on);
+        Ok(())
     }
 
     /// Stop the recording, or only the one of this meeting: a late request must
@@ -463,12 +521,19 @@ impl App {
         Ok(meeting)
     }
 
-    /// The meeting that is being recorded, and which of its sources do not work.
-    pub fn capturing(&self) -> Option<(String, [bool; 3])> {
+    /// The recording that is running, for the icon near the clock.
+    pub fn capturing(&self) -> Option<Capturing> {
         let work = self.work.lock().unwrap();
-        let (id, recorder) = work.recording.as_ref()?;
-        let sources = [&recorder.system, &recorder.calls, &recorder.microphone];
-        Some((id.clone(), sources.map(|source| source.problem().is_some())))
+        let (id, r) = work.recording.as_ref()?;
+        let latest = [r.system.silent_for(), r.calls.silent_for()].into_iter().flatten().reduce(f64::min);
+        Some(Capturing {
+            id: id.clone(),
+            seconds: r.seconds(),
+            paused: r.is_paused(),
+            on: [Side::Computer, Side::Microphone].map(|side| r.is_on(side)),
+            silent: [latest, r.microphone.silent_for()],
+            broken: [&r.system, &r.calls, &r.microphone].map(|source| source.problem().is_some()),
+        })
     }
 
     /// True while closing the program would lose a part of a recording. A result that
@@ -493,8 +558,18 @@ impl App {
 
     /// Have the minutes of this text drawn up.
     pub fn draw_up(&self, id: &str) -> Res<()> {
+        self.queue_checked(&mut self.work.lock().unwrap(), id)
+    }
+
+    /// The same, unless the minutes are not those of that time any more. Corrections
+    /// are saved behind the same lock.
+    pub fn draw_up_unchanged(&self, id: &str, minutes: &Option<Vec<u8>>) -> Res<()> {
         let mut work = self.work.lock().unwrap();
-        self.refuse_if_busy(&work, id)?;
+        if self.minutes_now(id) != *minutes { Ok(()) } else { self.queue_checked(&mut work, id) }
+    }
+
+    fn queue_checked(&self, work: &mut Work, id: &str) -> Res<()> {
+        self.refuse_if_busy(work, id)?;
         let meeting = self.store.load(id)?;
         if !meeting.deleted.is_empty() {
             return Err("this meeting is in the trash".into());
@@ -502,7 +577,7 @@ impl App {
         if !meeting.has_text {
             return Err("this meeting has no transcript yet".into());
         }
-        self.queue_minutes(&mut work, id);
+        self.queue_minutes(work, id);
         Ok(())
     }
 
@@ -727,5 +802,27 @@ impl App {
             _ if missing.is_some() => Err(missing.unwrap_or_default().into()),
             _ => Err(format!("It stopped ({status}): {}", last_line(&errors)).into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_free_space_is_known_only_for_a_folder_that_exists() {
+        assert!(free_space(&std::env::temp_dir()).unwrap() > 0);
+        assert_eq!(free_space(&std::env::temp_dir().join("live-stt-no-such-folder")), None);
+    }
+
+    #[test]
+    fn settings_without_a_model_are_from_the_time_of_v3() {
+        let dir = std::env::temp_dir().join(format!("live-stt-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(Settings::load(&dir).unwrap().model, "gigaam-v4");
+        assert_eq!(Settings::load(&dir).unwrap().model, "gigaam-v4");
+        std::fs::write(dir.join("settings.json"), r#"{"language": "ru"}"#).unwrap();
+        assert_eq!(Settings::load(&dir).unwrap().model, "gigaam-v3");
     }
 }

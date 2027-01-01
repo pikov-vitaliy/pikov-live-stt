@@ -17,7 +17,7 @@ class GigaamTest(unittest.TestCase):
 
     def test_pieces_become_words_on_the_time_of_the_meeting(self):
         found = gigaam.words_of([" ", "ка", "к", " да", ","], [0, 0.1, 0.2, 0.5, 0.6], [0.1, 0.2, 0.3, 0.6, 0.7], 100)
-        self.assertEqual(found, [{"start": 100, "end": 100.3, "text": " как"}, {"start": 100.5, "end": 100.7, "text": " да,"}])
+        self.assertEqual(found, [{"start": 100, "end": 100.3, "text": " как"}, {"start": 100.5, "end": 100.6, "text": " да,"}])
 
     def test_silence_is_not_sent_to_the_model(self):
         class Model:
@@ -40,6 +40,16 @@ class GigaamTest(unittest.TestCase):
         model, seen = Model(), []
         self.assertEqual([w["text"] for w in gigaam.recognise(model, samples, seen.append)], [" да"])
         self.assertEqual((model.calls, seen), (1, [0.5, 1.0]))
+
+
+    def test_a_word_ends_with_its_last_letter(self):
+        # The full stop comes when the silence after the sentence is over.
+        found = gigaam.words_of([" да", "."], [0.5, 4], [0.6, 4.1], 0)
+        self.assertEqual(found, [{"start": 0.5, "end": 0.6, "text": " да."}])
+
+    def test_an_unknown_model_is_named(self):
+        with self.assertRaisesRegex(ValueError, "gigaam-v9 is not known.*gigaam-v4"):
+            gigaam.load("gigaam-v9", "")
 
 
 if __name__ == "__main__":

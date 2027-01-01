@@ -122,7 +122,7 @@ source-tree SBOM alone is not evidence of transitive license clearance.
 
 None of this is part of the repository or of the npm package. The setup downloads the first two with the consent of the user, the program itself the others when the minutes are turned on.
 
-- [GigaAM-v3](https://github.com/salute-developers/GigaAM), [ONNX version](https://huggingface.co/istupakov/gigaam-v3-onnx), MIT License.
+- [GigaAM-v4](https://github.com/salute-developers/GigaAM), [ONNX version](https://huggingface.co/istupakov/gigaam-v4-onnx), MIT License.
 - [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) by NVIDIA, [OpenMDW License 1.1](https://openmdw.ai/license/1-1/).
 - [llama.cpp](https://github.com/ggml-org/llama.cpp), build b13880 for Windows x64 with Vulkan, MIT License.
 - [Gemma 4 12B, QAT, Q4_0](https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf) by Google, Apache License 2.0.
