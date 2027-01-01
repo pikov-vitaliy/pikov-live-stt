@@ -115,7 +115,9 @@ async function api(path,body,headers={}){
 let hide;function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(hide);hide=setTimeout(()=>$('toast').hidden=true,5000)}
 const act=f=>async(...a)=>{try{await f(...a)}catch(e){toast(e.message)}await refresh()};
 // One question: yes or no, a short answer, or a long one.
-function ask(text,yes,value,long){return new Promise(done=>{$('ask-text').textContent=text;$('ask-yes').textContent=yes;const plain=value===undefined,input=$(long?'ask-text-input':'ask-input');
+// One question at a time: a late one waits until the open one is answered.
+let asking=Promise.resolve();function ask(...about){return asking=asking.then(()=>question(...about))}
+function question(text,yes,value,long){return new Promise(done=>{$('ask-text').textContent=text;$('ask-yes').textContent=yes;const plain=value===undefined,input=$(long?'ask-text-input':'ask-input');
   $('ask-input').hidden=plain||!!long;$('ask-text-input').hidden=plain||!long;input.value=value??'';input.setAttribute('aria-label',text);$('ask-yes').className=plain?'danger':'';
   const d=$('ask');d.returnValue='no';d.onclose=()=>done(d.returnValue==='yes'?(plain?true:input.value.trim()):null);d.showModal();if(!plain)long?input.focus():input.select()})}
 $('ask-input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('ask').close('yes')}});

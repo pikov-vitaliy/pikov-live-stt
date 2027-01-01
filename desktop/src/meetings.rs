@@ -528,6 +528,10 @@ impl Store {
     pub fn write_notes(&self, id: &str, was: &str, notes: &str) -> io::Result<()> {
         let _alone = self.changing.lock().unwrap();
         let mut meeting = self.load(id)?;
+        // The answer to the first attempt may have been lost.
+        if meeting.notes == notes {
+            return Ok(());
+        }
         if meeting.notes != was {
             return Err(io::Error::other("the notes were changed elsewhere; copy yours and open the meeting again"));
         }
@@ -932,6 +936,7 @@ mod tests {
         let id = store.create("x").unwrap().id;
         store.write_notes(&id, "", "one\n").unwrap();
         assert!(store.write_notes(&id, "", "two").is_err());
+        store.write_notes(&id, "one\n", "two").unwrap();
         store.write_notes(&id, "one\n", "two").unwrap();
         assert_eq!(store.load(&id).unwrap().notes, "two");
     }

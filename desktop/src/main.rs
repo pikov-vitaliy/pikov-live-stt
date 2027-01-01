@@ -76,10 +76,11 @@ fn run() -> Res<()> {
                 if app.is_recording() {
                     // Closing by accident must not end the recording of a meeting.
                     window.set_minimized(true);
-                } else if again || page.evaluate_script("closing()").is_err() {
+                } else if again {
                     // The page does not answer, or the user has seen why it stays.
                     *flow = ControlFlow::Exit;
                 } else {
+                    let _ = page.evaluate_script("closing()");
                     asked = Some(Instant::now());
                 }
             }

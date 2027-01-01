@@ -96,15 +96,15 @@ fn call(app: &Arc<App>, path: &str, request: &mut Request) -> Res<Value> {
         return match path.strip_prefix("/api/meeting/") {
             Some(id) => {
                 // Without a readable text the meeting can still be transcribed again.
-                let bytes = match std::fs::read(app.store.dir(id)?.join(TRANSCRIPT)) {
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                    other => Some(other?),
-                };
-                // The name of exactly this state, readable or not. Empty: there is no text.
-                let version = bytes.as_deref().map(version).unwrap_or_default();
-                let (transcript, problem) = match bytes.map(|b| serde_json::from_slice::<Transcript>(&b)).transpose() {
-                    Ok(transcript) => (transcript, None),
-                    Err(error) => (None, Some(format!("{TRANSCRIPT}: {error}"))),
+                // `version` names exactly this state, readable or not. Empty: there is no text.
+                let (transcript, version, problem) = match std::fs::read(app.store.dir(id)?.join(TRANSCRIPT)) {
+                    Ok(bytes) => match serde_json::from_slice::<Transcript>(&bytes) {
+                        Ok(transcript) => (Some(transcript), version(&bytes), None),
+                        Err(error) => (None, version(&bytes), Some(format!("{TRANSCRIPT}: {error}"))),
+                    },
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => (None, String::new(), None),
+                    // No version matches it, so nothing is written over a file that could not be seen.
+                    Err(error) => (None, "unread".into(), Some(format!("{TRANSCRIPT}: {error}"))),
                 };
                 let earlier = app.store.earlier(id)?;
                 Ok(json!({"transcript": transcript, "version": version, "earlier": earlier, "problem": problem}))

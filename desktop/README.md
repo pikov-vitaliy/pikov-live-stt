@@ -6,7 +6,14 @@ Records what the computer plays and what the microphone hears, then turns the me
 
 1. Start `pikov-live-stt.exe` and press **Record** before the call. Any program that plays through Windows is heard: desktop clients, browsers, players.
 2. Press **Stop**. Transcription starts by itself; the next meeting can be recorded meanwhile.
-3. Read, listen from any line, name the speakers, save Markdown. **Delete the audio** keeps the text; **Delete the meeting** removes both.
+3. Read, listen from any line, name the speakers, correct a line, add notes. A corrected text never replaces the recognised one: it is under **Earlier texts**.
+
+The list on the left is the library:
+
+- the search looks through titles, notes and everything that was said, and opens the meeting at the line it found;
+- a meeting can lie in a folder; tick several to move, save or remove them together;
+- **Save as** writes Markdown, plain text, Word, subtitles or the sound; several meetings become one ZIP;
+- **Move to trash** hides a meeting. It is deleted from the disk only when you empty the trash. **Delete the audio** keeps the text.
 
 **Open a recording** does the same for a file: wav, mp3, m4a, ogg, opus, flac, mp4, webm, mkv.
 
@@ -43,7 +50,8 @@ cargo build --release
 | Part | Does |
 |---|---|
 | `src/capture.rs`, `src/track.rs` | record devices on one timeline; silence and device changes included |
-| `src/meetings.rs` | folders, recovery after a crash, deletion |
+| `src/meetings.rs` | meetings on the disk, corrections, earlier texts, recovery after a crash, deletion |
+| `src/library.rs`, `src/export.rs` | search and sizes; Markdown, text, Word, subtitles, ZIP |
 | `src/app.rs` | recording, queue, recognition process |
 | `src/server.rs`, `ui/index.html` | the window |
 | `engine/` | recognition, speakers, merging of both sides |
