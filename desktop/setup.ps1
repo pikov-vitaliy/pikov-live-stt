@@ -205,6 +205,16 @@ Resolve-Part 'Speaker model' { Test-Python (Get-Setting 'speakers_python' 'pytho
     Set-Setting 'speakers_cache' $cache
 }
 
+# The minutes are an addition: without them everything else works, so nothing here counts as missing.
+$server = Get-Setting 'minutes_server' 'http://127.0.0.1:11434'
+$name = Get-Setting 'minutes_model' 'gemma4:12b-it-qat'
+$run = "import runpy, sys; del sys.argv[0]; runpy.run_path(sys.argv[0], run_name='__main__')"
+$problem = Test-Python (Get-Setting 'python' 'python') $run @((Join-Path $Engine 'minutes.py'), '--server', $server, '--model', $name)
+if ($problem) {
+    Write-Host "[extra]   Meeting minutes - optional; see docs\windows-program.md, `"Minutes`"`n          ($problem)"
+}
+else { Write-Host "[ok]      Meeting minutes" }
+
 if ($missing) {
     Write-Host ''
     Write-Host "Missing parts: $missing."

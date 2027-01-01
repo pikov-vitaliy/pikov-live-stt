@@ -1,7 +1,8 @@
 //! Finding meetings and counting their size. Nothing is indexed: the files are
 //! read for every search, so an answer is never older than the texts.
 
-use crate::meetings::{Meeting, Store, TRANSCRIPT, default_name};
+use crate::meetings::{Meeting, Store, TRANSCRIPT, default_name, read_json};
+use crate::minutes::{MINUTES, Minutes};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -15,6 +16,8 @@ const SHOWN: usize = 3;
 /// Only what a search needs; the words stay where they were read.
 #[derive(Deserialize)]
 struct Words<'a> {
+    #[serde(borrow, default)]
+    run: Cow<'a, str>,
     #[serde(borrow, default)]
     names: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
     #[serde(borrow)]
@@ -34,7 +37,7 @@ struct Said<'a> {
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Place {
-    /// "title", "notes", "turns" or "echo".
+    /// "title", "notes", "minutes", "turns" or "echo".
     pub part: &'static str,
     pub index: usize,
     pub start: f64,
@@ -93,11 +96,27 @@ fn look(meeting: &Meeting, dir: &Path, words: &[String]) -> Result<Found, String
             }
         }
     };
+    let bytes = if meeting.has_text { std::fs::read(dir.join(TRANSCRIPT)).map_err(|e| e.to_string())? } else { vec![] };
+    let text: Option<Words> =
+        meeting.has_text.then(|| serde_json::from_slice(&bytes)).transpose().map_err(|e| e.to_string())?;
     check("title", 0, 0.0, "", &meeting.title);
     check("notes", 0, 0.0, "", &meeting.notes);
-    if meeting.has_text {
-        let bytes = std::fs::read(dir.join(TRANSCRIPT)).map_err(|e| e.to_string())?;
-        let text: Words = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    if let Some(Minutes { body, text_run, names, .. }) = read_json(&dir.join(MINUTES)).map_err(|e| e.to_string())? {
+        check("minutes", 0, 0.0, "", &body.summary);
+        let same = text.as_ref().filter(|text| text.run == text_run);
+        for task in &body.tasks {
+            let name = match same {
+                Some(text) => text.names.get(task.speaker.as_str()).map(|name| name.to_string()),
+                None => names.get(&task.speaker).cloned(),
+            }
+            .unwrap_or_default();
+            check("minutes", 0, 0.0, &format!("{} {name}", task.who), &format!("{} {}", task.text, task.due));
+        }
+        for point in body.decisions.iter().chain(&body.questions) {
+            check("minutes", 0, 0.0, "", &point.text);
+        }
+    }
+    if let Some(text) = &text {
         for (part, turns) in [("turns", &text.turns), ("echo", &text.echo)] {
             for (index, turn) in turns.iter().enumerate() {
                 let name = text.names.get(&turn.speaker).map(|name| name.to_string());

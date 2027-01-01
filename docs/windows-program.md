@@ -1,6 +1,6 @@
 # Record and transcribe meetings on Windows
 
-Pikov LiveSTT for Windows records your computer's audio and your microphone, then creates a transcript with speaker labels. It does not depend on the calling app: Zoom, Teams and calls in a browser all work. Recording and transcription happen on your computer. The internet is needed only once, for the setup.
+Pikov LiveSTT for Windows records your computer's audio and your microphone, then creates a transcript with speaker labels and, if you like, the minutes: a summary, decisions and action items. It does not depend on the calling app: Zoom, Teams and calls in a browser all work. Recording and transcription happen on your computer. The internet is needed only once, for the setup.
 
 To get live text while a browser tab is playing, use the [Chrome extension](browser-transcription.md) instead. Both can be installed side by side.
 
@@ -66,6 +66,36 @@ The program records the default playback and communications devices of Windows, 
 3. The text appears by itself. Your lines are marked **Me**; the voices from the video are numbered, and a click on a number gives it a name.
 
 
+## Minutes
+
+The **Minutes** tab of a meeting holds a summary, decisions, action items with owners and due dates, and open questions. A language model on your computer drafts them from the transcript; nothing leaves the computer.
+
+Set it up once:
+
+1. Install [Ollama](https://ollama.com/download) and download the model, about 7 GB. It needs a graphics card with at least 10 GB of memory to be quick; without one it works, slowly.
+
+   ```powershell
+   winget install Ollama.Ollama
+   ```
+
+   Close the terminal and Pikov LiveSTT, then open a new terminal:
+
+   ```powershell
+   ollama pull gemma4:12b-it-qat
+   ```
+
+2. Start Pikov LiveSTT again, open a meeting, go to **Minutes** and press **Create minutes**. The program starts Ollama if it is not running.
+
+Good to know:
+
+- **Read the draft before you send it.** A model can miss a task or misunderstand one. The time next to each point opens the place in the transcript it comes from. **Edit** corrects everything in one window.
+- An owner or a due date is filled in only if it was said near that place. An empty cell means that nothing suitable was found there.
+- Name the speakers, yourself included: the names appear in the action items at once.
+- **Save minutes as** writes Word, Markdown or plain text with the minutes only: no transcript, no times.
+- New minutes never erase the old ones: they stay under **Earlier minutes**.
+
+To have the minutes created after every meeting, set `minutes_at_once` to `true` in `settings.json`. The model is set there too, in `minutes_model`.
+
 ## Get a better transcript
 
 - **Wear headphones.** Otherwise your microphone hears the other side as well. The program finds such repeats and moves them below the transcript, but headphones avoid them.
@@ -75,7 +105,7 @@ The program records the default playback and communications devices of Windows, 
 
 ## Keep meetings in order
 
-- Search looks through titles, notes and everything that was said, and opens the meeting at the right line.
+- Search looks through titles, notes, minutes and everything that was said, and opens the meeting at the right line.
 - Organize meetings into folders, add notes, or move meetings to the trash.
 - Save transcripts as Markdown, plain text or Word. For a single meeting, you can also save subtitles or the audio.
 - Nothing is deleted without your command. **Delete the audio** frees most of the space and keeps the text.
@@ -124,6 +154,7 @@ All settings are described in the [program's README](../desktop/README.md).
 | "No speech was found" | Listen to the recording in the meeting. If it is silent, check that the call plays through the default device of Windows and that the right microphone is selected |
 | All lines say "Unknown speaker" | The part that tells speakers apart did not work. Run `setup.ps1`: it checks that part too |
 | "Pikov LiveSTT is already running" | The window may be minimised. It stays open while it records |
+| "The minutes were not created" | The reason is next to it. Most often Ollama or its model is missing: see [Minutes](#minutes). The transcript is not affected |
 | A warning that a track ended early | The track is shorter than the meeting: a device was disconnected, or the disk was full. Listen to the recording to see where it ends, and read the other warnings of the meeting |
 
 ## Update and remove

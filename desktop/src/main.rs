@@ -6,6 +6,7 @@ mod capture;
 mod export;
 mod library;
 mod meetings;
+mod minutes;
 mod server;
 mod track;
 
