@@ -16,6 +16,8 @@ Settings that already work are left as they are.
 [CmdletBinding()]
 param(
     [switch] $Download,
+    # Also replaces a recognition model that works with the newer one.
+    [switch] $Update,
     # Environments and models go here: about 5.5 GB with an NVIDIA card, 2 GB without.
     [string] $Folder = (Join-Path $env:LOCALAPPDATA 'Pikov LiveSTT\engine-data')
 )
@@ -185,13 +187,13 @@ Resolve-Part 'ffmpeg' { if (-not (Get-Command ffmpeg -ErrorAction Ignore)) { 'ff
     if (-not (Get-Command ffmpeg -ErrorAction Ignore)) { throw "ffmpeg was not installed ($code). Get it from https://ffmpeg.org/download.html, add its folder to PATH, open a new window and start again." }
 }
 
-# The only model of the first versions was v3, and the settings may not name it.
-$model = Get-Setting 'model' 'gigaam-v3'
+# As in the program: settings that do not name the model are from the time when v3 was the only one.
+$model = Get-Setting 'model' $(if (Test-Path -LiteralPath $SettingsFile) { 'gigaam-v3' } else { 'gigaam-v4' })
 $modelFolder = { @(Get-Setting 'model_folder' '') | Where-Object { $_ } }
 # The engine compares the name the same way: small letters.
 if ($model -clike 'gigaam*') {
     Resolve-Part 'Recognition libraries' { Test-Python (Get-Setting 'python' 'python') 'import onnx_asr, onnxruntime, numpy' } 'about 40 MB' {
-        Set-Setting @{ python = Install-Environment (Join-Path $Folder 'recognition') (, $Recognition) }
+        Set-Setting @{ python = Install-Environment (Join-Path $Folder 'recognition') (, $Recognition); model = $model }
     }
     $load = "import sys; sys.path.insert(0, sys.argv[1]); import gigaam; gigaam.load(sys.argv[2], ''.join(sys.argv[3:]))"
     $getModel = {
@@ -199,19 +201,27 @@ if ($model -clike 'gigaam*') {
         New-Item -ItemType Directory -Force $target | Out-Null
         foreach ($file in $GigaAMFiles.Keys) { Save-Verified "$GigaAM/$file" (Join-Path $target $file) $GigaAMFiles[$file] }
         # The former model stays in use until the new one is known to work here.
-        $problem = Test-Python (Get-Setting 'python' 'python') $load @($Engine, 'gigaam-v4', $target)
+        $python = Get-Setting 'python' 'python'
+        $problem = Test-Python $python $load @($Engine, 'gigaam-v4', $target)
+        if ($problem) {
+            # Libraries of the user's own may be too old for it.
+            $python = Install-Environment (Join-Path $Folder 'recognition') (, $Recognition)
+            $problem = Test-Python $python $load @($Engine, 'gigaam-v4', $target)
+        }
         if ($problem) { throw "GigaAM-v4 was downloaded but does not work: $problem. The settings are as before." }
-        Set-Setting @{ model = 'gigaam-v4'; model_folder = $target }
+        Set-Setting @{ python = $python; model = 'gigaam-v4'; model_folder = $target }
+        $script:model = 'gigaam-v4'
     }
     $former = Get-Setting 'model_folder' ''
     $works = -not (Test-Python (Get-Setting 'python' 'python') $load (@($Engine, $model) + @(& $modelFolder)))
     if ($works -and $model -ceq 'gigaam-v3') {
-        Write-Host "[ok]      Recognition model GigaAM-v3"
-        if ($Download) {
+        Write-Host '[ok]      Recognition model GigaAM-v3'
+        if ($Download -and $Update) {
             Write-Host '[install] Recognition model GigaAM-v4 - 250 MB'
             . $getModel
             Write-Host '[ok]      Recognition model GigaAM-v4'
-            if ($former) { Write-Host "          The former model in $former is not needed any more: you may delete that folder." }
+            $own = Join-Path $Folder 'gigaam-v3'
+            if ($former -eq $own) { Write-Host "          The former model is not needed any more: you may delete $own" }
         }
         else {
             Write-Host '[update]  Recognition model GigaAM-v4 - 250 MB, faster and also for English'
@@ -219,7 +229,7 @@ if ($model -clike 'gigaam*') {
         }
     }
     else {
-        Resolve-Part 'Recognition model GigaAM-v4' { Test-Python (Get-Setting 'python' 'python') $load (@($Engine, (Get-Setting 'model' 'gigaam-v4')) + @(& $modelFolder)) } '250 MB' $getModel
+        Resolve-Part 'Recognition model GigaAM-v4' { Test-Python (Get-Setting 'python' 'python') $load (@($Engine, $model) + @(& $modelFolder)) } '250 MB' $getModel
     }
 }
 else {
@@ -258,7 +268,7 @@ if ($missing) {
 }
 if ($update) {
     Write-Host ''
-    Write-Host 'Everything works. To get the better model too start: .\setup.ps1 -Download'
+    Write-Host 'Everything works. To get the better model too start: .\setup.ps1 -Download -Update'
     exit 3
 }
 Write-Host ''

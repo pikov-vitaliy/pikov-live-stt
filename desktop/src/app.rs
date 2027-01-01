@@ -558,8 +558,18 @@ impl App {
 
     /// Have the minutes of this text drawn up.
     pub fn draw_up(&self, id: &str) -> Res<()> {
+        self.queue_checked(&mut self.work.lock().unwrap(), id)
+    }
+
+    /// The same, unless the minutes are not those of that time any more. Corrections
+    /// are saved behind the same lock.
+    pub fn draw_up_unchanged(&self, id: &str, minutes: &Option<Vec<u8>>) -> Res<()> {
         let mut work = self.work.lock().unwrap();
-        self.refuse_if_busy(&work, id)?;
+        if self.minutes_now(id) != *minutes { Ok(()) } else { self.queue_checked(&mut work, id) }
+    }
+
+    fn queue_checked(&self, work: &mut Work, id: &str) -> Res<()> {
+        self.refuse_if_busy(work, id)?;
         let meeting = self.store.load(id)?;
         if !meeting.deleted.is_empty() {
             return Err("this meeting is in the trash".into());
@@ -567,7 +577,7 @@ impl App {
         if !meeting.has_text {
             return Err("this meeting has no transcript yet".into());
         }
-        self.queue_minutes(&mut work, id);
+        self.queue_minutes(work, id);
         Ok(())
     }
 

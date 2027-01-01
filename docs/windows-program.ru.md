@@ -58,7 +58,7 @@ npx pikov-live-stt
 
 Щёлкните вверху по слову **Компьютер** или **Микрофон**, чтобы выключить или включить эту сторону. Это можно сделать и до записи, и в любой момент записи.
 
-- Слушаете доклад или ролик – выключите микрофон, и ваши слова не запишутся. Захотите участвовать – включите.
+- Слушаете доклад или ролик – выключите микрофон, и запишется только то, что играет компьютер. Захотите участвовать – включите.
 - Разговор в комнате – выключите звук компьютера.
 - Выключенная сторона в записи молчит, другая пишется дальше. Выбор сохраняется для следующей записи.
 - Если во время записи выключено всё, табло в студии показывает **ВСЁ ВЫКЛЮЧЕНО**.
@@ -182,7 +182,7 @@ npx pikov-live-stt
    ```powershell
    $file = "$env:LOCALAPPDATA\Pikov LiveSTT\settings.json"
    $settings = Get-Content $file -Raw -Encoding UTF8 | ConvertFrom-Json
-   $new = @{ python = "$whisper\Scripts\python.exe"; model = 'large-v3'; model_folder = "$whisper\large-v3"; language = 'en' }
+   $new = @{ python = "$whisper\Scripts\python.exe"; model = 'large-v3'; model_folder = "$whisper\large-v3"; language = 'auto' }
    foreach ($name in $new.Keys) { $settings | Add-Member $name $new[$name] -Force }
    if ($settings) { [IO.File]::WriteAllText($file, ($settings | ConvertTo-Json)) }
    ```

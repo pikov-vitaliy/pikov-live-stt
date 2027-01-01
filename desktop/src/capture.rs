@@ -160,7 +160,7 @@ impl Times {
     /// The parts of a stretch in which this source is stored.
     fn kept(&self, source: Source, from: i64, to: i64) -> Vec<Span> {
         let spans = self.spans.lock().unwrap();
-        let mut kept = vec![(from, to.min(spans.end.unwrap_or(i64::MAX)))];
+        let mut kept = vec![(from.max(self.begin), to.min(spans.end.unwrap_or(i64::MAX)))];
         for (first, last) in spans.pauses.iter().chain(&spans.off[source.side() as usize]) {
             kept = kept.into_iter().flat_map(|(from, to)| [(from, to.min(*first)), (from.max(*last), to)]).collect();
             kept.retain(|(from, to)| from < to);
@@ -321,6 +321,11 @@ struct Tape {
     seen: i64,
     /// Up to which moment there is sound.
     stored: i64,
+    /// When the device was opened: nothing that it sends is older.
+    opened: i64,
+    /// When everything that the device had was taken. What comes later is not
+    /// much older.
+    emptied: i64,
     /// Sound that Windows dates later than the clock. Whether it belongs to the
     /// recording is not known yet.
     ahead: Vec<(i64, Vec<i16>)>,
@@ -341,6 +346,8 @@ impl Tape {
             answered: begin,
             seen: begin,
             stored: begin,
+            opened: begin,
+            emptied: begin,
             ahead: Vec::new(),
             untimed: 0,
             lost: None,
@@ -353,7 +360,7 @@ impl Tape {
     }
 
     /// Store everything that waits in `input`. Returns whether there was anything.
-    fn take(&mut self, input: &mut dyn Input, now: i64) -> Res<bool> {
+    fn take(&mut self, input: &mut dyn Input, now: i64, clock: &dyn Fn() -> i64) -> Res<bool> {
         let mut untimed = Vec::new();
         let mut some = false;
         for (time, samples) in std::mem::take(&mut self.ahead) {
@@ -363,7 +370,9 @@ impl Tape {
             match input.read() {
                 Ok(Some(Packet { time: Some(time), samples })) => {
                     // Sound without a time is placed right before this packet.
-                    self.store_untimed(time, &std::mem::take(&mut untimed), 0)?;
+                    if !untimed.is_empty() {
+                        self.store_untimed(time.min(clock()), std::mem::take(&mut untimed), false)?;
+                    }
                     self.seen = self.seen.max(time + samples.len() as i64 * SAMPLE);
                     self.store_up_to(now, time, samples)?;
                 }
@@ -377,7 +386,10 @@ impl Tape {
             some = true;
         };
         // Nothing with a time followed: it was heard just now.
-        self.store_untimed(now, &untimed, self.track.heard())?;
+        if !untimed.is_empty() {
+            self.store_untimed(clock(), untimed, true)?;
+        }
+        self.emptied = now;
         result
     }
 
@@ -386,13 +398,12 @@ impl Tape {
         if past < samples.len() as i64 {
             self.ahead.push((time + past * SAMPLE, samples.split_off(past as usize)));
         }
-        self.store(time, &samples, 0)
+        self.store(time, &samples)
     }
 
-    /// Store what belongs to the recording, not before the position `least`. The
-    /// times are looked at for every packet, so nothing after the stop, from a
+    /// Store what belongs to the recording. The times are looked at for every packet, so nothing after the stop, from a
     /// pause or from a source that is off gets in.
-    fn store(&mut self, time: i64, samples: &[i16], least: i64) -> Res<()> {
+    fn store(&mut self, time: i64, samples: &[i16]) -> Res<()> {
         let end = time + samples.len() as i64 * SAMPLE;
         for (from, to) in self.times.kept(self.source, time, end) {
             // Right after a pause or a switch the sound belongs exactly here.
@@ -400,9 +411,13 @@ impl Tape {
             let tolerance = if goes_on { TOLERANCE } else { 0 };
             // A sample belongs to the moment at which it begins.
             let [first, last] = [from, to].map(|moment| ((moment - time + SAMPLE - 1) / SAMPLE) as usize);
-            let position = self.position(time + first as i64 * SAMPLE).max(least);
+            let position = self.position(time + first as i64 * SAMPLE);
             let stored = self.track.write_at(position, &samples[first..last], tolerance)?;
             self.meter.hear(stored, to);
+            if to < end {
+                // Left alone differences must not reach into the silence after it.
+                self.track.cut_to(self.position(to))?;
+            }
             self.stored = self.stored.max(to);
         }
         Ok(())
@@ -415,12 +430,15 @@ impl Tape {
 
     /// Sound for which Windows gave no time was heard somewhere before `end`. If
     /// any of that time does not belong to the recording, the sound may not either.
-    fn store_untimed(&mut self, end: i64, samples: &[i16], least: i64) -> Res<()> {
+    /// With `goes_on` it is placed not before the sound that is there already.
+    fn store_untimed(&mut self, end: i64, samples: Vec<i16>, goes_on: bool) -> Res<()> {
         let begin = end - samples.len() as i64 * SAMPLE;
-        if samples.is_empty() || !self.whole(begin.min(self.seen), end) {
+        let oldest = self.seen.max(self.opened).max(self.emptied - DRAIN);
+        if !self.whole(begin.min(oldest), end) {
             return Ok(());
         }
-        self.store(begin, samples, least)
+        let covered = if goes_on { (self.track.heard() - self.position(begin)).max(0) } else { 0 };
+        self.store_up_to(end, begin + covered * SAMPLE, samples)
     }
 
     /// Windows sends nothing while an output is silent, so silence is written here.
@@ -460,13 +478,23 @@ impl Tape {
     fn rest(&mut self, since: i64) {
         let from = self.position(since) - TOLERANCE;
         self.lost.take_if(|(lost, _)| *lost >= from);
+        *self.meter.heard.lock().unwrap() = None;
         self.works_again(since);
     }
 
     /// Complete the track at `end`.
     fn close(mut self, end: i64) -> Closed {
+        if let Some(since) = self.times.off_since(self.source) {
+            self.rest(since);
+        }
         let position = self.position(end);
-        let result = self.track.cut_to(position).map_err(Into::into).and_then(|()| self.fill(end));
+        // What was dated later than the last look at the clock may still belong to it.
+        let waiting = std::mem::take(&mut self.ahead);
+        let result = waiting
+            .into_iter()
+            .try_for_each(|(time, samples)| self.store(time, &samples))
+            .and_then(|()| Ok(self.track.cut_to(position)?))
+            .and_then(|()| self.fill(end));
         if let Err(error) = result.and_then(|()| Ok(self.track.save()?)) {
             self.fail(end, error.to_string());
         }
@@ -504,7 +532,7 @@ fn pump(input: &mut dyn Input, tape: &mut Tape, now: &dyn Fn() -> i64) -> Res<En
         let end = tape.times.end();
         let last = [end, tape.times.off_since(tape.source)].into_iter().flatten().min();
         let time = now();
-        if tape.take(input, time)? {
+        if tape.take(input, time, now)? {
             heard = time;
         }
         if tape.source != Source::Microphone {
@@ -553,7 +581,7 @@ fn record(mut tape: Tape) -> Closed {
         // A source that is off has no device: Windows shows that the microphone is free.
         if let Some(since) = tape.times.off_since(tape.source) {
             if let Some(mut old) = previous.take() {
-                let _ = tape.take(&mut old, clock());
+                let _ = tape.take(&mut old, clock(), &clock);
             }
             tape.rest(since);
             let now = clock();
@@ -570,6 +598,7 @@ fn record(mut tape: Tape) -> Closed {
         }
         // One watch for the whole recording: a change is noticed even while this
         // source has no device of its own.
+        let opening = clock();
         let opened = match &watch {
             Some(watch) => Ok(Rc::clone(watch)),
             None => Watch::new().map(|new| Rc::clone(watch.insert(Rc::new(new)))),
@@ -577,12 +606,13 @@ fn record(mut tape: Tape) -> Closed {
         .and_then(|watch| Device::open(tape.source, watch));
         // The old device is read until the new one runs, so nothing falls between.
         if let Some(mut old) = previous.take()
-            && let Err(error) = tape.take(&mut old, clock())
+            && let Err(error) = tape.take(&mut old, clock(), &clock)
         {
             tape.fail(clock(), error.to_string());
         }
         let ended = match opened {
             Ok(Some(mut device)) => {
+                tape.opened = opening;
                 tape.works_again(clock());
                 let ended = pump(&mut device, &mut tape, &clock);
                 // Kept only to be replaced. Switched off, it is closed here.
@@ -593,6 +623,7 @@ fn record(mut tape: Tape) -> Closed {
                 let since = clock();
                 tape.works_again(since);
                 tape.answered = since;
+                let _ = tape.fill(since - SECOND / 2);
                 while tape.times.end().is_none()
                     && tape.times.off_since(tape.source).is_none()
                     && clock() - since < LOOK_FOR_DEVICES
@@ -607,7 +638,11 @@ fn record(mut tape: Tape) -> Closed {
         if let Err(error) = ended {
             previous = None;
             tape.fail(clock(), error.to_string());
-            let _ = tape.track.save();
+            if tape.times.off_since(tape.source).is_some() {
+                continue;
+            }
+            // The file must keep the length of the recording also without a device.
+            let _ = tape.fill(clock() - SECOND / 2).and_then(|()| Ok(tape.track.save()?));
             thread::sleep(Duration::from_millis(300));
         }
     }
@@ -818,7 +853,7 @@ mod tests {
         if stop != 0 {
             tape.times.finish(|| stop);
         }
-        assert!(tape.take(&mut script, now).unwrap());
+        assert!(tape.take(&mut script, now, &|| now).unwrap());
     }
 
     #[test]
@@ -1098,6 +1133,87 @@ mod tests {
                 (0..16_000i64).map(|i| if (8000..8000 + length).contains(&i) { 0 } else { said(i * SAMPLE) }).collect();
             assert!(samples(&path) == expected, "{length}");
         }
+    }
+
+    #[test]
+    fn sound_without_a_time_from_after_the_switch_is_left_out() {
+        // The clock was read before the switch and the packets after it.
+        let (mut tape, path) = tape("late-untimed", Source::Microphone);
+        take(&mut tape, SECOND, 0, &[(Some(89 * SECOND / 100), 1)]);
+        let now = Cell::new(SECOND);
+        let packets = [Packet { time: None, samples: vec![7; 480] }].into_iter().map(|packet| (0, packet)).collect();
+        let mut script = Script { now: &now, packets, fail_at: i64::MAX, replaced_at: i64::MAX };
+        tape.times.switch(Side::Microphone, false, || 101 * SECOND / 100);
+        assert!(tape.take(&mut script, SECOND, &|| 102 * SECOND / 100).unwrap());
+        tape.close(2 * SECOND);
+        assert!(!samples(&path).contains(&7));
+    }
+
+    #[test]
+    fn a_device_without_times_is_heard_after_the_first_switch() {
+        let (mut tape, path) = tape("untimed", Source::Microphone);
+        tape.times = Arc::new(Times::new(0, [true, false]));
+        tape.times.switch(Side::Microphone, true, || 10 * SECOND);
+        tape.opened = 10 * SECOND;
+        take(&mut tape, 102 * SECOND / 10, 0, &[(None, 3)]);
+        take(&mut tape, 103 * SECOND / 10, 0, &[(None, 4)]);
+        tape.close(11 * SECOND);
+        let heard = samples(&path);
+        assert_eq!([3, 4].map(|v| heard.iter().filter(|s| **s == v).count()), [1600, 1600]);
+    }
+
+    #[test]
+    fn a_device_without_times_is_heard_again_after_a_very_quick_switch() {
+        // So quick that the device was never closed.
+        let (mut tape, path) = tape("quick", Source::Microphone);
+        take(&mut tape, SECOND, 0, &[(Some(9 * SECOND / 10), 1)]);
+        tape.times.switch(Side::Microphone, false, || SECOND);
+        tape.times.switch(Side::Microphone, true, || 1001 * SECOND / 1000);
+        take(&mut tape, 11 * SECOND / 10, 0, &[(None, 2)]);
+        take(&mut tape, 3 * SECOND, 0, &[(None, 3)]);
+        take(&mut tape, 31 * SECOND / 10, 0, &[(None, 4)]);
+        tape.close(4 * SECOND);
+        let heard = samples(&path);
+        assert_eq!([2, 4].map(|v| heard.iter().filter(|s| **s == v).count()), [0, 1600]);
+    }
+
+    #[test]
+    fn what_was_dated_ahead_is_kept_when_the_device_fails_before_the_stop() {
+        let (mut tape, path) = tape("dated-ahead", Source::Microphone);
+        take(&mut tape, SECOND, 0, &[(Some(95 * SECOND / 100), 5)]);
+        tape.times.finish(|| 11 * SECOND / 10);
+        tape.close(11 * SECOND / 10);
+        assert_eq!(samples(&path).iter().filter(|s| **s == 5).count(), 1600);
+    }
+
+    #[test]
+    fn sound_from_before_the_recording_is_not_moved_into_it() {
+        let (mut tape, path) = tape("earlier", Source::System);
+        take(&mut tape, SECOND, 0, &[(Some(-SECOND / 10), 8), (Some(0), 9)]);
+        tape.close(SECOND);
+        let heard = samples(&path);
+        assert!(!heard.contains(&8) && heard[..1600].iter().all(|s| *s == 9));
+    }
+
+    #[test]
+    fn tolerated_differences_do_not_reach_into_the_silence() {
+        let (mut tape, path) = tape("drift", Source::Microphone);
+        take(&mut tape, SECOND, 0, &[(Some(9 * SECOND / 10), 1)]);
+        tape.times.switch(Side::Microphone, false, || 101 * SECOND / 100);
+        tape.times.switch(Side::Microphone, true, || 103 * SECOND / 100);
+        take(&mut tape, 2 * SECOND, 0, &[(Some(98 * SECOND / 100), 2), (Some(108 * SECOND / 100), 3)]);
+        tape.close(2 * SECOND);
+        assert!(samples(&path)[16_160..16_480].iter().all(|s| *s == 0));
+    }
+
+    #[test]
+    fn switched_off_just_before_the_stop_nothing_is_reported() {
+        let (mut tape, _path) = tape("off-stop", Source::Microphone);
+        take(&mut tape, SECOND, 0, &[(Some(9 * SECOND / 10), 1)]);
+        tape.times.switch(Side::Microphone, false, || SECOND);
+        tape.fail(11 * SECOND / 10, "gone".into());
+        tape.times.finish(|| 12 * SECOND / 10);
+        assert_eq!(tape.close(12 * SECOND / 10), (true, vec![]));
     }
 
     #[test]

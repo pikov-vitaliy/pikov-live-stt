@@ -108,6 +108,9 @@ class LiveTest(unittest.TestCase):
         new = me.listen()
         self.assertEqual(levels(new), [[0, 600 * RATE - silence], [5, RATE - live.LATE]])
         self.assertEqual(len(me.follow(them)), 0)
+        # A file that is there is read, however far behind it is.
+        them.start += 60 * RATE
+        self.assertEqual(len(me.follow(them)), 0)
 
     def test_words_are_settled_by_a_pause(self):
         words = [word("a", 0, 0.5), word("b", 0.6, 1), word("c", 2, 2.4)]

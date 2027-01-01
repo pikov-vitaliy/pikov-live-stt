@@ -57,7 +57,7 @@ The numbers are those in the first picture.
 
 Click **Computer** or **Microphone** at the top to switch that side on or off, before a recording or at any moment during it.
 
-- A talk or a video: switch the microphone off, and nothing you say is recorded. Switch it on when you want to take part.
+- A talk or a video: switch the microphone off, and only what the computer plays is recorded. Switch it on when you want to take part.
 - A conversation in the room: switch the computer off.
 - What is switched off is silent in the recording, and the other side goes on. The program keeps your choice for the next recording.
 - If both are off while a recording runs, the sign in the studio says **ALL OFF**.
@@ -181,7 +181,7 @@ The default model knows Russian and English. For other languages use Whisper, pr
    ```powershell
    $file = "$env:LOCALAPPDATA\Pikov LiveSTT\settings.json"
    $settings = Get-Content $file -Raw -Encoding UTF8 | ConvertFrom-Json
-   $new = @{ python = "$whisper\Scripts\python.exe"; model = 'large-v3'; model_folder = "$whisper\large-v3"; language = 'en' }
+   $new = @{ python = "$whisper\Scripts\python.exe"; model = 'large-v3'; model_folder = "$whisper\large-v3"; language = 'auto' }
    foreach ($name in $new.Keys) { $settings | Add-Member $name $new[$name] -Force }
    if ($settings) { [IO.File]::WriteAllText($file, ($settings | ConvertTo-Json)) }
    ```
