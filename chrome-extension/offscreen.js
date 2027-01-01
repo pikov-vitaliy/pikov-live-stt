@@ -1,6 +1,8 @@
 import { setLanguage } from "./language.js";
 import { CaptureMeetings } from "./capture-meetings.js";
 import { CaptureSession } from "./capture-session.js";
+import { Program } from "./program.js";
+import { createSoundInput } from "./sound-input.js";
 import { formatTranscriptMarkdown } from "./transcript-archive.js";
 import { TranscriptFileWriter, forgetFileHandle } from "./transcript-file-writer.js";
 
@@ -28,100 +30,8 @@ const MICROPHONE_CONSTRAINTS = {
     autoGainControl: true,
 };
 
-async function createMicrophoneStream(overrides = {}) {
-    return navigator.mediaDevices.getUserMedia({
-        audio: { ...MICROPHONE_CONSTRAINTS, ...overrides },
-        video: false,
-    });
-}
-
-/**
- * Build what the recorder listens to.
- *
- * Two different destinations, and the difference is the whole point:
- *  - the speakers get the tab only, so the user hears the meeting as usual and
- *    is NOT played back to themselves;
- *  - the recorder gets tab + microphone mixed, so the transcript finally
- *    contains the user's own half of the conversation.
- */
-async function createAudioOutput(tabStream, microphoneStream) {
-    const audioContext = new AudioContext();
-    const mixed = audioContext.createMediaStreamDestination();
-    const sources = [];
-
-    const tabSource = audioContext.createMediaStreamSource(tabStream);
-    sources.push(tabSource);
-    tabSource.connect(audioContext.destination);
-
-    // One master gain on the RECORDER leg only. Muting it feeds the server
-    // digital silence while the speakers keep playing the tab as usual — that
-    // is what makes a pause both inaudible to the server and invisible to the
-    // person watching.
-    const captureGain = audioContext.createGain();
-    captureGain.gain.value = 1;
-    captureGain.connect(mixed);
-
-    // Gain staging. Two sources summed at unity clip the moment both are loud,
-    // and clipped audio wrecks recognition: the recogniser's hypotheses stop
-    // agreeing, so nothing is ever committed and the text just churns in the
-    // buffer. With one source, leave the level exactly as it was before.
-    const level = microphoneStream ? 0.7 : 1;
-
-    const tabGain = audioContext.createGain();
-    tabGain.gain.value = level;
-    tabSource.connect(tabGain).connect(captureGain);
-
-    let microphoneGain = null;
-    if (microphoneStream) {
-        const microphoneSource = audioContext.createMediaStreamSource(microphoneStream);
-        sources.push(microphoneSource);
-        microphoneGain = audioContext.createGain();
-        microphoneGain.gain.value = level;
-        microphoneSource.connect(microphoneGain).connect(captureGain);
-    }
-
-    // A limiter behind them catches whatever still peaks, so a loud moment is
-    // squeezed rather than squared off.
-    const limiter = audioContext.createDynamicsCompressor();
-    limiter.threshold.value = -3;
-    limiter.knee.value = 0;
-    limiter.ratio.value = 20;
-    limiter.attack.value = 0.003;
-    limiter.release.value = 0.1;
-    captureGain.disconnect();
-    captureGain.connect(limiter).connect(mixed);
-
-    return {
-        stream: mixed.stream,
-        setCaptureMuted(muted) {
-            captureGain.gain.value = muted ? 0 : 1;
-        },
-        setMicrophoneGain(value) {
-            if (microphoneGain) {
-                microphoneGain.gain.value = value;
-            }
-        },
-        async close() {
-            for (const source of sources) {
-                try {
-                    source.disconnect();
-                } catch {
-                    // Already detached.
-                }
-            }
-            if (audioContext.state !== "closed") {
-                await audioContext.close();
-            }
-        },
-    };
-}
-
-function createRecorder(stream) {
-    try {
-        return new MediaRecorder(stream, { mimeType: "audio/webm" });
-    } catch {
-        return new MediaRecorder(stream);
-    }
+function createMicrophoneStream() {
+    return navigator.mediaDevices.getUserMedia({ audio: MICROPHONE_CONSTRAINTS, video: false });
 }
 
 /**
@@ -150,10 +60,9 @@ function notifyBackground(message) {
 const meetings = new CaptureMeetings({
     createSession: (hooks) => new CaptureSession({
         createCapturedStream,
-        createAudioOutput,
-        createRecorder,
+        createSoundInput,
         createMicrophoneStream,
-        createWebSocket: (url) => new WebSocket(url),
+        createProgram: (address) => new Program({ address }),
         ...hooks,
     }),
     createWriter: () => new TranscriptFileWriter(),
@@ -181,15 +90,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         // meant the next meeting truncated the previous meeting's .md, because
         // every flush rewrites the file in full. A new meeting starts unlinked
         // until the user picks a file for it.
-        void meetings.start(message)
-            .then(() => notifyBackground({ type: "session-started" }))
-            .catch(() => {});
+        void meetings.start(message).catch(() => {});
     } else if (message.type === "stop") {
         void meetings.current.session.stop();
     } else if (message.type === "pause") {
-        meetings.current.session.pause();
+        void meetings.current.session.pause();
     } else if (message.type === "resume") {
-        meetings.current.session.resume({ title: message.title || "" });
+        void meetings.current.session.resume({ title: message.title || "" });
+    } else if (message.type === "microphone") {
+        void meetings.current.session.setMicrophone(Boolean(message.on));
     } else if (message.type === "get-state") {
         // Answer over the response channel so the panel can tell an absent
         // offscreen document from a live one, instead of guessing from whether

@@ -279,7 +279,8 @@ impl Door {
         }
         let key = field(request, "X-Key").unwrap_or_default();
         let session = self.sessions.lock().unwrap().iter().find(|s| s.key == key).cloned();
-        let Session { id, feed, .. } = session.ok_or("unknown recording")?;
+        // The program was started again since.
+        let Some(Session { id, feed, .. }) = session else { return Ok(json!({"phase": "gone"})) };
         match path.as_str() {
             "/sound" => {
                 let from = field(request, "X-From").and_then(|n| n.parse().ok()).ok_or("the sound has no place")?;
@@ -305,6 +306,9 @@ impl Door {
     }
 
     fn start(&self, body: &Value) -> Res<Value> {
+        if self.app.is_recording() {
+            return Err("Pikov LiveSTT is already recording. Finish that recording first.".into());
+        }
         let sides = ["system", "microphone"].map(|side| body[side] != false);
         let (meeting, feed) = self.app.start_tab(body["title"].as_str().unwrap_or("").trim(), sides)?;
         let mut bytes = [0u8; 24];
@@ -383,7 +387,7 @@ impl Door {
         match std::fs::read(&path) {
             Ok(bytes) => {
                 let text: Transcript = serde_json::from_slice(&bytes)?;
-                Ok(json!({"ready": true, "turns": text.turns, "names": text.names}))
+                Ok(json!({"ready": true, "turns": text.turns}))
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(self.app.live(id)),
             Err(error) => Err(format!("{}: {error}", path.display()).into()),

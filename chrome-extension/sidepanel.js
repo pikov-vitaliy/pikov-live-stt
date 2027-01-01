@@ -9,6 +9,7 @@ import {
     toSeconds,
 } from "./transcript-archive.js";
 import { getLanguage, setLanguage, t, translatePage } from "./language.js";
+import { DEFAULT_ADDRESS, programAddress } from "./program.js";
 import { copyMarkdownToClipboard, downloadMarkdown } from "./transcript-actions.js";
 import { TranscriptView, isPinnedToBottom } from "./transcript-view.js";
 import {
@@ -20,7 +21,6 @@ import {
     writeTranscriptFile,
 } from "./transcript-file-writer.js";
 
-const DEFAULT_WEBSOCKET_URL = "ws://127.0.0.1:8001/asr";
 const MAX_RENDERED_LINES = 300;
 const DEFAULT_TRANSCRIPT_FONT_SIZE = 18;
 const MIN_TRANSCRIPT_FONT_SIZE = 14;
@@ -34,7 +34,7 @@ const element = (id) => doc.getElementById(id);
 
 const statusElement = element("status");
 const transcriptElement = element("transcript");
-const websocketUrlInput = element("websocketUrl");
+const addressInput = element("programAddress");
 const stopButton = element("stopButton");
 const copyMarkdownButton = element("copyMarkdownButton");
 const saveMarkdownButton = element("saveMarkdownButton");
@@ -77,10 +77,10 @@ let fileHandle = null;
 let offscreenWritesFile = false;
 let lastFileError = null;
 let diagnostics = null;
-// "Clear screen": how much of each line was already on screen when the user
-// cleared. The archive and the file are never touched — the screen is a
-// viewport, not the store.
-const hiddenTextByKey = new Map();
+// "Clear screen": up to which moment the text is hidden, and how much of the line
+// that was being spoken. The archive and the file are never touched — the screen
+// is a viewport, not the store.
+let cleared = null;
 
 const archive = new TranscriptArchive();
 const selectedKeys = new Set();
@@ -103,19 +103,6 @@ const view = new TranscriptView({
     onCopyLine: (key) => copySingleLine(key),
     onToggleLine: (key) => toggleSelection(key),
 });
-
-function localWebSocketUrl(value) {
-    const parsed = new URL(value);
-    const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
-    if (
-        parsed.protocol !== "ws:" ||
-        !loopbackHosts.has(parsed.hostname) ||
-        parsed.pathname !== "/asr"
-    ) {
-        throw new Error(t("Enter a local address such as ws://127.0.0.1:8001/asr."));
-    }
-    return parsed.href;
-}
 
 function setStatus(status, error) {
     statusElement.textContent = error ? t("Error: {0}", t(error)) : t(status);
@@ -174,7 +161,7 @@ function isPaused() {
 function updateControls() {
     const live = isCapturing() || isPaused();
     stopButton.disabled = !live || sessionState === "stopping";
-    websocketUrlInput.disabled = live;
+    addressInput.disabled = live;
     // Switching reloads the panel, which would drop its link to the live file,
     // and one meeting must be written in one language.
     languageButton.disabled = live || Boolean(fileHandle) || offscreenWritesFile;
@@ -185,12 +172,6 @@ function updateControls() {
     pauseButton.disabled = sessionState !== "recording";
     resumeButton.disabled = !isPaused();
     clearScreenButton.disabled = archive.size === 0;
-
-    // The preference — and the one-off permission prompt behind it — must be
-    // reachable at any time. Disabling the box during a capture meant the user
-    // could not even ask for the microphone while anything was recording.
-    // The choice simply takes effect from the next capture.
-    microphoneToggle.disabled = false;
 
     const canExport = archive.size > 0 || Boolean(transcriptMetadata.bufferTranscription.trim());
     copyMarkdownButton.disabled = !canExport;
@@ -210,64 +191,42 @@ function updateControls() {
 }
 
 /**
- * An empty transcript has several very different causes — a silent tab, audio
- * that never reaches the server, a server that hears nothing. Say which.
+ * An empty transcript has several very different causes — a silent tab, a
+ * program that is gone, a recogniser that did not start. Say which.
  */
 function describeEmptyTranscript() {
-    if (archive.size > 0 || transcriptMetadata.bufferTranscription) {
+    if (archive.size > 0 || transcriptMetadata.bufferTranscription || !isCapturing() || !diagnostics) {
         return "";
     }
-    if (!isCapturing()) {
-        return "";
+    if (diagnostics.problem) {
+        return t("There is no live text: {0}", diagnostics.problem);
     }
-
-    const { chunksSent = 0, bytesSent = 0, updatesReceived = 0, serverStatus = "", socketOpen } = diagnostics || {};
-
-    if (!socketOpen) {
-        return t("No connection to the local server. Check that the container is running and answers on 127.0.0.1:8001.");
+    if (!diagnostics.live) {
+        return t("The live text is off in the settings of Pikov LiveSTT. The final text appears after Finish.");
     }
-    if (chunksSent === 0) {
-        return t("Connected, but no audio has come from the tab yet. Make sure the tab is actually playing sound.");
+    if (!diagnostics.tabOn) {
+        return t("The sound of the computer is off in Pikov LiveSTT. Only the microphone is recorded.");
     }
-    if (serverStatus === "no_audio_detected") {
-        const kb = Math.round(bytesSent / 1024);
-        return t("{0} chunks sent ({1} KB), but the server hears no speech.", chunksSent, kb)
-            + t(" Usually this means the tab is silent or the sound is playing somewhere else.");
+    if (!diagnostics.tabHeard) {
+        return t("No sound has come from the tab yet. Make sure it is playing.");
     }
-    return t("Transcribing: {0} chunks sent, {1} updates received.", chunksSent, updatesReceived)
-        + t(" The first words appear a few seconds after someone starts speaking.");
+    return t("The first words appear a few seconds after someone starts speaking.");
 }
 
-/** Never move the viewport out from under someone reading earlier text. */
 /**
- * What the screen should show, honouring "Clear screen".
- *
- * Hiding whole lines does not work here. The server keeps one line open until
- * it hears a five-second pause and appends everything said afterwards to that
- * same line — so hiding it buries new speech, and showing it drags the old
- * text back. Instead we remember how much of each line was already on screen
- * when the user cleared, and show only what has been added since.
+ * What the screen should show, honouring "Clear screen": what was said after
+ * it. Of a line that was being spoken at that moment, the part that was not
+ * on the screen yet.
  */
 function visibleLines() {
     const lines = archive.tail(MAX_RENDERED_LINES);
-    if (hiddenTextByKey.size === 0) {
+    if (!cleared) {
         return lines;
     }
-
-    const visible = [];
-    for (const line of lines) {
-        const hidden = hiddenTextByKey.get(String(line.start));
-        if (hidden === undefined) {
-            visible.push(line);
-            continue;
-        }
-        const text = String(line.text || "");
-        if (text.length <= hidden) {
-            continue;
-        }
-        visible.push({ ...line, text: text.slice(hidden).trimStart() });
-    }
-    return visible;
+    return lines.filter((line) => toSeconds(line.end) > cleared.until).map((line) => {
+        const text = line.start === cleared.start ? line.text.slice(cleared.length).trimStart() : line.text;
+        return { ...line, text };
+    }).filter((line) => line.text);
 }
 
 function renderNow() {
@@ -328,7 +287,7 @@ function resetTranscript() {
         segments: [],
         bufferTranscription: "",
     };
-    hiddenTextByKey.clear();
+    cleared = null;
     panelLastWritten = null;
     followTail = true;
 }
@@ -339,9 +298,20 @@ function restoreTranscript(snapshot) {
     }
 
     archive.replace(snapshot.lines);
-    // Rows keep their highlight unless the view is told the set changed.
-    selectedKeys.clear();
+    if (snapshot.sessionId !== transcriptMetadata.sessionId) {
+        selectedKeys.clear();
+    }
+    // The program may have corrected a selected line away.
+    const there = new Set(archive.lines.map((line) => line.start));
+    for (const key of selectedKeys) {
+        if (!there.has(key)) {
+            selectedKeys.delete(key);
+        }
+    }
     view.setSelected(selectedKeys);
+    if (snapshot.finalized) {
+        cleared = null;
+    }
     transcriptMetadata = {
         schemaVersion: Number(snapshot.schemaVersion) || 1,
         sessionId: snapshot.sessionId || null,
@@ -374,6 +344,10 @@ function applySnapshot(snapshot, error) {
         // An offer to restore an older meeting has no place on screen while a
         // new one is being recorded — accepting it would replace live text.
         hideRecovery();
+    }
+    if (sessionState === "recording" || isPaused()) {
+        // It can be switched in the program too.
+        showMicrophone(Boolean(diagnostics?.microphoneActive));
     }
     setStatus(snapshot?.status || t("Ready to transcribe."), error);
     renderNow();
@@ -424,6 +398,13 @@ function selectedLines() {
 
 function setFileStatus(text) {
     fileStatusElement.textContent = text;
+}
+
+function showMicrophone(on) {
+    microphoneToggle.checked = on;
+    setMicrophoneStatus(on
+        ? t("The microphone is recorded together with the tab.")
+        : t("The microphone is not recorded. Only the other participants will be in the transcript."));
 }
 
 function setMicrophoneStatus(text) {
@@ -580,8 +561,7 @@ chrome.runtime.onMessage.addListener((message) => {
         applySnapshot(message.snapshot, message.error);
     } else if (message.type === "transcript") {
         diagnostics = message.diagnostics || diagnostics;
-        archive.merge(message.data);
-        transcriptMetadata.bufferTranscription = String(message.data?.buffer_transcription || "");
+        restoreTranscript(message.transcript);
         requestRender();
         void writeFileFromPanel();
     } else if (message.type === "error") {
@@ -612,14 +592,14 @@ chrome.runtime.onMessage.addListener((message) => {
     }
 });
 
-websocketUrlInput.addEventListener("change", async () => {
+addressInput.addEventListener("change", async () => {
     try {
-        const normalized = localWebSocketUrl(websocketUrlInput.value.trim());
-        websocketUrlInput.value = normalized;
-        await chrome.storage.local.set({ websocketUrl: normalized });
+        const normalized = programAddress(addressInput.value);
+        addressInput.value = normalized;
+        await chrome.storage.local.set({ programAddress: normalized });
         setStatus(t("Address saved for the next meeting."));
     } catch (error) {
-        websocketUrlInput.value = DEFAULT_WEBSOCKET_URL;
+        addressInput.value = DEFAULT_ADDRESS;
         setStatus("", error instanceof Error ? error.message : String(error));
     }
 });
@@ -647,8 +627,6 @@ stopButton.addEventListener("click", () => {
 
 pauseButton.addEventListener("click", () => {
     void chrome.runtime.sendMessage({ target: "offscreen", type: "pause" }).catch(() => {});
-    void chrome.runtime.sendMessage({ target: "background", type: "paused-capture" }).catch(() => {});
-    setStatus(t("Paused. The file is saved up to this point. Resume whenever you are ready."));
 });
 
 resumeButton.addEventListener("click", () => {
@@ -666,9 +644,9 @@ resumeButton.addEventListener("click", () => {
 clearScreenButton.addEventListener("click", () => {
     // Only the viewport is cleared. The archive, the .md and the autosave keep
     // everything — otherwise a stray click would destroy the evening's notes.
-    for (const line of archive.lines) {
-        hiddenTextByKey.set(String(line.start), String(line.text || "").length);
-    }
+    const [last] = archive.tail(1);
+    const until = Math.max(...archive.lines.map((line) => toSeconds(line.end)).filter(Number.isFinite), 0);
+    cleared = { until, start: last?.start, length: last?.text.length ?? 0 };
     selectedKeys.clear();
     view.clear();
     followTail = true;
@@ -684,24 +662,14 @@ microphoneToggle.addEventListener("change", async () => {
         // A remembered preference is a convenience, not a requirement.
     }
 
-    if (!wanted) {
-        setMicrophoneStatus(isCapturing() || isPaused()
-            ? t("This recording continues with the microphone. The change applies to the next one.")
-            : t("The microphone is not recorded. Only the other participants will be in the transcript."));
+    if (!wanted || await microphoneGranted()) {
+        showMicrophone(wanted);
+        // The running recording follows at once.
+        await chrome.runtime.sendMessage({ target: "offscreen", type: "microphone", on: wanted }).catch(() => {});
         return;
     }
 
-    const applies = isCapturing() || isPaused()
-        ? t(" This recording is already running without it. It will be used from the next one.")
-        : "";
-
-    const granted = await microphoneGranted();
-    if (granted) {
-        setMicrophoneStatus(t("Microphone access is granted.{0}", applies || t(" It will be recorded together with the tab.")));
-        return;
-    }
-
-    setMicrophoneStatus(t("Access has to be granted once. Opening the request page.{0}", applies));
+    setMicrophoneStatus(t("Access has to be granted once. Opening the request page."));
     await chrome.runtime.sendMessage({ target: "background", type: "request-microphone" }).catch(() => {});
 });
 
@@ -777,7 +745,7 @@ restoreButton.addEventListener("click", () => {
         setStatus("", t("A recording is running. Stop it first, or its transcript would be replaced."));
         return;
     }
-    hiddenTextByKey.clear();
+    cleared = null;
     restoreTranscript(recoveryCandidate.snapshot);
     hideRecovery();
     setStatus(t("Transcript restored. Save the .md to keep it."));
@@ -804,7 +772,7 @@ increaseFontButton.addEventListener("click", async () => {
 
 async function initialize() {
     const settings = await chrome.storage.local.get({
-        websocketUrl: DEFAULT_WEBSOCKET_URL,
+        programAddress: DEFAULT_ADDRESS,
         transcriptFontSize: DEFAULT_TRANSCRIPT_FONT_SIZE,
         exportFormat: "dialogue",
         recordMicrophone: false,
@@ -813,18 +781,15 @@ async function initialize() {
     setLanguage(settings.language);
     translatePage(doc);
     languageButton.textContent = getLanguage() === "ru" ? "English" : "Русский";
-    microphoneToggle.checked = Boolean(settings.recordMicrophone);
-    setMicrophoneStatus(settings.recordMicrophone
-        ? t("The microphone is recorded together with the tab.")
-        : t("The microphone is not recorded. Only the other participants will be in the transcript."));
+    showMicrophone(Boolean(settings.recordMicrophone));
     applyTranscriptFontSize(settings.transcriptFontSize);
     exportFormat = TRANSCRIPT_FORMATS.includes(settings.exportFormat) ? settings.exportFormat : "dialogue";
     formatSelect.value = exportFormat;
 
     try {
-        websocketUrlInput.value = localWebSocketUrl(settings.websocketUrl);
+        addressInput.value = programAddress(settings.programAddress);
     } catch {
-        websocketUrlInput.value = DEFAULT_WEBSOCKET_URL;
+        addressInput.value = DEFAULT_ADDRESS;
     }
 
     // Ask the offscreen document first: only once we know whether a capture is

@@ -1,33 +1,44 @@
-import { TranscriptArchive } from "./transcript-archive.js";
+// Modified in 2026 by Vitaly Pikov for Pikov LiveSTT; based on WhisperLiveKit.
+import { Refused } from "./program.js";
+import { TranscriptArchive, toTimestamp } from "./transcript-archive.js";
 
-const SOCKET_OPEN = 1;
+/** What goes to the program at once after it did not answer for a while. */
+const MOST_PIECES = 20;
+/** Below this loudest sample a tab plays nothing. The same limit as in the program. */
+const QUIET = 50;
+const RATE = 16_000;
+
+const RECORDING = "Recording the tab. Pikov LiveSTT writes the text.";
+const PAUSED = "Paused. The microphone is off. Click Resume to continue.";
+const COMPLETE = "The recording is complete. Pikov LiveSTT is making the final text…";
+const NO_ANSWER = "Pikov LiveSTT does not answer. The sound waits here for up to 30 seconds.";
+const CLOSED_WHILE_WAITING = "The program was closed. It makes the final text after its next start.";
 
 /**
  * Owns the capture of one meeting.  It deliberately has no UI lifecycle:
  * a side panel may be opened or closed without changing this session.
  * Moving on to another tab takes another session; see capture-meetings.js.
+ *
+ * The sound and the orders of the user go to the program one after another, so
+ * a pause takes effect exactly where the user asked for it.
  */
 export class CaptureSession {
     constructor({
         createCapturedStream,
-        createAudioOutput,
-        createRecorder,
-        createWebSocket,
+        createSoundInput,
+        createProgram,
         // Optional: the user's own microphone. Tab capture only carries what
-        // the page plays back, so without this the user is the one participant
-        // missing from every transcript.
+        // the page plays back.
         createMicrophoneStream = async () => null,
         publish,
+        onState = () => {},
         onEnded = () => {},
         onAutosave = () => {},
-        chunkDuration = 100,
-        finalizationTimeoutMs = 15_000,
-        recorderFlushTimeoutMs = 1_000,
         autosaveIntervalMs = 15_000,
-        // Long enough for the server to call it real silence and close the open
-        // line (its threshold is 5 s of audio time), short enough to be over
-        // before the user presses Resume.
-        silenceBeforePauseMs = 6_500,
+        tickMs = 1_000,
+        retryMs = 500,
+        /** The program ends a recording after the same time without a word from here. */
+        patienceMs = 30_000,
         now = () => Date.now(),
         // Wrapped rather than passed by reference: storing a native function on
         // an object and calling it as `this.schedule(...)` hands it the wrong
@@ -35,56 +46,54 @@ export class CaptureSession {
         schedule = (callback, delay) => setTimeout(callback, delay),
         cancelSchedule = (handle) => clearTimeout(handle),
     }) {
-        this.createCapturedStream = createCapturedStream;
-        this.createAudioOutput = createAudioOutput;
-        this.createRecorder = createRecorder;
-        this.createWebSocket = createWebSocket;
-        this.createMicrophoneStream = createMicrophoneStream;
-        this.publish = publish;
-        this.onEnded = onEnded;
-        this.onAutosave = onAutosave;
-        this.chunkDuration = chunkDuration;
-        this.finalizationTimeoutMs = finalizationTimeoutMs;
-        this.recorderFlushTimeoutMs = recorderFlushTimeoutMs;
-        this.autosaveIntervalMs = autosaveIntervalMs;
-        this.silenceBeforePauseMs = silenceBeforePauseMs;
-        this.pauseTimer = null;
-        this.now = now;
-        this.schedule = schedule;
-        this.cancelSchedule = cancelSchedule;
-
-        this.sessionId = null;
-        this.title = "";
-        this.lastAutosaveAt = 0;
-        this.lastAutosaveSignature = null;
-
-        // Diagnostics: without these an empty transcript is indistinguishable
-        // from a silent tab, a dead socket and a broken renderer.
-        this.chunksSent = 0;
-        this.bytesSent = 0;
-        this.updatesReceived = 0;
-        this.serverStatus = "";
-        this.segments = [];
-
+        Object.assign(this, {
+            createCapturedStream, createSoundInput, createProgram, createMicrophoneStream, publish, onState, onEnded, onAutosave,
+            autosaveIntervalMs, tickMs, retryMs, patienceMs, now, schedule, cancelSchedule,
+        });
         this.state = "idle";
         this.status = "Ready. Click the extension icon in the conference tab to start.";
-        this.sourceTabId = null;
-        this.lastData = null;
         this.archive = new TranscriptArchive();
+        this.stream = null;
+        this.microphoneStream = null;
+        this.input = null;
+        this.program = null;
+        this.timer = null;
+        this.run = 0;
+        this.reset({});
+    }
+
+    reset({ sourceTabId = null, title = "", sessionId = null }) {
+        this.sourceTabId = sourceTabId;
+        this.title = String(title || "");
+        this.sessionId = sessionId;
+        this.archive.clear();
+        this.bufferTranscription = "";
         this.startedAt = null;
         this.endedAt = null;
         this.finalized = false;
-        this.stream = null;
-        this.microphoneStream = null;
+        this.segments = [];
+        this.lastAutosaveAt = 0;
+        this.lastAutosaveVersion = 0;
+        /** Grows with every change of the text. */
+        this.version = 0;
+        /** Pieces of sound and orders on their way to the program. */
+        this.queue = [];
+        this.sending = false;
+        /** How many samples were handed over, to name the place of the next ones. */
+        this.sent = 0;
+        this.failingSince = null;
+        /** Length of the recording in the program. */
+        this.seconds = 0;
+        this.shownText = null;
+        this.readingText = false;
         this.microphoneActive = false;
-        this.audioOutput = null;
-        this.recorder = null;
-        this.socket = null;
-        this.finalizationTimer = null;
-        this.finalizationProgress = null;
-        this.finalizationBacklog = Infinity;
-        this.tailMissing = false;
-        this.run = 0;
+        // Without these an empty transcript looks the same for a silent tab, a
+        // closed program and a recogniser that did not start.
+        this.tabHeard = false;
+        this.tabOn = true;
+        this.live = true;
+        this.problem = "";
+        this.accepted = new Promise((resolve) => { this.accept = resolve; });
     }
 
     get snapshot() {
@@ -92,23 +101,25 @@ export class CaptureSession {
             state: this.state,
             status: this.status,
             sourceTabId: this.sourceTabId,
-            lastData: this.lastData,
             transcript: this.exportSnapshot(),
-            diagnostics: {
-                chunksSent: this.chunksSent,
-                bytesSent: this.bytesSent,
-                updatesReceived: this.updatesReceived,
-                serverStatus: this.serverStatus,
-                socketOpen: this.socket?.readyState === SOCKET_OPEN,
-                recording: Boolean(this.recorder),
-                microphoneActive: this.microphoneActive,
-            },
+            diagnostics: this.diagnostics,
+        };
+    }
+
+    get diagnostics() {
+        return {
+            tabHeard: this.tabHeard,
+            tabOn: this.tabOn,
+            live: this.live,
+            problem: this.problem,
+            waitingSince: this.failingSince,
+            microphoneActive: this.microphoneActive,
         };
     }
 
     exportSnapshot() {
         return {
-            schemaVersion: 1,
+            schemaVersion: 2,
             sessionId: this.sessionId,
             title: this.title,
             startedAt: this.startedAt,
@@ -116,28 +127,22 @@ export class CaptureSession {
             finalized: this.finalized,
             segments: this.segments.map((segment) => ({ ...segment })),
             lines: this.archive.lines,
-            bufferTranscription: this.finalized ? "" : String(this.lastData?.buffer_transcription || ""),
+            bufferTranscription: this.bufferTranscription,
         };
     }
 
     /**
-     * Hand the running transcript over for durable storage. Throttled, because
-     * the server pushes an update about twenty times a second, and skipped
-     * entirely when nothing new has been committed since the last save.
+     * Hand the running transcript over for durable storage. Throttled, and
+     * skipped entirely when the text is the one that was saved last.
      */
-    maybeAutosave({ force = false } = {}) {
-        const signature = `${this.archive.size}:${this.archive.entries[this.archive.entries.length - 1]?.text?.length || 0}`;
+    maybeAutosave() {
         const due = this.now() - this.lastAutosaveAt >= this.autosaveIntervalMs;
-
-        if (!force && (!due || signature === this.lastAutosaveSignature)) {
-            return false;
-        }
-        if (!this.archive.size) {
+        if (!due || this.version === this.lastAutosaveVersion || !this.archive.size) {
             return false;
         }
 
         this.lastAutosaveAt = this.now();
-        this.lastAutosaveSignature = signature;
+        this.lastAutosaveVersion = this.version;
         try {
             // Autosave must never interrupt the capture it is protecting — but
             // it must not fail silently either, or a browser-specific failure
@@ -161,7 +166,7 @@ export class CaptureSession {
         }
     }
 
-    async start({ streamId, websocketUrl, sourceTabId, title = "", sessionId = null, withMicrophone = false }) {
+    async start({ streamId, address, sourceTabId, title = "", sessionId = null, withMicrophone = false }) {
         if (this.state !== "idle") {
             throw new Error("This session is already recording.");
         }
@@ -170,28 +175,12 @@ export class CaptureSession {
         const run = ++this.run;
         const wanted = () => this.run === run && this.state === "connecting";
 
-        this.sourceTabId = sourceTabId;
-        this.title = String(title || "");
-        this.sessionId = sessionId || `session-${this.now()}`;
-        this.lastData = null;
-        this.archive.clear();
+        this.reset({ sourceTabId, title, sessionId: sessionId || `session-${this.now()}` });
         this.startedAt = new Date().toISOString();
-        this.endedAt = null;
-        this.finalized = false;
-        this.tailMissing = false;
-        this.lastAutosaveAt = 0;
-        this.lastAutosaveSignature = null;
-        this.chunksSent = 0;
-        this.bytesSent = 0;
-        this.updatesReceived = 0;
-        this.serverStatus = "";
-        this.segments = [];
-        this.microphoneActive = false;
-        this.state = "connecting";
-        this.status = "Capturing conference tab audio…";
-        this.publishState();
+        this.setState("connecting", "Connecting to Pikov LiveSTT…");
 
         try {
+            const program = this.createProgram(address);
             const stream = await this.createCapturedStream(streamId);
             if (!wanted()) {
                 stream.getTracks().forEach((track) => track.stop());
@@ -200,73 +189,39 @@ export class CaptureSession {
             this.stream = stream;
             this.watchCapturedTracks(stream);
 
+            const input = await this.createSoundInput(stream, (piece) => this.hear(piece));
+            if (!wanted()) {
+                await input.close();
+                return;
+            }
+            this.input = input;
             if (withMicrophone) {
-                try {
-                    const microphone = await this.createMicrophoneStream();
-                    if (!wanted()) {
-                        microphone?.getTracks?.().forEach((track) => track.stop());
-                        return;
-                    }
-                    this.microphoneStream = microphone;
-                    this.microphoneActive = Boolean(microphone);
-                } catch (error) {
-                    if (!wanted()) {
-                        return;
-                    }
-                    // A refused or unavailable microphone must not cost the
-                    // meeting: carry on with tab audio and report it.
-                    this.microphoneStream = null;
-                    this.microphoneActive = false;
-                    this.reportBackgroundFailure("microphone", error);
+                await this.openMicrophone();
+                if (!wanted()) {
+                    return;
                 }
             }
 
-            // The output bundle mixes tab audio with the microphone for the
-            // recorder while sending only tab audio to the speakers — routing
-            // the microphone there would play the user back to themselves.
-            const audioOutput = await this.createAudioOutput(this.stream, this.microphoneStream);
+            const state = await program.start({ title: this.title, microphone: this.microphoneActive });
             if (!wanted()) {
-                await audioOutput?.close();
+                // The program must not wait for the sound of a tab that was let go.
+                await program.order({ order: "finish", lost: 0 }).catch(() => {});
                 return;
             }
-            this.audioOutput = audioOutput;
-            this.openSegment(this.title, { fallbackToSessionTitle: true });
-            const socket = this.createWebSocket(websocketUrl);
-            this.socket = socket;
-            socket.binaryType = "arraybuffer";
-            socket.onopen = () => {
-                if (this.socket !== socket) {
-                    return;
-                }
-                this.status = "Connected. Waiting for the transcription server…";
-                this.publishState();
-            };
-            socket.onmessage = (event) => {
-                if (this.socket === socket) {
-                    this.handleServerMessage(event);
-                }
-            };
-            socket.onerror = () => {
-                if (this.socket === socket && this.state !== "stopping") {
-                    void this.finish("The local transcription server connection failed.");
-                }
-            };
-            socket.onclose = () => {
-                if (this.socket === socket) {
-                    void this.finish(
-                        this.state === "stopping"
-                            ? "Transcription stopped."
-                            : "The local transcription server disconnected.",
-                    );
-                }
-            };
+            this.program = program;
+            this.openSegment(this.title);
+            await input.run(true);
+            if (!wanted()) {
+                return;
+            }
+            this.setState("recording", RECORDING);
+            this.follow(state);
+            this.tick();
         } catch (error) {
             if (!wanted()) {
                 return;
             }
-            await this.finish(
-                error instanceof Error ? error.message : "Could not capture conference tab audio.",
-            );
+            await this.finish(error instanceof Error ? error.message : "Could not capture conference tab audio.");
             throw error;
         }
     }
@@ -277,10 +232,7 @@ export class CaptureSession {
             : stream.getTracks();
 
         for (const track of tracks) {
-            if (typeof track.addEventListener !== "function") {
-                continue;
-            }
-            track.addEventListener("ended", () => {
+            track.addEventListener?.("ended", () => {
                 if (this.stream === stream && this.state !== "idle" && this.state !== "stopping") {
                     void this.stop();
                 }
@@ -288,351 +240,371 @@ export class CaptureSession {
         }
     }
 
-    handleServerMessage(event) {
-        let data;
+    /** Returns whether the microphone is there. A refusal must not cost the meeting. */
+    async openMicrophone() {
+        const input = this.input;
         try {
-            data = JSON.parse(event.data);
-        } catch {
-            this.status = "The local transcription server sent an invalid response.";
-            this.publishState();
+            const microphone = await this.createMicrophoneStream();
+            if (this.input !== input || !microphone) {
+                microphone?.getTracks().forEach((track) => track.stop());
+                return false;
+            }
+            this.microphoneStream = microphone;
+            input.setMicrophone(microphone);
+            this.microphoneActive = true;
+        } catch (error) {
+            this.reportBackgroundFailure("microphone", error);
+        }
+        return this.microphoneActive;
+    }
+
+    closeMicrophone() {
+        // A live track keeps the browser's recording indicator on and the
+        // device busy.
+        this.microphoneStream?.getTracks().forEach((track) => track.stop());
+        this.microphoneStream = null;
+        this.microphoneActive = false;
+        this.input?.setMicrophone(null);
+    }
+
+    /** Switch the microphone of the running recording. */
+    async setMicrophone(on) {
+        if (this.state !== "recording" && this.state !== "paused") {
             return;
         }
+        if (on !== this.microphoneActive) {
+            if (on) {
+                await this.openMicrophone();
+                this.silenceMicrophone(this.state === "paused");
+            } else {
+                this.closeMicrophone();
+            }
+        }
+        // What the program shows is what is really there.
+        this.order({ order: "microphone", on: this.microphoneActive });
+        this.publishState();
+    }
 
-        if (data.type === "config") {
-            if (data.useAudioWorklet) {
-                void this.finish("This extension supports the WebM server mode only.");
+    /** A piece from the browser: the tab and the same moments of the microphone. */
+    hear({ tab, microphone }) {
+        if (this.state !== "recording" && this.state !== "stopping") {
+            return;
+        }
+        this.tabHeard ||= tab.some((sample) => Math.abs(sample) > QUIET);
+        this.queue.push({ from: this.sent, tab, microphone: this.microphoneActive ? microphone : null });
+        this.sent += tab.length;
+        void this.send();
+    }
+
+    order(order) {
+        this.queue.push({ order });
+        void this.send();
+    }
+
+    /** What can go together: pieces of the same kind, or one order. */
+    nextPieces() {
+        const [first] = this.queue;
+        const other = this.queue.findIndex((item) => item.order || Boolean(item.microphone) !== Boolean(first.microphone));
+        return this.queue.slice(0, Math.min(other < 0 ? this.queue.length : other, MOST_PIECES));
+    }
+
+    async send() {
+        if (this.sending) {
+            return;
+        }
+        this.sending = true;
+        const { program, queue } = this;
+        while (program && this.queue === queue && queue.length) {
+            const { order } = queue[0];
+            const pieces = order ? [] : this.nextPieces();
+            let state;
+            try {
+                state = await (order ? program.order(order) : program.sound(pieces));
+            } catch (error) {
+                if (this.queue === queue && await this.wait(error)) {
+                    continue;
+                }
                 return;
             }
-            this.startRecorder();
+            if (this.queue !== queue) {
+                return;
+            }
+            queue.splice(0, order ? 1 : pieces.length);
+            this.failingSince = null;
+            if (order?.order === "finish") {
+                this.accept();
+            }
+            this.follow(state);
+        }
+        if (this.queue === queue) {
+            this.sending = false;
+        }
+    }
+
+    /** The program did not take something. Returns whether to try once more. */
+    async wait(error) {
+        this.failingSince ??= this.now();
+        if (this.now() - this.failingSince >= this.patienceMs) {
+            const closed = this.state === "stopping" && !this.queue.length;
+            await this.finish(closed ? CLOSED_WHILE_WAITING : error.message);
+            return false;
+        }
+        const { queue } = this;
+        this.status = error instanceof Refused ? error.message : NO_ANSWER;
+        this.publishState();
+        await new Promise((resolve) => { this.schedule(resolve, this.retryMs); });
+        return this.queue === queue;
+    }
+
+    /** Do what the answer of the program says: the user may have clicked there. */
+    follow(state) {
+        const ours = this.queue.some((item) => item.order);
+        switch (state.phase) {
+        case "recording":
+            this.seconds = state.seconds;
+            this.newestText = state.text;
+            if (ours || (this.state !== "recording" && this.state !== "paused")) {
+                return;
+            }
+            if (state.paused !== (this.state === "paused")) {
+                if (state.paused) {
+                    void this.pause({ told: true });
+                } else {
+                    void this.resume({ told: true });
+                }
+            } else if (state.on[1] !== this.microphoneActive) {
+                void this.setMicrophone(state.on[1]);
+            } else if (state.on[0] !== this.tabOn || this.status === NO_ANSWER) {
+                this.tabOn = state.on[0];
+                this.status = this.state === "paused" ? PAUSED : RECORDING;
+                this.publishState();
+            }
+            break;
+        case "ending":
+            void this.stop();
+            break;
+        case "working":
+            if (this.state !== "stopping") {
+                void this.stop();
+            } else if (!ours && this.status !== COMPLETE) {
+                this.status = COMPLETE;
+                this.publishState();
+            }
+            break;
+        case "ready":
+            void this.takeFinalText();
+            break;
+        case "failed":
+            void this.finish(state.note || "The program could not make the final text.");
+            break;
+        default:
+            void this.finish("Pikov LiveSTT was started again. What was recorded before is in its library.");
+        }
+    }
+
+    /** Once a second: a sign of life when there is no sound to send, and the newest text. */
+    tick() {
+        const { program } = this;
+        if (!program) {
             return;
         }
+        this.timer = this.schedule(() => this.tick(), this.tickMs);
+        if (!this.sending && !this.queue.length) {
+            this.sending = true;
+            void this.signal(program);
+        }
+        if (this.newestText !== this.shownText) {
+            void this.readText(program);
+        }
+    }
 
-        if (data.type === "ready_to_stop") {
-            // Without its last chunk the text may lack an ending: keep it
-            // available for recovery instead of calling it complete.
-            this.finalized = !this.tailMissing;
-            void this.finish(
-                this.tailMissing
-                    ? "Finished, but the last second of audio may be missing."
-                    : "Finished processing audio.",
-            );
+    async signal(program) {
+        const { queue } = this;
+        let state = null;
+        try {
+            state = await program.alive();
+        } catch (error) {
+            if (this.queue !== queue || !(await this.wait(error))) {
+                return;
+            }
+        }
+        if (this.queue !== queue) {
             return;
         }
+        this.sending = false;
+        if (state) {
+            this.failingSince = null;
+            this.follow(state);
+        }
+        void this.send();
+    }
 
-        this.updatesReceived += 1;
-        this.serverStatus = String(data.status || "");
-        this.archive.merge(data);
-        this.lastData = data;
-        this.publish({ type: "transcript", data, diagnostics: this.snapshot.diagnostics });
+    async readText(program) {
+        if (this.readingText) {
+            return;
+        }
+        this.readingText = true;
+        const wanted = this.newestText;
+        try {
+            const text = await program.text();
+            if (this.program === program && this.state !== "idle") {
+                this.shownText = wanted;
+                this.show(text);
+            }
+        } catch {
+            // The sound comes first; the text is asked for again in a second.
+        }
+        this.readingText = false;
+    }
+
+    /** Take over the whole text of the program, as it is now. */
+    show({ ready = false, on = true, turns = [], soon = null, problem = null }) {
+        this.live = ready || on || turns.length > 0;
+        this.problem = problem || "";
+        this.archive.replace(turns.map((turn) => ({ ...turn, start: toTimestamp(turn.start), end: toTimestamp(turn.end) })));
+        this.bufferTranscription = [soon?.them, soon?.me].filter(Boolean).join(" ");
+        this.version += 1;
+        this.publish({ type: "transcript", transcript: this.exportSnapshot(), diagnostics: this.diagnostics });
         this.maybeAutosave();
-        if (this.state === "stopping") {
-            this.extendFinalization(data);
-        }
     }
 
-    /**
-     * Wait for the tail of the meeting for as long as the server is still
-     * working through it. A fixed deadline cut off whatever was left when the
-     * server was behind. Only new text or a shrinking backlog counts: the plain
-     * lag grows by itself while a stuck server does nothing.
-     */
-    extendFinalization(data = null) {
-        const progress = JSON.stringify([
-            data?.lines ?? null,
-            data?.buffer_transcription ?? null,
-        ]);
-        const backlog = data?.remaining_time_transcription_processing ?? Infinity;
-        const moved =
-            progress !== this.finalizationProgress || backlog < this.finalizationBacklog;
-        if (this.finalizationTimer && !moved) {
+    async takeFinalText() {
+        const { program } = this;
+        if (!program || this.taking) {
             return;
         }
-        this.finalizationBacklog = backlog;
-        this.finalizationProgress = progress;
-        if (this.finalizationTimer) {
-            this.cancelSchedule(this.finalizationTimer);
+        this.taking = true;
+        try {
+            const text = await program.text();
+            if (this.program === program) {
+                this.finalized = Boolean(text.ready);
+                this.show(text);
+                await this.finish("The final text is ready. The recording is in the library of Pikov LiveSTT.");
+            }
+        } catch {
+            // The next sign of life asks again.
         }
-        this.finalizationTimer = this.schedule(() => {
-            void this.finish("Stopped while waiting for final transcription.");
-        }, this.finalizationTimeoutMs);
+        this.taking = false;
     }
 
-    /**
-     * Stop feeding the server without taking the session down: the tab stays
-     * captured, the socket stays open, the file keeps what it already has.
-     *
-     * The recorder itself is paused rather than having its chunks discarded.
-     * Dropping chunks would punch a hole in the middle of one continuous WebM
-     * stream and the server could not decode past it; pausing simply stops
-     * producing bytes, which a 30-second live test showed the server handles.
-     */
-    pause() {
+    silenceMicrophone(silent) {
+        for (const track of this.microphoneStream?.getAudioTracks?.() || []) {
+            track.enabled = !silent;
+        }
+    }
+
+    /** `told`: it was the program that paused, so it need not hear of it. */
+    async pause({ told = false } = {}) {
         if (this.state !== "recording") {
             return false;
         }
-
-        // The recorder is deliberately NOT paused here. It must keep encoding
-        // for a moment so the silence below actually reaches the server —
-        // pausing first produces no bytes at all and defeats the whole point.
-        //
-        // Silence immediately — both the recorder feed and the microphone
-        // itself. From this instant nothing of the user's can be captured.
-        this.audioOutput?.setCaptureMuted?.(true);
-        this.setMicrophoneEnabled(false);
-
-        // Then keep the encoder running on that silence for a moment before
-        // actually pausing it. Chromium ELIDES the paused interval from the
-        // container timeline, so the server would never see a gap; its rule for
-        // closing a line needs more than five seconds of silence in AUDIO time
-        // (audio_processor.py:28,322). Without this the line open at pause
-        // swallows the first words of the next segment.
-        this.pauseTimer = this.schedule(() => {
-            this.pauseTimer = null;
-            if (this.state !== "paused") {
-                return;
-            }
-            const paused = this.recorder;
-            if (paused && typeof paused.pause === "function") {
-                try {
-                    paused.pause();
-                } catch {
-                    // Already inactive; the silence has done its job regardless.
-                }
-            }
-        }, this.silenceBeforePauseMs);
-
-        this.state = "paused";
-        this.status = "Paused. The microphone is off. Click Resume to continue.";
-        this.publishState();
-        return true;
-    }
-
-    setMicrophoneEnabled(enabled) {
-        for (const track of this.microphoneStream?.getAudioTracks?.() || []) {
-            track.enabled = enabled;
+        const { input } = this;
+        // Nothing of the user's is heard from this instant.
+        this.silenceMicrophone(true);
+        const flushed = input.run(false);
+        // The rest of the sound up to now still belongs to the recording.
+        await flushed;
+        if (this.input !== input || this.state !== "recording") {
+            return false;
         }
-        this.microphoneActive = Boolean(this.microphoneStream) && enabled;
+        this.setState("paused", PAUSED);
+        if (!told) {
+            this.order({ order: "pause", on: true });
+        }
+        return true;
     }
 
     /** Resume, opening a new segment so the export shows where it restarted. */
-    resume({ title = "" } = {}) {
+    async resume({ title = "", told = false } = {}) {
         if (this.state !== "paused") {
             return false;
         }
-
-        if (this.pauseTimer) {
-            this.cancelSchedule(this.pauseTimer);
-            this.pauseTimer = null;
+        if (!told) {
+            this.order({ order: "pause", on: false });
         }
-
         this.openSegment(title);
-        this.setMicrophoneEnabled(true);
-        this.audioOutput?.setCaptureMuted?.(false);
-
-        const recorder = this.recorder;
-        if (recorder && typeof recorder.resume === "function") {
-            try {
-                recorder.resume();
-            } catch {
-                // Nothing to resume; the recorder is restarted below if needed.
-            }
-        }
-
-        this.state = "recording";
-        this.status = "Transcribing tab audio locally.";
-        this.publishState();
+        this.silenceMicrophone(false);
+        this.setState("recording", RECORDING);
+        await this.input?.run(true);
         return true;
     }
 
     /**
-     * Mark the start of a recorded stretch. Lines are assigned to a segment by
-     * the server-side time at which it opened, because the server timeline is
-     * what the archive keys on.
+     * Mark the start of a recorded stretch. A line belongs to it by its time in
+     * the recording, which stands still during a pause.
      */
-    openSegment(title, { fallbackToSessionTitle = false } = {}) {
-        const lastKnownEnd = this.archive.entries.length
-            ? this.archive.entries[this.archive.entries.length - 1].end
-            : "";
-        // Only the FIRST segment may borrow the session title. On resume the
-        // user has moved on to something else, so falling back would label the
-        // new stretch with the first video of the evening — worse than leaving
-        // it unnamed.
-        const name = String(title || (fallbackToSessionTitle ? this.title : "") || "");
+    openSegment(title) {
         this.segments.push({
             index: this.segments.length + 1,
             startedAt: new Date().toISOString(),
-            title: name,
-            fromServerTime: lastKnownEnd,
+            title: String(title || ""),
+            fromServerTime: toTimestamp(this.seconds),
         });
     }
 
-    startRecorder() {
-        if (this.recorder || this.state === "stopping") {
-            return;
-        }
-
-        try {
-            // Record the mixed output when there is one; fall back to the raw
-            // tab stream so a caller that supplies no mixer still works.
-            const recorder = this.createRecorder(this.audioOutput?.stream || this.stream);
-            this.recorder = recorder;
-            // A late chunk belongs to the meeting it was recorded in, even if
-            // another tab is being transcribed by then.
-            const socket = this.socket;
-            recorder.ondataavailable = (event) => {
-                if (
-                    socket?.readyState === SOCKET_OPEN &&
-                    event.data &&
-                    event.data.size > 0
-                ) {
-                    socket.send(event.data);
-                    if (socket === this.socket) {
-                        this.chunksSent += 1;
-                        this.bytesSent += event.data.size;
-                    }
-                }
-            };
-            recorder.start(this.chunkDuration);
-            this.state = "recording";
-            this.status = "Transcribing tab audio locally.";
-            this.publishState();
-        } catch (error) {
-            void this.finish(
-                error instanceof Error ? error.message : "Could not start tab audio recording.",
-            );
-        }
-    }
-
-    /**
-     * Stop the recorder and wait for its last chunk to be sent. Resolves to
-     * false when the chunk did not come in time. MediaRecorder
-     * delivers that chunk after stop() returns, and the server ignores any
-     * audio that arrives behind the end-of-stream signal.
-     */
-    flushRecorder(recorder) {
-        return new Promise((resolve) => {
-            const timer = this.schedule(() => resolve(false), this.recorderFlushTimeoutMs);
-            const done = (complete = true) => {
-                this.cancelSchedule(timer);
-                resolve(complete);
-            };
-            recorder.onstop = () => done();
-            try {
-                recorder.stop();
-            } catch {
-                // No further chunk is coming, and nothing proves the last one did.
-                done(false);
-            }
-        });
-    }
-
+    /** Resolves when the program has all the sound. The final text comes later. */
     async stop() {
-        if (this.state === "idle" || this.state === "stopping") {
+        if (this.state === "idle") {
             return;
         }
-
-        this.state = "stopping";
-        this.endedAt = new Date().toISOString();
-        this.status = "Stopping transcription and processing final audio…";
-        this.publishState();
-
-        const recorder = this.recorder;
-        const socket = this.socket;
-        this.recorder = null;
-        if (recorder) {
-            const complete = await this.flushRecorder(recorder);
-            if (this.socket !== socket) {
-                // The connection ended meanwhile.
+        if (this.state === "connecting") {
+            await this.finish("Transcription stopped.");
+            return;
+        }
+        if (this.state !== "stopping") {
+            const { input, queue } = this;
+            const running = this.state === "recording";
+            this.endedAt = new Date().toISOString();
+            this.setState("stopping", "Handing the last of the sound over…");
+            const complete = !running || await input.run(false);
+            if (this.queue !== queue || this.state !== "stopping") {
                 return;
             }
-            this.tailMissing = !complete;
-        }
-
-        // Everything is recorded. The tab and the microphone are free again
-        // while the server works through the rest.
-        await this.releaseInputs();
-        if (this.socket !== socket) {
-            return;
-        }
-
-        if (this.socket?.readyState === SOCKET_OPEN) {
-            try {
-                this.socket.send(new Blob([], { type: "audio/webm" }));
-            } catch {
-                await this.finish("Transcription stopped.");
+            // Everything is recorded: the tab and the microphone are free again.
+            await this.releaseInputs();
+            if (this.queue !== queue || this.state !== "stopping") {
                 return;
             }
-            this.extendFinalization();
-            return;
+            this.order({ order: "finish", lost: complete ? 0 : 4000 / RATE });
         }
-
-        await this.finish("Transcription stopped.");
+        await this.accepted;
     }
 
     /** Let go of the tab, the microphone and the audio graph behind them. */
     async releaseInputs() {
-        const stream = this.stream;
+        this.closeMicrophone();
+        const { stream, input } = this;
         this.stream = null;
+        this.input = null;
         stream?.getTracks().forEach((track) => track.stop());
-
-        // Release the microphone explicitly: a live track keeps the browser's
-        // recording indicator on and the device busy.
-        const microphone = this.microphoneStream;
-        this.microphoneStream = null;
-        this.microphoneActive = false;
-        microphone?.getTracks?.().forEach((track) => track.stop());
-
-        const audioOutput = this.audioOutput;
-        this.audioOutput = null;
         try {
-            await audioOutput?.close();
+            await input?.close();
         } catch {
             // Releasing audio output should not prevent the session from ending.
         }
     }
 
     async finish(status) {
-        if (this.pauseTimer) {
-            this.cancelSchedule(this.pauseTimer);
-            this.pauseTimer = null;
+        if (this.state === "idle") {
+            return;
         }
-        if (this.finalizationTimer) {
-            this.cancelSchedule(this.finalizationTimer);
-            this.finalizationTimer = null;
-        }
-
-        const recorder = this.recorder;
-        this.recorder = null;
-        if (recorder) {
-            try {
-                recorder.stop();
-            } catch {
-                // Nothing to do if it has already stopped.
-            }
-        }
-
-        const socket = this.socket;
-        this.socket = null;
-        if (socket) {
-            socket.onopen = null;
-            socket.onmessage = null;
-            socket.onerror = null;
-            socket.onclose = null;
-            try {
-                socket.close();
-            } catch {
-                // A failed WebSocket is already closed.
-            }
-        }
-
-        await this.releaseInputs();
-
-        this.state = "idle";
-        this.status = status;
-        this.sourceTabId = null;
+        this.cancelSchedule(this.timer);
+        this.timer = null;
+        this.program = null;
+        this.queue = [];
+        this.sending = false;
         this.endedAt = this.endedAt || new Date().toISOString();
-        this.publishState();
+        this.setState("idle", status);
+        this.accept();
+        await this.releaseInputs();
         await this.onEnded(this.exportSnapshot());
+    }
+
+    setState(state, status) {
+        this.state = state;
+        this.status = status;
+        this.publishState();
+        this.onState(state);
     }
 
     publishState() {

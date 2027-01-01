@@ -7,14 +7,6 @@
  */
 
 const RUSSIAN = {
-    " It will be recorded together with the tab.":
-        " Он будет записан вместе со звуком вкладки.",
-    " The first words appear a few seconds after someone starts speaking.":
-        " Первые слова появляются через несколько секунд после начала речи.",
-    " This recording is already running without it. It will be used from the next one.":
-        " Текущая запись уже идёт без него – он подключится со следующего запуска захвата.",
-    " Usually this means the tab is silent or the sound is playing somewhere else.":
-        " Обычно это значит, что вкладка молчит или звук идёт мимо неё.",
     "## Text":
         "## Текст",
     "## Unconfirmed text":
@@ -33,8 +25,6 @@ const RUSSIAN = {
         "- Начато: {0}",
     "- Status: {0}":
         "- Статус: {0}",
-    "> The server may still change this part.":
-        "> Этот фрагмент может измениться после обработки сервером.",
     "> Transcribed automatically. Check the text and the speakers before you share it.":
         "> Автоматическая транскрипция. Перед распространением проверьте текст и атрибуцию спикеров.",
     "A finished transcript is available. Save the .md.":
@@ -45,8 +35,6 @@ const RUSSIAN = {
         "Доступ отклонён. Без него ваши реплики в стенограмму не попадут – нажмите кнопку ещё раз, если передумали.",
     "Access granted. You can close this tab.":
         "Доступ разрешён. Вкладку можно закрыть.",
-    "Access has to be granted once. Opening the request page.{0}":
-        "Нужно один раз разрешить доступ – открываю страницу запроса.{0}",
     "Access was already granted. You can close this tab.":
         "Доступ уже был разрешён ранее. Вкладку можно закрыть.",
     "Address saved for the next meeting.":
@@ -61,18 +49,10 @@ const RUSSIAN = {
         "Доступна незавершённая стенограмма. Сохраните .md.",
     "Background task “{0}” failed: {1}":
         "Фоновая операция «{0}» не удалась: {1}",
-    "Capturing conference tab audio…":
-        "Подключаю звук вкладки…",
     "Clear selection":
         "Снять выделение",
     "Disconnect file":
         "Отключить файл",
-    "Completed by the server":
-        "Финализировано сервером",
-    "Connected, but no audio has come from the tab yet. Make sure the tab is actually playing sound.":
-        "Соединение есть, но аудио из вкладки ещё не пошло. Убедитесь, что во вкладке действительно играет звук.",
-    "Connected. Waiting for the transcription server…":
-        "Соединение есть. Жду сервер распознавания…",
     "Connecting…":
         "Подключение к сессии…",
     "Copy":
@@ -93,8 +73,6 @@ const RUSSIAN = {
         "Не удалось временно сохранить стенограмму: {0}",
     "Could not open the file: {0}":
         "Не удалось подключить файл: {0}",
-    "Could not start tab audio recording.":
-        "Не удалось начать запись звука вкладки.",
     "Could not start transcription.":
         "Не удалось запустить транскрипцию.",
     "Could not write to the file: {0}":
@@ -103,20 +81,12 @@ const RUSSIAN = {
         "Удалить навсегда",
     "Dialogue":
         "Диалог – сплошной текст",
-    "Enter a local address such as ws://127.0.0.1:8001/asr.":
-        "Укажите локальный адрес вида ws://127.0.0.1:8001/asr.",
     "Error: {0}":
         "Ошибка: {0}",
     "Export":
         "Экспорт стенограммы",
-    "Finished processing audio.":
-        "Звук обработан.",
-    "Finished, but the last second of audio may be missing.":
-        "Готово, но последняя секунда звука могла не попасть в текст.",
     "Format":
         "Формат",
-    "Interim export: the server has not confirmed the end yet":
-        "Промежуточный экспорт – сервер ещё не подтвердил финализацию",
     "Larger text":
         "Увеличить текст",
     "Line copied.":
@@ -133,8 +103,6 @@ const RUSSIAN = {
         "Живая запись в файл отключена.",
     "Live transcript":
         "Живая транскрипция",
-    "Local server":
-        "Локальный сервер",
     "Make the transcript text larger":
         "Увеличить размер текста стенограммы",
     "Make the transcript text smaller":
@@ -143,22 +111,14 @@ const RUSSIAN = {
         "Стенограмма видеоконференции",
     "Microphone":
         "Микрофон",
-    "Microphone access is granted.{0}":
-        "Доступ к микрофону есть.{0}",
     "No completed lines yet.":
         "Финализированных реплик пока нет.",
-    "No connection to the local server. Check that the container is running and answers on 127.0.0.1:8001.":
-        "Нет соединения с локальным сервером. Проверьте, что контейнер запущен и отвечает на 127.0.0.1:8001.",
     "No file is chosen for live saving.":
         "Файл для живой записи не выбран.",
-    "Only a":
-        "Разрешён только адрес",
     "Open here":
         "Открыть её здесь",
     "Open the conference in a browser tab before starting transcription.":
         "Сначала откройте встречу во вкладке браузера.",
-    "Paused. The file is saved up to this point. Resume whenever you are ready.":
-        "Пауза. Файл сохранён до этого места; продолжите, когда понадобится.",
     "Paused. The microphone is off. Click Resume to continue.":
         "Пауза. Микрофон отключён, запись возобновится по кнопке «Продолжить».",
     "Permission to write was not granted.":
@@ -195,10 +155,6 @@ const RUSSIAN = {
         "Уменьшить текст",
     "Speaker {0}":
         "Спикер {0}",
-    "Stopped while waiting for final transcription.":
-        "Остановлено: окончательный текст не дождались.",
-    "Stopping transcription and processing final audio…":
-        "Останавливаю и обрабатываю последний звук…",
     "Text":
         "Текст",
     "Text size: 18 px":
@@ -215,12 +171,6 @@ const RUSSIAN = {
         "Файл обновляется, даже когда панель закрыта.",
     "The file updates only while this panel is open.":
         "Файл обновляется только пока панель открыта.",
-    "The local transcription server connection failed.":
-        "Не удалось соединиться с локальным сервером распознавания.",
-    "The local transcription server disconnected.":
-        "Локальный сервер распознавания отключился.",
-    "The local transcription server sent an invalid response.":
-        "Локальный сервер распознавания прислал неверный ответ.",
     "The recording was interrupted, or you moved on to another tab. Open the transcript to read it and save it as":
         "Запись прервалась, или вы перешли к другой вкладке. Откройте стенограмму, чтобы прочитать и сохранить в",
     "The microphone is not recorded. Only the other participants will be in the transcript.":
@@ -229,10 +179,6 @@ const RUSSIAN = {
         "Микрофон включается только на время захвата и отпускается, когда вы завершаете запись. Отключить его можно в боковой панели в любой момент.",
     "The microphone is recorded together with the tab.":
         "Микрофон записывается вместе со звуком вкладки.",
-    "The transcription server must be a local ws:// endpoint.":
-        "Сервер распознавания должен быть локальным адресом ws://.",
-    "The transcription server path must be /asr.":
-        "Путь сервера распознавания должен быть /asr.",
     "An earlier transcript is available":
         "Есть стенограмма прошлой встречи",
     "There is no permission to write to the chosen file.":
@@ -243,16 +189,8 @@ const RUSSIAN = {
         "Нет текста для экспорта.",
     "This browser cannot write to a chosen file.":
         "Этот браузер не поддерживает запись в выбранный файл.",
-    "This extension supports the WebM server mode only.":
-        "Расширение работает только с режимом сервера WebM.",
     "This meeting’s file is closed. Choose a file again for the next one.":
         "Файл этой встречи отвязан. Для новой записи выберите файл заново.",
-    "This recording continues with the microphone. The change applies to the next one.":
-        "Текущая запись продолжается с микрофоном – настройка применится со следующего запуска захвата.",
-    "Transcribing tab audio locally.":
-        "Распознаю звук вкладки на этом компьютере.",
-    "Transcribing: {0} chunks sent, {1} updates received.":
-        "Идёт распознавание: отправлено {0} фрагментов, получено {1} обновлений.",
     "Transcript copied.":
         "Стенограмма скопирована в буфер обмена.",
     "Transcript restored. Save the .md to keep it.":
@@ -283,8 +221,6 @@ const RUSSIAN = {
         "Панель можно закрывать: транскрипция продолжится. Двойной клик по реплике копирует её, Ctrl+клик – добавляет к выделению.",
     "_No completed lines yet._":
         "_Финализированных реплик пока нет._",
-    "address on localhost is allowed. A change applies to the next meeting.":
-        "на localhost. Изменение применяется к следующей встрече.",
     "autosave":
         "автосохранение",
     "date unknown":
@@ -305,8 +241,6 @@ const RUSSIAN = {
         "встреча без названия",
     "{0} It begins: “{1}…”":
         "{0} Начало: «{1}…»",
-    "{0} chunks sent ({1} KB), but the server hears no speech.":
-        "Отправлено {0} фрагментов ({1} КБ), но сервер речи не слышит.",
     "{0} is saved in the browser’s downloads folder.":
         "Файл {0} сохранён в папку загрузок браузера.",
     "{0}, {1}. Lines: {2}.":
@@ -321,6 +255,62 @@ const RUSSIAN = {
         "▶ Продолжить",
     "🧹 Clear screen":
         "🧹 Очистить экран",
+    "Connecting to Pikov LiveSTT…":
+        "Подключаюсь к Pikov LiveSTT…",
+    "Recording the tab. Pikov LiveSTT writes the text.":
+        "Идёт запись вкладки. Текст пишет Pikov LiveSTT.",
+    "Handing the last of the sound over…":
+        "Передаю последний звук…",
+    "The recording is complete. Pikov LiveSTT is making the final text…":
+        "Запись завершена. Pikov LiveSTT готовит чистовой текст…",
+    "The final text is ready. The recording is in the library of Pikov LiveSTT.":
+        "Чистовой текст готов. Запись – в библиотеке Pikov LiveSTT.",
+    "Pikov LiveSTT does not answer. Start the program on this computer and click the extension icon again.":
+        "Pikov LiveSTT не отвечает. Запустите программу на этом компьютере и снова щёлкните по значку расширения.",
+    "Pikov LiveSTT does not answer. The sound waits here for up to 30 seconds.":
+        "Pikov LiveSTT не отвечает. Звук ждёт здесь до 30 секунд.",
+    "Pikov LiveSTT is already recording. Finish that recording first.":
+        "Pikov LiveSTT уже ведёт запись. Сначала завершите её.",
+    "Pikov LiveSTT was started again. What was recorded before is in its library.":
+        "Pikov LiveSTT запущен заново. Записанное раньше – в его библиотеке.",
+    "The program was closed. It makes the final text after its next start.":
+        "Программа закрыта. Чистовой текст она сделает после следующего запуска.",
+    "The program could not make the final text.":
+        "Программа не смогла сделать чистовой текст.",
+    "The meeting was deleted in the program.":
+        "Встречу удалили в программе.",
+    "This extension is older than the program. Press the round arrow on its card on chrome://extensions.":
+        "Расширение старее программы. Нажмите круглую стрелку на его карточке на странице chrome://extensions.",
+    "This program is older than the extension. Update Pikov LiveSTT.":
+        "Программа старее расширения. Обновите Pikov LiveSTT.",
+    "Enter a local address such as http://127.0.0.1:47610.":
+        "Укажите локальный адрес вида http://127.0.0.1:47610.",
+    "There is no live text: {0}":
+        "Живого текста нет: {0}",
+    "The live text is off in the settings of Pikov LiveSTT. The final text appears after Finish.":
+        "Живой текст выключен в настройках Pikov LiveSTT. Чистовой появится после «Завершить».",
+    "The sound of the computer is off in Pikov LiveSTT. Only the microphone is recorded.":
+        "В Pikov LiveSTT выключен звук компьютера. Записывается только микрофон.",
+    "No sound has come from the tab yet. Make sure it is playing.":
+        "Из вкладки пока не пришло звука. Проверьте, что в ней что-то играет.",
+    "The first words appear a few seconds after someone starts speaking.":
+        "Первые слова появятся через несколько секунд после начала речи.",
+    "Access has to be granted once. Opening the request page.":
+        "Нужно один раз разрешить доступ – открываю страницу запроса.",
+    "Address of Pikov LiveSTT":
+        "Адрес Pikov LiveSTT",
+    "The program has to be running on this computer. It keeps the sound and the text of every recording in its library. A change of the address applies to the next meeting.":
+        "Программа должна быть запущена на этом компьютере. Звук и текст каждой записи она хранит в своей библиотеке. Новый адрес действует со следующей встречи.",
+    "Me":
+        "Я",
+    "Unknown speaker":
+        "Спикер не определён",
+    "Final text":
+        "Чистовой текст",
+    "Draft: Pikov LiveSTT has not made the final text yet":
+        "Черновик: Pikov LiveSTT ещё не сделал чистовой текст",
+    "> The program may still change this part.":
+        "> Этот фрагмент программа ещё может изменить.",
 };
 
 let language = "en";
