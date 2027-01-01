@@ -82,7 +82,8 @@
         placeArm();
         discAngle = (discAngle + elapsed*.2) % 360;
         transform(record,'rotate('+discAngle.toFixed(2)+')');
-      } else if (mode === 'recording') {
+      }
+      if (mode === 'recording') {
         phase += elapsed*.008;
         const tap = Math.max(...inputs) * (Math.cos(phase)-1) * 2;
         transform(paw,'rotate('+tap.toFixed(2)+' 1005 150)');
@@ -101,7 +102,7 @@
       if (visible()) schedule();
     }
     function setPlay(value) {
-      const play = mode === 'ready' && value != null && value !== '' && Number.isFinite(+value) ? clamp(value) : null;
+      const play = value != null && value !== '' && Number.isFinite(+value) ? clamp(value) : null;
       attr(svg,'data-play',play ?? '');
       if (position === play) return;
       const seeking = position != null && play !== null;
