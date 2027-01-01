@@ -7,16 +7,35 @@
     <title>Pikov LiveSTT</title>
     <link rel="stylesheet" href="sidepanel.css">
   </head>
-  <body>
+  <body data-state="idle">
     <main>
       <header>
         <div class="title-row">
-          <h1>Pikov LiveSTT</h1>
-          <span id="sessionClock" class="session-clock"></span>
-          <button id="languageButton" type="button" class="secondary" disabled>Русский</button>
+          <svg viewBox="0 0 220 140" class="cassette" aria-hidden="true" focusable="false">
+          <g stroke-linejoin="round" stroke-linecap="round"><rect x="0" y="0" width="220" height="140" rx="14" fill="#30201e"/><rect x="4" y="4" width="212" height="132" rx="12" fill="#225754" stroke="#322921" stroke-width="3.9"/><path d="M5 115L10 122Q12 125 17 125H203Q208 125 215 115V125Q215 135 205 135H15Q5 135 5 125Z" fill="#133938"/><path d="M7 25V16Q7 7 17 7H202Q212 7 212 17" fill="none" stroke="#6fa893" stroke-width="2.1"/><rect x="16" y="12" width="188" height="89" rx="8" fill="#ffedc4" stroke="#322921" stroke-width="3.2"/><path d="M17.7 47H202.3V78H17.7Z" fill="#cb4928"/><path d="M17.7 56H202.3V64H17.7Z" fill="#fa9136"/><path d="M17.7 65H202.3V72H17.7Z" fill="#ffcc57"/><path d="M17.7 73H202.3V82H17.7Z" fill="#376f68"/><path fill="none" stroke="#996445" stroke-width="1.4" d="M24 33H196M24 25H196"/><path d="M23 41.5H197" fill="none" stroke="#996445" stroke-width="1.5"/><rect x="35" y="44" width="150" height="55" rx="26.5" fill="#2d2521" stroke="#fff1cc" stroke-width="2"/><rect x="38" y="47" width="144" height="49" rx="24" fill="#54433a"/><rect x="87" y="58" width="46" height="26" rx="4" fill="#211d1a"/><rect x="89.5" y="60.5" width="41" height="20.5" rx="2" fill="#d7b681"/><path d="M90 62H98L96 71L98 80H90ZM130 62H126L128 71L126 80H130Z" fill="#493127"/><path d="M101 62v5" fill="none" stroke="#322921" stroke-width="1.1"/><path d="M104 62v3" fill="none" stroke="#322921" stroke-width="1.1"/><path d="M107 62v3" fill="none" stroke="#322921" stroke-width="1.1"/><path d="M110 62v5" fill="none" stroke="#322921" stroke-width="1.1"/><path d="M113 62v3" fill="none" stroke="#322921" stroke-width="1.1"/><path d="M116 62v3" fill="none" stroke="#322921" stroke-width="1.1"/><path d="M119 62v5" fill="none" stroke="#322921" stroke-width="1.1"/><path d="M101 77H119" fill="none" stroke="#997148" stroke-width="1.4"/><circle cx="63" cy="71.5" r="23.5" fill="#746052"/><circle class="st-reel-left" cx="63" cy="71.5" r="17.5" fill="none" stroke="#291f1d" stroke-width="11"/>
+          <g class="st-hub-left"><circle cx="63" cy="71.5" r="12.6" fill="#e3ac65" stroke="#322921" stroke-width="1.7"/><circle cx="63" cy="71.5" r="10" fill="#fff1cc"/><circle cx="63" cy="71.5" r="7.2" fill="#322921"/><path d="M61.4 63H64.6L64.2 66.5H61.8Z" fill="#fff1cc" transform="rotate(0 63 71.5)"/><path d="M61.4 63H64.6L64.2 66.5H61.8Z" fill="#fff1cc" transform="rotate(60 63 71.5)"/><path d="M61.4 63H64.6L64.2 66.5H61.8Z" fill="#fff1cc" transform="rotate(120 63 71.5)"/><path d="M61.4 63H64.6L64.2 66.5H61.8Z" fill="#fff1cc" transform="rotate(180 63 71.5)"/><path d="M61.4 63H64.6L64.2 66.5H61.8Z" fill="#fff1cc" transform="rotate(240 63 71.5)"/><path d="M61.4 63H64.6L64.2 66.5H61.8Z" fill="#fff1cc" transform="rotate(300 63 71.5)"/><circle cx="63" cy="61" r="2.5" fill="#c54b29"/></g><circle cx="157" cy="71.5" r="23.5" fill="#746052"/><circle class="st-reel-right" cx="157" cy="71.5" r="14.5" fill="none" stroke="#291f1d" stroke-width="5"/>
+          <g class="st-hub-right"><circle cx="157" cy="71.5" r="12.6" fill="#e3ac65" stroke="#322921" stroke-width="1.7"/><circle cx="157" cy="71.5" r="10" fill="#fff1cc"/><circle cx="157" cy="71.5" r="7.2" fill="#322921"/><path d="M155.4 63H158.6L158.2 66.5H155.8Z" fill="#fff1cc" transform="rotate(0 157 71.5)"/><path d="M155.4 63H158.6L158.2 66.5H155.8Z" fill="#fff1cc" transform="rotate(60 157 71.5)"/><path d="M155.4 63H158.6L158.2 66.5H155.8Z" fill="#fff1cc" transform="rotate(120 157 71.5)"/><path d="M155.4 63H158.6L158.2 66.5H155.8Z" fill="#fff1cc" transform="rotate(180 157 71.5)"/><path d="M155.4 63H158.6L158.2 66.5H155.8Z" fill="#fff1cc" transform="rotate(240 157 71.5)"/><path d="M155.4 63H158.6L158.2 66.5H155.8Z" fill="#fff1cc" transform="rotate(300 157 71.5)"/><circle cx="157" cy="61" r="2.5" fill="#c54b29"/></g><circle cx="10" cy="15" r="3.7" fill="#e5bf83" stroke="#322921" stroke-width="1.6"/><path d="M8.5 16.5l3-3" fill="none" stroke="#322921" stroke-width="1.5"/><circle cx="10" cy="123" r="3.7" fill="#e5bf83" stroke="#322921" stroke-width="1.6"/><path d="M8.5 124.5l3-3" fill="none" stroke="#322921" stroke-width="1.5"/><circle cx="210" cy="15" r="3.7" fill="#e5bf83" stroke="#322921" stroke-width="1.6"/><path d="M208.5 16.5l3-3" fill="none" stroke="#322921" stroke-width="1.5"/><circle cx="210" cy="123" r="3.7" fill="#e5bf83" stroke="#322921" stroke-width="1.6"/><path d="M208.5 124.5l3-3" fill="none" stroke="#322921" stroke-width="1.5"/><path d="M23 108h20" fill="none" stroke="#123230" stroke-width="1.45"/><path d="M23 111h20" fill="none" stroke="#123230" stroke-width="1.45"/><path d="M23 114h20" fill="none" stroke="#123230" stroke-width="1.45"/><path d="M23 117h20" fill="none" stroke="#123230" stroke-width="1.45"/><path d="M23 120h20" fill="none" stroke="#123230" stroke-width="1.45"/><path d="M177 108h20" fill="none" stroke="#123230" stroke-width="1.45"/><path d="M177 111h20" fill="none" stroke="#123230" stroke-width="1.45"/><path d="M177 114h20" fill="none" stroke="#123230" stroke-width="1.45"/><path d="M177 117h20" fill="none" stroke="#123230" stroke-width="1.45"/><path d="M177 120h20" fill="none" stroke="#123230" stroke-width="1.45"/><path d="M45 136L55 109Q56 106 60 106H160Q164 106 165 109L175 136Z" fill="#1b403e" stroke="#322921" stroke-width="3"/><path d="M50 132L58 110H162L170 132" fill="none" stroke="#528278" stroke-width="1.8"/><circle cx="66" cy="125" r="5.5" fill="#322921" stroke="#70907b" stroke-width="1.4"/><circle cx="66" cy="125" r="2.6" fill="#0e2423"/><circle cx="154" cy="125" r="5.5" fill="#322921" stroke="#70907b" stroke-width="1.4"/><circle cx="154" cy="125" r="2.6" fill="#0e2423"/><rect x="80" y="118" width="12" height="8" rx="2" fill="#322921" stroke="#70907b" stroke-width="1.4"/><rect x="128" y="118" width="12" height="8" rx="2" fill="#322921" stroke="#70907b" stroke-width="1.4"/><circle cx="110" cy="115" r="3.7" fill="#d2a463" stroke="#322921" stroke-width="1.7"/><path d="M108.5 116.5l3-3" fill="none" stroke="#322921" stroke-width="1.5"/></g></svg>
+          <div class="plate">
+            <h1>Pikov LiveSTT</h1>
+            <span id="sessionClock" class="session-clock"></span>
+          </div>
         </div>
         <p id="status" role="status">Connecting…</p>
       </header>
+
+      <section class="controls transport" aria-label="Transcription">
+        <button id="recordButton" type="button" disabled>Record</button>
+        <button id="pauseButton" type="button" hidden>Pause</button>
+        <button id="resumeButton" type="button" hidden>Resume</button>
+        <button id="stopButton" type="button" class="secondary" disabled>Finish</button>
+      </section>
+      <section class="controls microphone" aria-label="Microphone">
+        <label class="toggle">
+          <input id="microphoneToggle" type="checkbox">
+          <span>Record my microphone</span>
+        </label>
+        <p id="microphoneStatus" class="hint"></p>
+      </section>
 
       <section id="recovery" class="recovery" hidden aria-label="Transcript of an earlier meeting">
         <p class="recovery-title">An earlier transcript is available</p>
@@ -27,79 +46,65 @@
         </div>
         <p class="hint">The recording was interrupted, or you moved on to another tab. Open the transcript to read it and save it as <code>.md</code>.</p>
       </section>
-
-      <section class="controls" aria-label="Transcription">
-        <button id="recordButton" type="button" disabled>⏺ Record</button>
-        <button id="pauseButton" type="button" hidden>⏸ Pause</button>
-        <button id="resumeButton" type="button" hidden>▶ Resume</button>
-        <button id="stopButton" type="button" class="secondary" disabled>⏹ Finish</button>
-        <button id="clearScreenButton" type="button" class="secondary" disabled>🧹 Clear screen</button>
-      </section>
-
-      <section class="controls" aria-label="Microphone">
-        <label class="toggle">
-          <input id="microphoneToggle" type="checkbox">
-          <span>Record my microphone</span>
-        </label>
-        <p id="microphoneStatus" class="hint"></p>
-      </section>
-
-      <section class="controls" aria-label="Export">
-        <label class="field">
-          <span>Format</span>
-          <select id="formatSelect">
-            <option value="dialogue">Dialogue</option>
-            <option value="timestamps">Timestamps</option>
-            <option value="plain">Plain text</option>
-          </select>
-        </label>
-        <button id="copyMarkdownButton" type="button" class="secondary" disabled>Copy all</button>
-        <button id="saveMarkdownButton" type="button" class="secondary" disabled>Save .md</button>
-      </section>
-
-      <section class="controls" aria-label="Live saving to a file">
-        <button id="linkFileButton" type="button" class="secondary">Write to file…</button>
-        <button id="unlinkFileButton" type="button" class="secondary" hidden>Disconnect file</button>
-        <p id="fileStatus" class="hint"></p>
-      </section>
-
       <section id="selectionBar" class="controls selection-bar" hidden aria-label="Selected lines">
         <span id="selectionCount"></span>
         <button id="copySelectedButton" type="button">Copy selected</button>
         <button id="clearSelectionButton" type="button" class="secondary">Clear selection</button>
       </section>
-
-      <section class="font-controls" aria-label="Transcript text size">
-        <span id="transcriptFontSizeLabel">Text size: 18 px</span>
-        <div class="font-buttons">
-          <button id="decreaseFontButton" type="button" aria-label="Make the transcript text smaller" title="Smaller text">A−</button>
-          <button id="increaseFontButton" type="button" aria-label="Make the transcript text larger" title="Larger text">A+</button>
-        </div>
-      </section>
-
-      <details class="settings">
-        <summary>Settings and help</summary>
-        <label class="field">
-          <span>Address of Pikov LiveSTT</span>
-          <input id="programAddress" type="url" spellcheck="false" value="http://127.0.0.1:47610">
-        </label>
-        <label id="keyField" class="field" hidden>
-          <span>Key</span>
-          <input id="programKey" type="password" autocomplete="off" spellcheck="false">
-        </label>
-        <button id="saveConnectionButton" type="button" disabled>Save and check</button>
-        <p id="connectionStatus" class="hint" role="status"></p>
-        <p id="keyHint" class="hint" hidden>The address and the key are in the settings of Pikov LiveSTT on the other computer. The sound travels there without encryption, so use this in a network you trust.</p>
-        <p class="hint">The program has to be running. It keeps the sound and the text of every recording in its library. A change of the address applies to the next meeting.</p>
-        <p class="hint">You can close this panel and transcription goes on. Double-click a line to copy it, Ctrl+click to select it.</p>
-        <p class="hint">An export contains every line of the session, not only the visible ones. Clipboard history or sync in your system may keep what you copy.</p>
-      </details>
-
       <p id="emptyHint" class="hint"></p>
-
+      <footer>
+        <section class="controls exports" aria-label="Export">
+          <button id="copyMarkdownButton" type="button" class="secondary" disabled>Copy all</button>
+          <button id="saveMarkdownButton" type="button" class="secondary" disabled>Save .md</button>
+          <button id="clearScreenButton" type="button" class="secondary" disabled>Clear screen</button>
+        </section>
+        <p id="fileStatus" class="hint"></p>
+        <div class="foot-row">
+          <button type="button" class="secondary" id="themeButton" aria-label="Theme" title="Theme"></button>
+          <button id="languageButton" type="button" class="secondary" disabled>Русский</button>
+          <details class="settings">
+            <summary>Settings and help</summary>
+            <div class="drawer">
+              <label class="field">
+                <span>Format</span>
+                <select id="formatSelect">
+                  <option value="dialogue">Dialogue</option>
+                  <option value="timestamps">Timestamps</option>
+                  <option value="plain">Plain text</option>
+                </select>
+              </label>
+              <section class="controls" aria-label="Live saving to a file">
+                <button id="linkFileButton" type="button" class="secondary">Write to file…</button>
+                <button id="unlinkFileButton" type="button" class="secondary" hidden>Disconnect file</button>
+              </section>
+              <section class="font-controls" aria-label="Transcript text size">
+                <span id="transcriptFontSizeLabel">Text size: 18 px</span>
+                <div class="font-buttons">
+                  <button id="decreaseFontButton" type="button" aria-label="Make the transcript text smaller" title="Smaller text">A−</button>
+                  <button id="increaseFontButton" type="button" aria-label="Make the transcript text larger" title="Larger text">A+</button>
+                </div>
+              </section>
+              <label class="field">
+                <span>Address of Pikov LiveSTT</span>
+                <input id="programAddress" type="url" spellcheck="false" value="http://127.0.0.1:47610">
+              </label>
+              <label id="keyField" class="field" hidden>
+                <span>Key</span>
+                <input id="programKey" type="password" autocomplete="off" spellcheck="false">
+              </label>
+              <button id="saveConnectionButton" type="button" disabled>Save and check</button>
+              <p id="connectionStatus" class="hint" role="status"></p>
+              <p id="keyHint" class="hint" hidden>The address and the key are in the settings of Pikov LiveSTT on the other computer. The sound travels there without encryption, so use this in a network you trust.</p>
+              <p class="hint">The program has to be running. It keeps the sound and the text of every recording in its library. A change of the address applies to the next meeting.</p>
+              <p class="hint">You can close this panel and transcription goes on. Double-click a line to copy it, Ctrl+click to select it.</p>
+              <p class="hint">An export contains every line of the session, not only the visible ones. Clipboard history or sync in your system may keep what you copy.</p>
+            </div>
+          </details>
+        </div>
+      </footer>
       <div class="transcript-wrap">
         <section id="transcript" aria-live="off" aria-label="Live transcript" tabindex="0"></section>
-        <button id="followButton" type="button" class="follow" hidden>↓ New lines</button>
+        <button id="followButton" type="button" class="follow" hidden>New lines</button>
       </div>
     </main>
     <script type="module" src="sidepanel.js"></script>

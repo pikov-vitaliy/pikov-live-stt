@@ -10,6 +10,7 @@ import { speakerName } from "./transcript-archive.js";
  */
 
 const DEFAULT_MAX_LINES = 300;
+const SVG = "http://www.w3.org/2000/svg";
 /** Rebuild in chunks rather than per line, so trimming stays rare. */
 const TRIM_SLACK = 100;
 /** How close to the bottom still counts as "following the conversation". */
@@ -66,6 +67,7 @@ export class TranscriptView {
         const element = this.documentObject.createElement("article");
         element.className = "line";
 
+        const face = this.createFace(line.speaker);
         const meta = this.documentObject.createElement("header");
         meta.className = "line-meta";
 
@@ -96,6 +98,7 @@ export class TranscriptView {
 
         element.append(meta);
         element.append(text);
+        element.append(face.element);
         element.addEventListener("dblclick", () => this.onCopyLine(key));
         element.addEventListener("click", (event) => {
             // Plain clicks must stay free for selecting text with the mouse.
@@ -105,7 +108,25 @@ export class TranscriptView {
             }
         });
 
-        return { element, textElement: text, speakerElement: speaker, line: { ...line } };
+        return { element, textElement: text, speakerElement: speaker, face, line: { ...line } };
+    }
+
+    /** The same portraits as in the program: one for the user and twelve for the others. */
+    createFace(speaker) {
+        const element = this.documentObject.createElementNS(SVG, "svg");
+        element.setAttribute("class", "face");
+        element.setAttribute("aria-hidden", "true");
+        const portrait = this.documentObject.createElementNS(SVG, "use");
+        element.append(portrait);
+        const face = { element, portrait };
+        this.showFace(face, speaker);
+        return face;
+    }
+
+    showFace({ element, portrait }, speaker) {
+        const number = Number(speaker);
+        portrait.setAttribute("href", speaker === "me" || number ? `studio/portraits.svg#st-voice-${number ? (number - 1) % 12 : "me"}` : "");
+        element.setAttribute("data-voice", speaker === "me" ? "me" : number ? String((number - 1) % 6 + 1) : "");
     }
 
     applySelection(key, entry) {
@@ -249,6 +270,9 @@ export class TranscriptView {
             const label = this.labelOf(line);
             if (entry.speakerElement.textContent !== label) {
                 entry.speakerElement.textContent = label;
+            }
+            if (entry.line.speaker !== line.speaker) {
+                this.showFace(entry.face, line.speaker);
             }
             entry.line.end = line.end;
             entry.line.speaker = line.speaker;

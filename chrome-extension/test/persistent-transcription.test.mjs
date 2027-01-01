@@ -142,6 +142,7 @@ async function createSidePanelHarness(saved = {}, { lastTranscript = null, store
       addEventListener(type, handler) { listeners.set(type, handler); },
       async trigger(type) { return listeners.get(type)?.({ target: this }); },
       append(child) { this.children.push(child); },
+      setAttribute() {},
       replaceChildren() { this.children = []; },
       click() { downloads.push({ href: this.href, download: this.download }); },
       remove() {},
@@ -186,6 +187,7 @@ async function createSidePanelHarness(saved = {}, { lastTranscript = null, store
     "microphoneToggle",
     "microphoneStatus",
     "languageButton",
+    "themeButton",
   ]) {
     elements.set(id, makeElement());
   }
@@ -220,14 +222,16 @@ async function createSidePanelHarness(saved = {}, { lastTranscript = null, store
     },
   };
   const document = {
-    body: { append() {} },
+    body: { dataset: {}, append() {} },
     documentElement: {
+      dataset: {},
       style: {
         setProperty(name, value) { rootStyleValues.set(name, value); },
       },
     },
     getElementById: (id) => elements.get(id),
     createElement: makeElement,
+    createElementNS: makeElement,
     createTextNode: (text) => ({ textContent: text }),
     createTreeWalker: () => ({ nextNode: () => null }),
     querySelectorAll: () => [],
@@ -444,7 +448,7 @@ test("a screen cleared in one meeting hides nothing of the next", async () => {
 });
 
 test("a permission that comes late switches on only the microphone it was asked for", async () => {
-  const source = readFileSync(new URL("../requestPermissions.js", import.meta.url), "utf8").replace(/^import .*$/m, "");
+  const source = readFileSync(new URL("../requestPermissions.js", import.meta.url), "utf8").replace(/^import .*$/gm, "");
   for (const [wanted, search, sent] of [[true, "?for=s1", [["microphone", "s1"]]], [false, "?for=s1", []], [true, "?for=", []]]) {
     const messages = [], element = { addEventListener() {} };
     const chrome = {
@@ -452,8 +456,8 @@ test("a permission that comes late switches on only the microphone it was asked 
       runtime: { sendMessage: async ({ type, sessionId }) => { messages.push([type, sessionId]); } },
     };
     const navigator = { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } };
-    new Function("chrome", "navigator", "document", "location", "setTimeout", "setLanguage", "translatePage", "t", source)(
-      chrome, navigator, { getElementById: () => element }, { search }, () => {}, () => {}, () => {}, (text) => text,
+    new Function("chrome", "navigator", "document", "location", "setTimeout", "setLanguage", "translatePage", "themeAt", "t", source)(
+      chrome, navigator, { getElementById: () => element, documentElement: { dataset: {} } }, { search }, () => {}, () => {}, () => {}, () => "dark", (text) => text,
     );
     await settleRender();
     assert.deepEqual(messages, sent);
@@ -1072,12 +1076,30 @@ test("Record waits for the saved address and the state", async () => {
     harness.restore();
   }
 
-  const broken = await createSidePanelHarness({}, { loading: new Promise((_, reject) => { setImmediate(() => reject(new Error("storage is broken"))); }) });
+  let fail;
+  const broken = await createSidePanelHarness({}, { loading: new Promise((_, reject) => { fail = reject; }) });
   try {
+    fail(new Error("storage is broken"));
     await settleRender();
-    assert.equal(broken.elements.get("status").textContent, "Error: storage is broken");
+    assert.deepEqual([broken.elements.get("status").textContent, broken.elements.get("status").className], ["Error: storage is broken", "bad"]);
   } finally {
     broken.restore();
+  }
+});
+
+test("the panel is dark at night, and a choice is kept", async () => {
+  const night = { value: "dark", until: Date.now() + 60_000 };
+  const harness = await createSidePanelHarness({ theme: night });
+  try {
+    await settleRender();
+    const { dataset } = globalThis.document.documentElement;
+    assert.equal(dataset.theme, "dark");
+    await harness.elements.get("themeButton").trigger("click");
+    assert.deepEqual([dataset.theme, harness.localStorage.theme.value], ["light", "light"]);
+    harness.panelMessageHandler()({ target: "ui", type: "session-state", snapshot: { state: "paused", status: "" } });
+    assert.equal(globalThis.document.body.dataset.state, "paused");
+  } finally {
+    harness.restore();
   }
 });
 
@@ -1183,6 +1205,19 @@ test("a file chosen for one meeting is let go when the next one is shown", async
     choose();
     await choosing;
     assert.equal(written.length, count);
+
+    // Or while the first text was being written.
+    let finish;
+    handle.createWritable = async () => ({ write: async (text) => written.push(text), close: () => new Promise((resolve) => { finish = resolve; }) });
+    const writing = harness.elements.get("linkFileButton").trigger("click");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    choose();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await show("four", "Fourth");
+    finish();
+    await writing;
+    assert.match(written.at(-1), /Third/);
+    assert.ok(!harness.messages.some(({ type, sessionId }) => type === "file-attached" && sessionId !== "one"));
     assert.match(harness.elements.get("fileStatus").textContent, /file is closed/);
   } finally {
     names.forEach((name, i) => { if (before[i] === undefined) delete globalThis[name]; else globalThis[name] = before[i]; });

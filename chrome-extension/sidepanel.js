@@ -10,6 +10,7 @@ import {
 } from "./transcript-archive.js";
 import { getLanguage, setLanguage, t, translatePage } from "./language.js";
 import { DEFAULT_ADDRESS, isElsewhere, Program, programAddress } from "./program.js";
+import { otherTheme, themeAt } from "./theme.js";
 import { copyMarkdownToClipboard, downloadMarkdown } from "./transcript-actions.js";
 import { TranscriptView, isPinnedToBottom } from "./transcript-view.js";
 import {
@@ -113,6 +114,7 @@ const view = new TranscriptView({
 
 function setStatus(status, error) {
     statusElement.textContent = error ? t("Error: {0}", t(error)) : t(status);
+    statusElement.className = error ? "bad" : "";
 }
 
 function normalizeTranscriptFontSize(value) {
@@ -124,6 +126,16 @@ function normalizeTranscriptFontSize(value) {
     const roundedValue = Math.round(numericValue / TRANSCRIPT_FONT_STEP) * TRANSCRIPT_FONT_STEP;
     return Math.min(MAX_TRANSCRIPT_FONT_SIZE, Math.max(MIN_TRANSCRIPT_FONT_SIZE, roundedValue));
 }
+
+function applyTheme(theme) {
+    doc.documentElement.dataset.theme = theme;
+}
+
+element("themeButton").addEventListener("click", async () => {
+    const theme = otherTheme(doc.documentElement.dataset.theme);
+    applyTheme(theme.value);
+    await chrome.storage.local.set({ theme });
+});
 
 function applyTranscriptFontSize(value) {
     transcriptFontSize = normalizeTranscriptFontSize(value);
@@ -167,6 +179,7 @@ function isPaused() {
 
 function updateControls() {
     const live = isCapturing() || isPaused();
+    doc.body.dataset.state = sessionState;
     stopButton.disabled = !live || sessionState === "stopping";
     addressInput.disabled = live;
     keyInput.disabled = live;
@@ -522,7 +535,10 @@ async function linkLiveFile() {
         // Probe once from here, then hand writing to the offscreen document so
         // the file keeps growing after this panel is closed.
         await writeTranscriptFile(handle, markdownForExport("dialogue"));
-        await chrome.runtime.sendMessage({ target: "offscreen", type: "file-attached", sessionId: transcriptMetadata.sessionId }).catch(() => {});
+        if (fileHandle !== handle) {
+            return; // The next meeting began meanwhile, and the file was let go.
+        }
+        await chrome.runtime.sendMessage({ target: "offscreen", type: "file-attached", sessionId: fileSession }).catch(() => {});
         setFileStatus(t("Writing to {0}. A .crswap file appears next to it for a moment during each save. That is normal.", handle.name));
     } catch (error) {
         if (error?.name === "AbortError") {
@@ -671,6 +687,9 @@ function setConnectionStatus(text, error = "") {
     const line = element("connectionStatus");
     line.textContent = error ? t("Error: {0}", t(error)) : text;
     line.className = error ? "hint bad" : "hint good";
+    if (line.textContent) {
+        line.scrollIntoView?.({ block: "nearest" });
+    }
 }
 
 saveConnectionButton.addEventListener("click", async () => {
@@ -861,9 +880,7 @@ transcriptElement.addEventListener("scroll", () => {
     }
 });
 
-linkFileButton.addEventListener("click", () => {
-    void linkLiveFile();
-});
+linkFileButton.addEventListener("click", linkLiveFile);
 
 unlinkFileButton.addEventListener("click", () => {
     void unlinkLiveFile();
@@ -910,7 +927,9 @@ async function initialize() {
         exportFormat: "dialogue",
         recordMicrophone: false,
         language: "en",
+        theme: null,
     });
+    applyTheme(themeAt(settings.theme));
     setLanguage(settings.language);
     translatePage(doc);
     languageButton.textContent = getLanguage() === "ru" ? "English" : "Русский";

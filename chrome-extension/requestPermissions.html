@@ -5,13 +5,15 @@
     <meta charset="utf-8">
     <title>Pikov LiveSTT: microphone access</title>
     <style>
-      :root { color-scheme: light dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-      body { margin: 0; display: grid; place-items: center; min-height: 100vh; padding: 24px; }
-      main { max-width: 34rem; display: grid; gap: 14px; }
-      h1 { margin: 0; font-size: 20px; }
-      p { margin: 0; line-height: 1.5; }
-      .hint { color: color-mix(in srgb, CanvasText 65%, Canvas 35%); font-size: 14px; }
-      button { padding: 10px 16px; font: inherit; cursor: pointer; justify-self: start; }
+      :root { --bg: #fffdf7; --panel: #faf5e9; --ink: #1d302d; --soft: #635e53; --line: #d9d3c4; --accent: #116358; --stop: #be3d25; --edge: #872918; color-scheme: light; }
+      :root[data-theme="dark"] { --bg: #192826; --panel: #172321; --ink: #f7ecd5; --soft: #c2b9a7; --line: #3a4943; --accent: #89dabe; --stop: #c03c20; --edge: #832914; color-scheme: dark; }
+      body { margin: 0; display: grid; place-items: center; min-height: 100vh; padding: 24px; box-sizing: border-box; background: var(--bg); color: var(--ink); font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+      main { max-width: 34rem; display: grid; gap: 14px; padding: 28px 32px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+      h1 { margin: 0; font: 26px/1.25 Georgia, "Times New Roman", serif; }
+      p { margin: 0; }
+      .hint { color: var(--soft); font-size: 14px; }
+      button { padding: 10px 20px; border: 0; border-radius: 9px; background: var(--stop); color: #fff; font: 600 16px "Segoe UI", system-ui, sans-serif; cursor: pointer; justify-self: start; box-shadow: 0 3px var(--edge), inset 0 1px #fff4; }
+      :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
       #state { min-height: 1.5em; font-weight: 600; }
     </style>
   </head>

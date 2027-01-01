@@ -1,5 +1,6 @@
 // Modified in 2026 by Vitaly Pikov for Pikov LiveSTT; based on WhisperLiveKit.
 import { setLanguage, t, translatePage } from "./language.js";
+import { themeAt } from "./theme.js";
 
 /**
  * Obtains the microphone grant for this extension's origin.
@@ -58,7 +59,9 @@ async function requestMicrophone() {
 requestButton.addEventListener("click", () => { void requestMicrophone(); });
 
 void (async () => {
-    setLanguage((await chrome.storage.local.get({ language: "en" })).language);
+    const { language, theme } = await chrome.storage.local.get({ language: "en", theme: null });
+    setLanguage(language);
+    document.documentElement.dataset.theme = themeAt(theme);
     translatePage(document);
     if (await alreadyGranted()) {
         say(t("Access was already granted. You can close this tab."));
