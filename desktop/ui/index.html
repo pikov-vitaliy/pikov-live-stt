@@ -221,7 +221,8 @@ async function notesStored(ids){await flush();if(ids.some(id=>draft.has(id)))thr
 $('notes').oninput=()=>{draft.set(noted,$('notes').value);$('notes-state').textContent=t('saving');clearTimeout(timer);timer=setTimeout(flush,700)};$('notes').onblur=()=>{if(timer)flush()};
 // The window is being closed. It stays open if something typed could not be stored.
 let editing=0,refused='',refusedAt=0;
-async function closing(){if($('form').open||editing){tell('show');return toast(t($('form').open?'formOpen':'editOpen'))}await flush();const left=JSON.stringify([...draft]);
+const unfinished=()=>$('form').open||editing;
+async function closing(){if(!unfinished())await flush();if(unfinished()){tell('show');return toast(t($('form').open?'formOpen':'editOpen'))}const left=JSON.stringify([...draft]);
   // The second time the user has seen why it stays, unless more was typed since.
   if(!draft.size||left===refused&&Date.now()-refusedAt<20000)tell('saved');else{refused=left;refusedAt=Date.now();tell('show');toast(t('stays'))}}
 // The buttons of the previous meeting must not outlive the choice.
@@ -348,7 +349,7 @@ async function drawMain(){const m=library.meetings.find(x=>x.id===open),now=m&&w
   if(busy&&$('stage')){$('stage').textContent=stateText(m);if(now?.progress)$('bar').value=now.progress;else $('bar').removeAttribute('value')}}
 async function draw(){drawHeader();drawFolders();drawList();try{await drawMain()}finally{room()}}
 // The state is asked often and is small. The list is read again only after a change.
-let refreshing=null,again=false;function refresh(){if(refreshing){again=true;return refreshing}return refreshing=(async()=>{try{do{again=false;try{status=await api('status');fromTray();if(status.revision!==library.revision){library=await api('library');if(query)await search(false)}await draw()}catch(e){toast(e instanceof TypeError?t('lost'):e.message)}}while(again)}finally{refreshing=null}})()}
+let refreshing=null,again=false;function refresh(){if(refreshing){again=true;return refreshing}return refreshing=(async()=>{try{do{again=false;try{status=await api('status');drawHeader();fromTray();if(status.revision!==library.revision){library=await api('library');if(query)await search(false)}await draw()}catch(e){toast(e instanceof TypeError?t('lost'):e.message)}}while(again)}finally{refreshing=null}})()}
 let asked=0;async function search(redraw=true){const mine=++asked,text=query;const found=text?await api('search',{text}):null;if(mine!==asked)return;answer=found;if(redraw)await draw()}
 let typing;$('find').oninput=()=>{clearTimeout(typing);typing=setTimeout(()=>{query=$('find').value.trim();search().catch(e=>toast(e.message))},250)};
 $('folder').onchange=()=>{folder=$('folder').value;marked.clear();headed='';draw()};
@@ -361,11 +362,11 @@ $('theme').onclick=()=>{const v=document.documentElement.dataset.theme==='dark'?
 $('lang').onclick=()=>{lang=lang==='en'?'ru':'en';keep('lang',lang);words();draw()};
 // What is made while a folder is open belongs to it.
 async function added(m,into){clearTimeout(typing);asked++;$('find').value=query='';answer=null;if(into[0]==='/')await many('folder',[m.id],{folder:into.slice(1)});if(folder!==into||into[0]!=='/')folder='all';headed='';select(m.id)}
-async function record(){$('record').disabled=true;try{if(status.recording)select((await api('stop',{})).id);else{{const into=folder;await added(await api('start',{title:$('title').value,microphone:$('mic').checked}),into)};$('title').value='';next()}}finally{$('record').disabled=false}}
+async function record(){$('record').disabled=true;try{if(status.recording)select((await api('stop',{id:status.recording.id})).id);else{{const into=folder;await added(await api('start',{title:$('title').value,microphone:$('mic').checked}),into)};$('title').value='';next()}}finally{$('record').disabled=false}}
 $('record').onclick=act(record);
 // The icon near the clock starts a recording without the page, with the title and the microphone chosen here.
 let recorded=null;const next=()=>tell('next '+JSON.stringify([$('title').value,$('mic').checked]));$('title').oninput=$('mic').onchange=next;
-function fromTray(){const id=status.recording?.id;if(id===recorded||$('record').disabled)return;recorded=id;if(!id||open===id)return;$('title').value='';next();if(!editing&&!sounding&&!$('form').open)select(id)}
+function fromTray(){const id=status.recording?.id;if(id===recorded||$('record').disabled)return;recorded=id;if(!id||open===id)return;$('title').value='';next();const into=folder;act(()=>unfinished()||sounding?into[0]==='/'&&many('folder',[id],{folder:into.slice(1)}):added({id},into))()}
 $('import').onclick=()=>$('file').click();
 $('file').onchange=act(async()=>{const f=$('file').files[0];$('file').value='';const into=folder;if(f)await added(await api('import',f,{'X-Name':encodeURIComponent(f.name)}),into)});
 theme(autoTheme());words();next();refresh();setInterval(refresh,400);

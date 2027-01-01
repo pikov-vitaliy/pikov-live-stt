@@ -67,7 +67,7 @@ cargo build --release
 
 ## Limits
 
-- The minutes are a draft. Owners and due dates are checked against the lines nearby only roughly, and a model can miss a task or misunderstand it, so compare them with the transcript.
+- The minutes are a draft. The model may name any participant as the owner of a task, other names and dates are checked against the lines nearby only roughly, and a task can be missed or misunderstood, so compare them with the transcript.
 - The folder of a meeting belongs to the program: files in it with the names of its tracks are repaired, transcribed and deleted with the meeting. Keep your own files elsewhere.
 - "Me" is whoever the microphone hears. If nothing was played by the computer, the voices in the room are told apart instead.
 - Sentences that the microphone picked up from loudspeakers are recognised by comparing the text and listed under the transcript instead of inside it. Headphones give a cleaner result.
