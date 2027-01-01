@@ -108,6 +108,11 @@ class MinutesTest(unittest.TestCase):
         for text, start, same in (("Prepare a budget", 5.0, True), ("Prepare the contract", 5.0, False), ("Prepare the budget", 9.0, False)):
             self.assertEqual(minutes.repeated({"text": text}, start, before), same, (text, start))
 
+    def test_labels_of_speakers_do_not_reach_the_reader(self):
+        said = answer([{"text": "Ask S1 and ME", "turn": 1}], summary="S2 agreed with S1.")
+        found, _ = draw_up(meeting(("1", "a"), ("2", "b"), names={"1": "Anna"}), said)
+        self.assertEqual((found["summary"], found["tasks"][0]["text"]), ("speaker 2 agreed with Anna.", "Ask Anna and me"))
+
     def test_an_answer_of_another_shape_is_not_minutes(self):
         good = answer([{"text": "a", "turn": 1}])
         self.assertTrue(minutes.fits(good, minutes.ANSWER))

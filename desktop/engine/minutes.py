@@ -108,9 +108,21 @@ def stems(text):
     return {word if word.isdigit() else word[: max(3, min(5, len(word) - 2))] for word in words if len(word) > 2 or word.isdigit()}
 
 
-def line(text):
+def with_people(text, transcript):
+    """Labels are for the model; a reader knows people by their names."""
+    russian = transcript.get("language") == "ru"
+
+    def person(found):
+        speaker = {"ME": "me"}.get(found[0], found[1])
+        name = (transcript.get("names") or {}).get(speaker)
+        return name or ("я" if russian else "me") * (speaker == "me") or f"{'говорящий' if russian else 'speaker'} {speaker}"
+
+    return re.sub(r"\b(?:S(\d+)|ME)\b", person, text.strip())
+
+
+def line(text, transcript):
     """A point of a list has no full stop at the end, whatever the model prefers."""
-    text = " ".join(text.split())
+    text = " ".join(with_people(text, transcript).split())
     return text[:-1] if text.endswith(".") and not text.endswith("..") else text
 
 
@@ -250,12 +262,12 @@ def draw_up(transcript, model, progress):
             speaker, who = check_who(item["who"], turns, names, said)
             count += 1
             tasks[f"T{count}"] = {
-                "text": line(item["text"]), "speaker": speaker, "who": who, "due": check_due(item["due"], said),
+                "text": line(item["text"], transcript), "speaker": speaker, "who": who, "due": check_due(item["due"], said),
                 "start": start, "said_who": item["who"],
             }
         for target, key in ((decisions, "decisions"), (questions, "questions")):
             points = [
-                {"text": line(item["text"]), "start": turns[item["turn"] - 1]["start"]}
+                {"text": line(item["text"], transcript), "start": turns[item["turn"] - 1]["start"]}
                 for item in found[key] if item["turn"] in inside and item["text"].strip()
             ]
             before = list(target)
@@ -268,7 +280,7 @@ def draw_up(transcript, model, progress):
         summaries[:last] = [model.ask(ask, "\n\n".join(summaries[:last]), SUMMARY)["summary"].strip()]
     for task in tasks.values():
         del task["said_who"]
-    return {"summary": summaries[0], "decisions": decisions, "tasks": list(tasks.values()), "questions": questions}
+    return {"summary": with_people(summaries[0], transcript), "decisions": decisions, "tasks": list(tasks.values()), "questions": questions}
 
 
 def start_ollama(model):
